@@ -391,8 +391,8 @@ export function createCityViews(ctx) {
     const feats = (info.achievements || []).map(f =>
       '<div class="equipment-item"><div><h3>' + esc(f.name) +
       '</h3><p>' + esc(f.description) + '</p></div>' +
-      (f.claimed ? chip('Claimed') :
-        button(f.eligible ? 'Claim Renown' : 'Locked',
+      (f.claimed ? '<span class="button ghost merit-claimed">Claimed</span>' :
+        button(f.eligible ? 'Claim' : 'Locked',
           'data-ui="merit-claim" data-achievement="' + esc(f.id) + '"' +
           disabled(!f.eligible || isBusy()), f.eligible ? 'gold' : 'ghost')) +
       '</div>').join('');
@@ -410,7 +410,7 @@ export function createCityViews(ctx) {
           esc(perk.next_description) + '</span>' +
           button('Buy · ' + perk.cost + ' Renown',
             'data-ui="merit-buy" data-perk="' + esc(perk.next_id) + '"' +
-            disabled(info.balance < perk.cost || isBusy()), 'secondary') + '</div>') +
+            disabled(info.balance < perk.cost || isBusy()), 'gold') + '</div>') +
         '</div>';
     }).join('');
     return '<div class="merits-layout">' +

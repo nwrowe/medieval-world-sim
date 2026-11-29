@@ -766,7 +766,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       esc(available + ' Renown available') +
       '" aria-label="' + esc(available + ' Renown available') + '">' +
       '<span aria-hidden="true">✶</span><strong>' +
-      available + ' Renown' +
+      available +
       '</strong></button>' : "";
     const lettersCount = (state.economy?.job_offers || []).length;
     const letters = lettersCount ?
@@ -936,7 +936,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '</nav></details>' +
       '<main class="page" id="main-content">' +
       (immersiveEnabled && tab === "character" && !(state.duel && state.duel.role !== "defender") ?
-        '<section class="immersive-scene' + (p.city === "crownreach" && !p.destination && !inWilderness ? ' is-crownreach' : '') + '"><div class="immersive-scene-copy"><span>' + esc(place) + '</span><h1>Home</h1><div class="immersive-rule" aria-hidden="true"></div></div></section>' : "") + view() +
+        '<section class="immersive-scene"><div class="immersive-scene-copy"><span>' + esc(place) + '</span><h1>Home</h1><div class="immersive-rule" aria-hidden="true"></div></div></section>' : "") + view() +
       '</main></div></div></div>';
   }
 

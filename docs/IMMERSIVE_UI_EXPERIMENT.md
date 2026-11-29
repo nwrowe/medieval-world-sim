@@ -6,3 +6,6 @@ Scope: Home, global header, sidebar, capital scene, responsive layout. The panor
 
 ## Polish pass 1
 Install artwork v2 over the previous local artwork files. It replaces the city panorama with a more muted oil-painting style and the pillar with a single alpha-faded sconce. The CSS no longer repeats the pillar or any stone background; the floor is a low-opacity, masked decoration anchored to the bottom of the content area. The header uses a locally served scalable forged-brass frame, real progress meters, custom jewel glyphs, coin icon, and grouped utility controls. Its measured height keeps the sticky sidebar below it when activity indicators wrap. These changes remain appearance-only and opt-in.
+
+## Polish pass 2
+The Home heading is compact and textured, with no Crownreach panorama. The sidebar uses continuous gray architectural trim without torch or banner images. Utility controls are unframed and the clock has a fixed footprint. No new artwork pack is required. The shared Renown, contract-card and Chronicle improvements are also available in a separate stable-branch PR.

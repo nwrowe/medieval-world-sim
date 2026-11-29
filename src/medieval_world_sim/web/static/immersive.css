@@ -31,7 +31,6 @@
 :root[data-appearance="immersive"] .vital progress::-webkit-progress-value {background:linear-gradient(#ffffff66,transparent 45%,#0005),var(--meter-color);border-radius:2px}
 :root[data-appearance="immersive"] .vital progress::-moz-progress-bar {background:linear-gradient(#ffffff66,transparent 45%,#0005),var(--meter-color);border-radius:2px}
 :root[data-appearance="immersive"] .gold-total {border:0;padding-left:0;gap:5px}
-:root[data-appearance="immersive"] .gold-total::before {content:"◉";color:#e2b54f;font-size:23px;text-shadow:1px 2px #754e1e}
 :root[data-appearance="immersive"] .gold-total strong {font:600 15px Georgia,serif;color:#f1d190}
 :root[data-appearance="immersive"] .world-time {color:#d1c3ac}
 :root[data-appearance="immersive"] .settings-shortcut {border:1px solid #a17c48;border-radius:3px;color:#e7c78c;background:#211d19}
@@ -44,8 +43,6 @@
   padding:20px 10px 28px 52px;top:79px;height:calc(100vh - 79px);
   scrollbar-width:thin;scrollbar-color:#726044 #141518;
 }
-:root[data-appearance="immersive"] .sidebar::before {content:"";position:absolute;inset:0 auto 0 0;width:40px;background:linear-gradient(180deg,#655b4c 0 3px,#252427 3px 6px,transparent 6px calc(100% - 8px),#252427 calc(100% - 8px) calc(100% - 5px),#655b4c calc(100% - 5px)),url("/immersive-column.webp") center 110px/40px auto no-repeat,linear-gradient(90deg,#111216,#4d4539 17%,#353331 26%,#24252a 62%,#0e1013);border-right:1px solid #8f6b40;pointer-events:none}
-:root[data-appearance="immersive"] .sidebar::after {content:"";position:absolute;left:2px;top:0;width:36px;height:82px;background:url("/immersive-banner.webp") center top/contain no-repeat;pointer-events:none}
 :root[data-appearance="immersive"] .sidebar-place {border:0;background:transparent;padding:8px 3px 14px;margin:0 0 8px;text-align:center;border-bottom:1px solid #987244}
 :root[data-appearance="immersive"] .sidebar-place strong {font:600 21px Georgia,serif;color:#f6dba4;text-shadow:0 2px #000}
 :root[data-appearance="immersive"] .immersive-personal {display:flex;flex-direction:column;gap:1px}
@@ -66,10 +63,6 @@
   border:9px solid transparent;border-image:var(--i-frame) 24 stretch;
   background:linear-gradient(0deg,#0a0c11e8,#171d2900 85%),#252c36;
   box-shadow:0 3px 16px #0008;overflow:hidden;
-}
-:root[data-appearance="immersive"] .immersive-scene.is-crownreach {
-  min-height:clamp(180px,20vw,300px);
-  background:linear-gradient(0deg,#090b10d9,transparent 50%),url("/immersive-crownreach.webp") 50% 34%/cover no-repeat,#242c39;
 }
 :root[data-appearance="immersive"] .immersive-scene-copy {padding:14px 20px 16px;text-shadow:0 2px 5px #000}
 :root[data-appearance="immersive"] .immersive-scene-copy>span {color:#f3d69b;font:600 11px Georgia,serif;letter-spacing:.22em;text-transform:uppercase}
@@ -116,9 +109,7 @@
   :root[data-appearance="immersive"] .vital {min-width:0;padding:4px 3px}
   :root[data-appearance="immersive"] .vital-caption strong {font-size:10px}
   :root[data-appearance="immersive"] .gold-total strong {font-size:11px}
-  :root[data-appearance="immersive"] .gold-total::before {font-size:15px}
-  :root[data-appearance="immersive"] .immersive-scene.is-crownreach {min-height:156px}
-}
+  }
 
 /* Polish 1: continuous scenery and a purpose-built forged-metal HUD.
    Every rule is scoped to the experimental appearance. */
@@ -145,10 +136,6 @@
 :root[data-appearance="immersive"] .sidebar {
   top:var(--immersive-header-height);height:calc(100vh - var(--immersive-header-height));
   background:linear-gradient(90deg,#111317,#21242a 42%,#17191d);
-}
-:root[data-appearance="immersive"] .sidebar::before {
-  background-repeat:no-repeat,no-repeat,no-repeat;
-  box-shadow:inset 0 1px #a08b66,inset 0 -1px #a08b66,inset -3px 0 4px #0009;
 }
 :root[data-appearance="immersive"] .topbar {
   border:solid transparent;border-width:9px 12px;
@@ -213,13 +200,6 @@
   background:none;border-radius:0;box-shadow:none;
 }
 :root[data-appearance="immersive"] .gold-total {padding:3px 5px;min-width:0;white-space:nowrap;gap:5px;}
-:root[data-appearance="immersive"] .gold-total::before {
-  content:"";display:block;width:23px;height:22px;flex:none;
-  background:radial-gradient(ellipse at 50% 28%,#f8dda3 0 24%,#a8762c 26% 31%,#e6b957 34% 50%,#77501f 53% 61%,transparent 64%),
-  radial-gradient(ellipse at 50% 52%,#a7752f 0 46%,#e2b55f 50% 60%,transparent 63%),
-  radial-gradient(ellipse at 50% 75%,#a7752f 0 46%,#e2b55f 50% 60%,transparent 63%);
-  filter:drop-shadow(0 1px 1px #000);
-}
 :root[data-appearance="immersive"] .gold-total strong {font-size:15px;}
 :root[data-appearance="immersive"] .activity-strip {gap:4px;padding-left:5px;border-left-color:#8c6c4033;flex-wrap:wrap;}
 :root[data-appearance="immersive"] .cooldown-chip {padding:1px 4px;min-width:54px;color:#f0dfbf;}
@@ -273,8 +253,7 @@
   :root[data-appearance="immersive"] .vital-caption strong {font-size:9px;}
   :root[data-appearance="immersive"] .vital progress {height:7px;}
   :root[data-appearance="immersive"] .gold-total {border-width:5px;padding:2px;gap:2px;}
-  :root[data-appearance="immersive"] .gold-total::before {width:15px;height:15px;}
-  :root[data-appearance="immersive"] .gold-total strong {font-size:10px;}
+    :root[data-appearance="immersive"] .gold-total strong {font-size:10px;}
   :root[data-appearance="immersive"] .world-time {border-width:5px;padding:1px 3px;}
   :root[data-appearance="immersive"] .world-time span {font-size:8px;}
   :root[data-appearance="immersive"] .world-time strong {font-size:9px;}
@@ -286,4 +265,44 @@
 }
 @media(prefers-reduced-motion:reduce) {
   :root[data-appearance="immersive"] .vital progress {transition:none;}
+}
+
+/* Polish 2: quiet utility controls, compact heading and continuous trim. */
+:root[data-appearance="immersive"] {
+  --i-pillar:linear-gradient(90deg,#101113 0,#26292d 8%,#67696b 23%,#3d4045 33%,#292c30 58%,#1d2023 85%,#101113 97%,#6e6049 100%);
+}
+:root[data-appearance="immersive"] .workspace {
+  background:var(--i-pillar) left top/40px 100% no-repeat,linear-gradient(90deg,#17191d 0 250px,transparent 250px);
+}
+:root[data-appearance="immersive"] .sidebar {
+  background:var(--i-pillar) left top/40px 100% no-repeat,linear-gradient(90deg,#111317,#21242a 42%,#17191d);
+}
+:root[data-appearance="immersive"] .sidebar::before,
+:root[data-appearance="immersive"] .sidebar::after {content:none;}
+:root[data-appearance="immersive"] .immersive-scene {
+  min-height:0;align-items:center;background:linear-gradient(90deg,#15171bda,#1e2024b8),var(--i-stone) center/cover no-repeat,#212328;
+}
+:root[data-appearance="immersive"] .immersive-scene-copy {padding:5px 15px 7px;}
+:root[data-appearance="immersive"] .immersive-scene h1 {font-size:clamp(24px,2.2vw,32px);margin:3px 0 4px;}
+:root[data-appearance="immersive"] .gold-total,
+:root[data-appearance="immersive"] .world-time,
+:root[data-appearance="immersive"] .settings-shortcut,
+:root[data-appearance="immersive"] .logout-link {border:0;border-image:none;background:none;box-shadow:none;}
+:root[data-appearance="immersive"] .gold-total::before {content:none;}
+:root[data-appearance="immersive"] .gold-total {padding:4px 7px;min-width:0;}
+:root[data-appearance="immersive"] .world-time {width:145px;min-width:145px;flex:0 0 145px;text-align:center;padding:3px 2px;}
+:root[data-appearance="immersive"] .world-time strong {font-variant-numeric:tabular-nums;display:block;white-space:nowrap;}
+:root[data-appearance="immersive"] .settings-shortcut,
+:root[data-appearance="immersive"] .logout-link {border-radius:4px;}
+:root[data-appearance="immersive"] .settings-shortcut:hover:not(:disabled),
+:root[data-appearance="immersive"] .settings-shortcut.active,
+:root[data-appearance="immersive"] .logout-link:hover {background:#73512e40;color:#fff1d3;}
+:root[data-appearance="immersive"] .account-utility {min-width:46px;}
+:root[data-appearance="immersive"] .contract-card {background:linear-gradient(145deg,#292b31,#1b1d21);border-color:var(--i-edge);}
+:root[data-appearance="immersive"] .contract-card h3 {color:#f1d398;}
+:root[data-appearance="immersive"] .contract-terms span {background:#15171b;color:#e9d7b6;border-color:#60513e;}
+@media(max-width:960px) {:root[data-appearance="immersive"] .workspace {background:none;}}
+@media(max-width:640px) {
+  :root[data-appearance="immersive"] .world-time {width:118px;min-width:118px;flex-basis:118px;padding:1px 0;}
+  :root[data-appearance="immersive"] .gold-total {padding:2px 3px;}
 }

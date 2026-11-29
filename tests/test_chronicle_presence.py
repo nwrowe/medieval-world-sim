@@ -211,6 +211,39 @@ class ChronicleAuditTests(unittest.TestCase):
         self.assertTrue(all(e["encounter_defender"] == "Bob" for e in fights))
         self.assertFalse(any(e.get("encounter_attacker") == "Carol" for e in fights))
 
+    def test_hex_chronicle_shows_one_arrival_with_game_travel_seconds(self):
+        from medieval_world_sim.core.engine import WorldEngine
+        from medieval_world_sim.core.entities import Actor
+        from medieval_world_sim.web.projection import activity_projection
+
+        for accelerated, seconds in ((True, 44), (False, 2640)):
+            world = WorldEngine([Actor("a", "human"), Actor("b", "human")],
+                                dev_travel_seconds=accelerated)
+            world.minute = 10
+            world._emit("hex_journey_started", "a", 15, 27, 54)
+            world._emit("hex_journey_started", "b", 15, 27, 54)
+            world.minute = 54
+            world._emit("hex_arrived", "b", 15, 27)
+            world._emit("hex_arrived", "a", 15, 27)
+            arrival = world.events[-1].event_id
+            before = len(world.events)
+            events, _, _ = activity_projection(
+                world, "a", "Alice", {}, {"a": "Alice", "b": "Bob"}, {}, True)
+            rows = [e for e in events if e["kind"] in
+                    ("hex_journey_started", "hex_arrived")]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["id"], arrival)
+            self.assertEqual(rows[0]["text"], f"Arrived at (15, 27) after {seconds} seconds")
+            self.assertEqual(rows[0]["category"], "Travel")
+            self.assertEqual(len(world.events), before)
+            world.minute = 55
+            world._emit("hex_journey_started", "a", 16, 27, 60)
+            world.minute = 61
+            world._emit("hex_arrived", "a", 16, 27)
+            events, _, _ = activity_projection(
+                world, "a", "Alice", {}, {}, {}, True)
+            self.assertEqual(events[0]["text"], "Arrived at (16, 27)")
+
     def test_known_event_types_have_stable_categories(self):
         self.assertEqual(event_category("trade_settled"), "Trade")
         self.assertEqual(event_category("duel_round"), "Combat")
