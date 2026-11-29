@@ -66,6 +66,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
     rendered_events = []
     active_encounters = {}
     encounter_outcomes = {}
+    hex_departures = {}
     public_names = {**npc_names, **human_names, actor_id: name}
     for event in w.events:
         # A player's Chronicle must never expose another account's private
@@ -83,6 +84,14 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             if actor_id not in participants:
                 continue
         info = event.data
+        # Keep the journal intact; only completed hex journeys enter the Chronicle.
+        # Match the scheduled arrival to avoid pairing a cancelled trip with a later visit.
+        if event.kind == "hex_journey_started":
+            hex_departures[info.get("actor_id")] = (
+                info.get("x"), info.get("y"), info.get("arrival_minute"), event.minute)
+            continue
+        if event.kind == "travel_started":
+            hex_departures.pop(info.get("actor_id"), None)
         if event.kind in ("starter_purchase", "gear_created"):
             gear_kinds[info.get("gear_id")] = info.get("item")
         if event.kind == "equipped":
@@ -101,6 +110,16 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                 human_names=public_names)
             if event.kind == "unequipped":
                 equipped_kinds.pop(info.get("slot"), None)
+        if event.kind == "hex_arrived":
+            x, y = info.get("x"), info.get("y")
+            departure = hex_departures.pop(info.get("actor_id"), None)
+            rendered["text"] = f"Arrived at ({x}, {y})"
+            if departure and departure[:3] == (x, y, event.minute):
+                elapsed = event.minute - departure[3]
+                if elapsed >= 0:
+                    seconds = elapsed * (1 if w.dev_travel_seconds else 60)
+                    unit = "second" if seconds == 1 else "seconds"
+                    rendered["text"] += f" after {seconds} {unit}"
         # A duel's starting event ID is its durable presentation identifier.
         # Pair indexing supports interleaved duels between different players;
         # only events visible to this actor are annotated.

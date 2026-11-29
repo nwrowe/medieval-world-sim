@@ -115,7 +115,8 @@ assert.match(appSource, /id: "harbor", icon: "⚓", title: "Harbor", onlyCity: "
 assert.match(appSource, /cityhall: renderCityHall, harbor: renderHarbor/);
 assert.match(stylesSource, /\.shell \{\s*background:\s*radial-gradient\(/);
 assert.match(stylesSource, /:root\[data-theme="dark"\] \.shell \{/);
-assert.match(appSource, /available \+ ' Renown'/);
+assert.match(appSource, /available \+ ' Renown available'/);
+assert.doesNotMatch(appSource, /available \+ ' Renown'\s*\+/);
 assert.match(appSource, /"Renown earned"/);
 assert.doesNotMatch(appSource, /title: "Merits"|"Merit earned"|unspent merit/);
 assert.match(appSource, /type="email" autocomplete="email"/);
