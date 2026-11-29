@@ -80,18 +80,21 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let tab = "character";
   const pageHistory = [];
   const THEME_KEY = "oathmere.appearance.theme";
-  // Keep the established light appearance unless the user chooses otherwise.
+  // Both palettes use the same medieval interface. Preserve saved choices;
+  // migrate the previous opt-in dark appearance once, without touching game data.
   let themePreference = "light";
-  let immersiveEnabled = false;
-  const IMMERSIVE_KEY = "oathmere.experimental.immersive";
   try {
     const saved = localStorage.getItem(THEME_KEY);
     if (["light", "dark"].includes(saved)) themePreference = saved;
-    immersiveEnabled = localStorage.getItem(IMMERSIVE_KEY) === "1";
+    if (localStorage.getItem("oathmere.experimental.immersive") === "1") {
+      themePreference = "dark";
+      localStorage.setItem(THEME_KEY, themePreference);
+      localStorage.removeItem("oathmere.experimental.immersive");
+    }
   } catch { /* Private browsing can disable local storage. */ }
   function applyTheme() {
-    document.documentElement.dataset.theme = immersiveEnabled ? "dark" : themePreference;
-    document.documentElement.dataset.appearance = immersiveEnabled ? "immersive" : "classic";
+    document.documentElement.dataset.theme = themePreference;
+    document.documentElement.dataset.appearance = "immersive";
   }
   applyTheme();
   function combatNavigationLocked() {
@@ -692,7 +695,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       'automatically when the server returns.</p></div></div>';
   }
 
-  // Decorative HUD glyphs are only used by the opt-in artwork theme.
+  // Decorative HUD glyphs are shared by the two appearance palettes.
   function immersiveVitalGlyph(kind) {
     const shapes = {
       health: '<path d="M16 27 5.4 16.5C-1 9.5 8 1.7 16 9c8-7.3 17 .5 10.6 7.5Z" fill="#d86c60" stroke="#ffe0b6" stroke-width="1.1"/><path d="M8 9c-2.8 1.6-3 4.5-.6 7" fill="none" stroke="#fff1de" stroke-width="2" stroke-linecap="round"/>',
@@ -715,11 +718,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         (v >= maximum || simSeconds == null ? hint :
           hint + fullCountdown(timerSeconds(simSeconds)))) + '">' +
       '<div class="vital-caption"><span class="vital-icon" aria-hidden="true">' +
-      (immersiveEnabled ? immersiveVitalGlyph(kind) : kind === "health" ? "+" : kind === "stamina" ?
-        '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" ' +
-        'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-        '<path d="m13 2-9 12h8l-1 8 9-12h-8z"/></svg>' : "✦") +
-      '</span>' + (immersiveEnabled ? '<span class="immersive-vital-name">' + (kind === "health" ? "HP" : label) + '</span>' : '') + '<strong>' +
+      immersiveVitalGlyph(kind) +
+      '</span><span class="immersive-vital-name">' + (kind === "health" ? "HP" : label) + '</span><strong>' +
       v + '/' + maximum + '</strong></div>' +
       '<progress value="' + Math.max(0, Math.min(maximum, v)) +
       '" max="' + maximum + '" aria-label="' + esc(label) + '"></progress></div>';
@@ -899,7 +899,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     return '<div class="shell">' +
       '<header class="topbar"><div class="topbar-inner">' +
       '<div class="brand"><div class="brand-mark" aria-hidden="true">' +
-      (immersiveEnabled ? '<svg viewBox="0 0 40 40" fill="none"><path d="M20 2 38 20 20 38 2 20Z" stroke="currentColor" stroke-width="1.6"/><path d="M20 5 23 17 35 20 23 23 20 35 17 23 5 20 17 17Z" fill="currentColor"/><path d="M20 2V38M2 20H38" stroke="#fff0c0" stroke-opacity=".35"/></svg>' : '✦') +
+      '<svg viewBox="0 0 40 40" fill="none"><path d="M20 2 38 20 20 38 2 20Z" stroke="currentColor" stroke-width="1.6"/><path d="M20 5 23 17 35 20 23 23 20 35 17 23 5 20 17 17Z" fill="currentColor"/><path d="M20 2V38M2 20H38" stroke="#fff0c0" stroke-opacity=".35"/></svg>' +
       '</div><span>OATHMERE</span></div>' +
       '<div class="statbar" aria-label="Character vitals">' +
       meterStat("Life", p.hp, p.max_hp, "health", p.health_next_sim_seconds) +
@@ -929,13 +929,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<aside class="sidebar" aria-label="Locations and services">' +
 
       '<div class="sidebar-place"><strong>' + esc(place) + '</strong></div>' +
-      (immersiveEnabled ? immersiveSidebar : '<nav class="side-nav" aria-label="City locations">' + sidebar + '</nav>') +
+      immersiveSidebar +
       '</aside><div class="main-column">' +
       '<details class="mobile-nav"><summary>☷ &nbsp; Locations & services · ' +
       esc(place) + '</summary><nav aria-label="Mobile locations">' + sidebar +
       '</nav></details>' +
       '<main class="page" id="main-content">' +
-      (immersiveEnabled && tab === "character" && !(state.duel && state.duel.role !== "defender") ?
+      (tab === "character" && !(state.duel && state.duel.role !== "defender") ?
         '<section class="immersive-scene"><div class="immersive-scene-copy"><span>' + esc(place) + '</span><h1>Home</h1><div class="immersive-rule" aria-hidden="true"></div></div></section>' : "") + view() +
       '</main></div></div></div>';
   }
@@ -1100,9 +1100,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       characterRow,
     });
   function renderSettings() {
-    const selectedAppearance = immersiveEnabled ? "immersive" : themePreference;
-    const appearance = ["light", "dark", "immersive"].map(value =>
-      button(value === "light" ? "Light" : value === "dark" ? "Dark" : "Immersive (experimental)",
+    const selectedAppearance = themePreference;
+    const appearance = ["light", "dark"].map(value =>
+      button(value === "light" ? "Light" : "Dark",
         'type="button" data-ui="settings-theme" data-value="' + value +
         '" aria-pressed="' + (selectedAppearance === value) + '"',
         selectedAppearance === value ? "secondary settings-choice active" :
@@ -1117,7 +1117,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<div class="settings-grid">' +
       panel("Appearance", "Saved locally in this browser",
         '<div class="settings-choices" role="group" aria-label="Color theme">' +
-        appearance + '</div><p class="small immersive-setting-note">The experimental appearance is optional and changes no gameplay. Install the local artwork pack for the full experience.</p>') +
+        appearance + '</div>') +
       panel("Email & notifications", "Not yet connected",
         '<p class="small">Planned: verified email address, notification categories, ' +
         'delivery preferences and opt-out controls. No email is currently sent ' +
@@ -1581,7 +1581,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       immersiveHeaderObserver.disconnect();
       immersiveHeaderObserver = null;
     }
-    const header = immersiveEnabled && root.querySelector(".topbar");
+    const header = root.querySelector(".topbar");
     if (!header) return;
     const measure = () => document.documentElement.style.setProperty(
       "--immersive-header-height", Math.ceil(header.getBoundingClientRect().height) + "px");
@@ -1853,12 +1853,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         break;
       case "settings-theme": {
         const value = element.dataset.value;
-        if (!["light", "dark", "immersive"].includes(value)) break;
-        immersiveEnabled = value === "immersive";
-        if (!immersiveEnabled) themePreference = value;
+        if (!["light", "dark"].includes(value)) break;
+        themePreference = value;
         try {
           localStorage.setItem(THEME_KEY, themePreference);
-          localStorage.setItem(IMMERSIVE_KEY, immersiveEnabled ? "1" : "0");
         }
         catch { /* A blocked preference store must not prevent theme use. */ }
         applyTheme();

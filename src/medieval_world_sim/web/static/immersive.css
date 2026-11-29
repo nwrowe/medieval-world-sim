@@ -1,4 +1,4 @@
-/* Opt-in prototype. Classic Light and Dark keep their original cascade. */
+/* Shared medieval interface. Dark is the approved immersive palette; Light inherits its layout and ornaments. */
 .immersive-character-crest {display:none}
 .immersive-setting-note {margin:12px 0 0}
 :root[data-appearance="immersive"] {
@@ -6,7 +6,7 @@
   --gold-dark:#c5a269;--parchment:#101215;--paper:#1a1c20;
   --ink:#f1e8d8;--muted:#c4bbac;--line:#51483b;--surface:#25272c;
   --round:3px;--danger:#f0a19a;--shadow:0 8px 24px #0008;
-  --i-gold:#e2bc78;--i-edge:#866039;--i-stone: url("/immersive-stone.webp");
+  --i-gold:#e2bc78;--i-edge:#866039;--i-stone: url("/immersive-stone.svg");
   --i-frame:url("/immersive-frame.svg");
 }
 :root[data-appearance="immersive"] body {background:#101215;color:var(--ink)}
@@ -127,7 +127,7 @@
 }
 :root[data-appearance="immersive"] .main-column::after {
   content:"";position:absolute;z-index:-1;inset:auto 0 0;height:150px;
-  background:linear-gradient(to bottom,#14161a00,#14161a22),url("/immersive-floor.webp") center bottom/100% 100% no-repeat;
+  background:radial-gradient(ellipse at 50% 65%,#9d806b24,transparent 72%),linear-gradient(transparent,#0a0b0e55);
   mask-image:linear-gradient(to bottom,transparent,#000 42%,#000 60%,transparent);
   opacity:.35;pointer-events:none;
 }
@@ -305,4 +305,119 @@
 @media(max-width:640px) {
   :root[data-appearance="immersive"] .world-time {width:118px;min-width:118px;flex-basis:118px;padding:1px 0;}
   :root[data-appearance="immersive"] .gold-total {padding:2px 3px;}
+}
+
+/* Both palettes share the same panel, HUD and navigation geometry.
+   Dark retains the tested charcoal style; light is warm limestone,
+   parchment and aged brass rather than a second application layout. */
+:root[data-appearance="immersive"] .panel:not(.home-grid>.panel) {
+  border:6px solid transparent;border-image:var(--i-frame) 24 stretch;border-radius:0;
+  box-shadow:0 3px 12px #0002;
+}
+:root[data-appearance="immersive"] .panel-head {border-bottom:1px solid var(--line);padding-bottom:8px;}
+:root[data-appearance="immersive"][data-theme="dark"] .panel-head h3,
+:root[data-appearance="immersive"][data-theme="dark"] .heading-row h2 {color:#f1d398;}
+:root[data-appearance="immersive"][data-theme="dark"] .button.gold {background:#b08b47;border-color:#b08b47;color:#fff;}
+:root[data-appearance="immersive"][data-theme="dark"] .button.gold:hover:not(:disabled) {background:#c39b55;}
+:root[data-appearance="immersive"][data-theme="dark"] .equipment-figure {background:#24262a;border-color:var(--line);}
+:root[data-appearance="immersive"][data-theme="dark"] .mobile-nav .nav-button.active {background:#604527;color:#ffe4af;}
+:root[data-appearance="immersive"][data-theme="dark"] .mobile-nav .nav-button:not(.active) {color:var(--ink);}
+:root[data-appearance="immersive"][data-theme="dark"] .mobile-nav summary {color:var(--ink);}
+:root[data-appearance="immersive"][data-theme="light"] {
+  color-scheme:light;
+  --deep:#e3d2b5;--forest:#67502e;--moss:#637447;--gold:#a9773a;--gold-dark:#805722;
+  --parchment:#e9dfca;--paper:#f8f1e2;--ink:#392e24;--muted:#685b4d;
+  --line:#c3ae8e;--surface:#eee4d0;--danger:#9c382d;--shadow:0 8px 24px #65451b25;
+  --i-gold:#a9773a;--i-edge:#a8875a;
+  --i-frame:url("/immersive-frame-light.svg");--i-hud:url("/immersive-hud-light.svg");
+  --i-pillar:linear-gradient(90deg,#b4a18a 0,#e7dcc7 8%,#fff3db 23%,#cabc9e 35%,#d6c9b1 58%,#ab997f 85%,#927e64 97%,#a17c47 100%);
+}
+:root[data-appearance="immersive"][data-theme="light"] body {background:var(--parchment);color:var(--ink);}
+:root[data-appearance="immersive"][data-theme="light"] .shell {
+  background:radial-gradient(ellipse at 70% 0,#fff6e5 0,transparent 68%),#e8deca;
+}
+:root[data-appearance="immersive"][data-theme="light"] .workspace {
+  background:var(--i-pillar) left top/40px 100% no-repeat,linear-gradient(90deg,#d9cbb2 0 250px,transparent 250px);
+}
+:root[data-appearance="immersive"][data-theme="light"] .sidebar {
+  background:var(--i-pillar) left top/40px 100% no-repeat,linear-gradient(90deg,#d1bfa2,#eee3ce 50%,#dfd1b7);
+  border-right-color:#a28252;box-shadow:inset -3px 0 #94734430,4px 0 10px #6e56351a;
+  scrollbar-color:#a58d67 #e4d6bd;
+}
+:root[data-appearance="immersive"][data-theme="light"] .sidebar-place {border-bottom-color:#a38557;}
+:root[data-appearance="immersive"][data-theme="light"] .sidebar-place strong {color:#5a3d20;text-shadow:0 1px #fff5db;}
+:root[data-appearance="immersive"][data-theme="light"] .immersive-section-label {color:#74501e;border-color:#bba27a;}
+:root[data-appearance="immersive"][data-theme="light"] :is(.side-nav,.immersive-personal) .nav-button {color:#403326;border-bottom-color:#95775324;}
+:root[data-appearance="immersive"][data-theme="light"] :is(.side-nav,.immersive-personal) .nav-button .nav-icon {filter:none;}
+:root[data-appearance="immersive"][data-theme="light"] :is(.side-nav,.immersive-personal) .nav-button:hover:not(:disabled) {background:linear-gradient(90deg,#dfcca4,#f4e9d5);border-color:#ae8c57;color:#523814;}
+:root[data-appearance="immersive"][data-theme="light"] :is(.side-nav,.immersive-personal) .nav-button.active:not(:disabled) {background:linear-gradient(90deg,#d4b779,#f2e4c6);border-color:#a37a3b;color:#402b14;box-shadow:inset 0 0 0 1px #fff4cc80;}
+:root[data-appearance="immersive"][data-theme="light"] .main-column {background:linear-gradient(90deg,#8e714017,transparent 15%,transparent 85%,#8e714017);}
+:root[data-appearance="immersive"][data-theme="light"] .main-column::after {background:radial-gradient(ellipse at 50% 65%,#b3946330,transparent 70%);}
+:root[data-appearance="immersive"][data-theme="light"] .topbar {
+  background:linear-gradient(#f3e6cf,#d8c5a5 42%,#e9dcc3 75%,#bfa47d);
+  color:#392e24;box-shadow:0 4px 14px #6e512b35;
+}
+:root[data-appearance="immersive"][data-theme="light"] .brand {color:#63431f;text-shadow:0 1px #fff7e6;}
+:root[data-appearance="immersive"][data-theme="light"] .brand-mark {color:#986b31;filter:drop-shadow(0 1px 1px #fff6dc);}
+:root[data-appearance="immersive"][data-theme="light"] .vital-caption .vital-icon {background:radial-gradient(circle at 44% 34%,#807260,#443b31 75%);box-shadow:inset 0 0 0 2px #5a4631,0 2px 4px #765a3b66;}
+:root[data-appearance="immersive"][data-theme="light"] .vital-caption .immersive-vital-name {color:#5e4c35;}
+:root[data-appearance="immersive"][data-theme="light"] .vital-caption strong {color:#3b2b19;}
+:root[data-appearance="immersive"][data-theme="light"] .gold-total strong {color:#76501d;}
+:root[data-appearance="immersive"][data-theme="light"] .world-time span {color:#6a5842;}
+:root[data-appearance="immersive"][data-theme="light"] .world-time strong {color:#493521;}
+:root[data-appearance="immersive"][data-theme="light"] .cooldown-chip {color:#513a20;}
+:root[data-appearance="immersive"][data-theme="light"] .cooldown-chip span {color:#825b25;}
+:root[data-appearance="immersive"][data-theme="light"] :is(.account-nav .nav-button,.settings-shortcut,.logout-link) {color:#523a20;}
+:root[data-appearance="immersive"][data-theme="light"] .account-nav .nav-button .nav-icon {color:#80602e;}
+:root[data-appearance="immersive"][data-theme="light"] :is(.account-nav .nav-button,.settings-shortcut,.logout-link):hover:not(:disabled),
+:root[data-appearance="immersive"][data-theme="light"] :is(.account-nav .nav-button,.settings-shortcut).active {color:#3f2910;background:#b0894c30;filter:none;}
+:root[data-appearance="immersive"][data-theme="light"] .activity-strip {border-color:#9b794044;}
+:root[data-appearance="immersive"][data-theme="light"] .immersive-scene {background:linear-gradient(90deg,#f7ecd5,#e4d3b6b8),var(--i-stone) center/cover no-repeat,#e9ddc5;box-shadow:0 3px 12px #81613626;}
+:root[data-appearance="immersive"][data-theme="light"] .immersive-scene-copy {text-shadow:0 1px #fff5de;}
+:root[data-appearance="immersive"][data-theme="light"] .immersive-scene-copy>span {color:#88612e;}
+:root[data-appearance="immersive"][data-theme="light"] .immersive-scene h1 {color:#69491f;}
+:root[data-appearance="immersive"][data-theme="light"] .immersive-rule {background:linear-gradient(90deg,#9b7135,transparent);}
+:root[data-appearance="immersive"][data-theme="light"] .panel {background:var(--paper);box-shadow:0 4px 12px #76572b17;}
+:root[data-appearance="immersive"][data-theme="light"] .home-grid>.panel {background:linear-gradient(#fff9ec99,#f2e4cdd9),var(--i-stone) center/cover no-repeat,#f6eddd;box-shadow:0 3px 12px #76572b20;}
+:root[data-appearance="immersive"][data-theme="light"] .home-grid>.panel>.panel-head {background:linear-gradient(90deg,#b598681a,transparent);border-bottom-color:#af9060;}
+:root[data-appearance="immersive"][data-theme="light"] .home-grid>.panel>.panel-head h3,
+:root[data-appearance="immersive"][data-theme="light"] .panel-head h3,
+:root[data-appearance="immersive"][data-theme="light"] .heading-row h2 {color:#69491f;text-shadow:none;}
+:root[data-appearance="immersive"][data-theme="light"] .home-grid>.panel>.panel-head h3::before {color:#9d712d;}
+:root[data-appearance="immersive"][data-theme="light"] .home-grid>.panel:nth-child(6)>.panel-head h3::before {color:#79578f;}
+:root[data-appearance="immersive"][data-theme="light"] .home-grid .character-row {border-color:#bda78366;}
+:root[data-appearance="immersive"][data-theme="light"] .home-grid .character-row span,
+:root[data-appearance="immersive"][data-theme="light"] .home-grid .small {color:#645443;}
+:root[data-appearance="immersive"][data-theme="light"] .home-grid .character-row strong {color:#392e24;}
+:root[data-appearance="immersive"][data-theme="light"] .immersive-magic.is-empty p {color:#624775;}
+:root[data-appearance="immersive"][data-theme="light"] .immersive-magic.is-empty::before {color:#9779aa60;border-color:#9673ad55;}
+:root[data-appearance="immersive"][data-theme="light"] .contract-card {background:linear-gradient(145deg,#fff9eb,#eee1c9);border-color:#bba27a;}
+:root[data-appearance="immersive"][data-theme="light"] .contract-card h3 {color:#654821;}
+:root[data-appearance="immersive"][data-theme="light"] .contract-card p {color:var(--muted);}
+:root[data-appearance="immersive"][data-theme="light"] .contract-terms span {background:#ede1c8;color:#6c502b;border:1px solid #d1b88b;}
+:root[data-appearance="immersive"][data-theme="light"] .mobile-nav {background:#eadcc3;border-color:#ac8956;}
+:root[data-appearance="immersive"][data-theme="light"] .mobile-nav summary {color:#5d4222;}
+:root[data-appearance="immersive"][data-theme="light"] .mobile-nav .nav-button {color:#453522;}
+:root[data-appearance="immersive"][data-theme="light"] .mobile-nav .nav-button.active {background:#d6bd8a;color:#443016;}
+:root[data-appearance="immersive"][data-theme="light"] .button.secondary {background:#f4e8d0;color:#654821;border-color:#b69a6b;}
+:root[data-appearance="immersive"][data-theme="light"] .button.ghost {color:#695644;border-color:#bca98a;background:transparent;}
+:root[data-appearance="immersive"][data-theme="light"] .button:not(.secondary):not(.ghost):not(.gold):hover:not(:disabled) {background:#80613a;}
+:root[data-appearance="immersive"][data-theme="light"] .button.secondary:hover:not(:disabled),:root[data-appearance="immersive"][data-theme="light"] .button.ghost:hover:not(:disabled) {background:#e6d2ad;}
+:root[data-appearance="immersive"][data-theme="light"] .button.gold {background:#9a692d;border-color:#9a692d;color:#fff;}
+:root[data-appearance="immersive"][data-theme="light"] .button.gold:hover:not(:disabled) {background:#80531f;}
+:root[data-appearance="immersive"][data-theme="light"] .settings-choice.active {background:#d4b97e;border-color:#9b733c;color:#443016;}
+:root[data-appearance="immersive"][data-theme="light"] .chat-dock {background:#f6ecda;border-color:#a38250;color:#463522;}
+:root[data-appearance="immersive"][data-theme="light"] .chat-dock-actions,
+:root[data-appearance="immersive"][data-theme="light"] .chat-dock :is(.chat-toggle,.chat-game-refresh) {background:#e0cba5;color:#533b21;border-color:#b79a6d;}
+:root[data-appearance="immersive"][data-theme="light"] .equipment-figure {background:#e8dbc2;border-color:#bcaa89;}
+:root[data-appearance="immersive"][data-theme="light"] .pill {background:#f3e7d0;color:#665030;border-color:#d1bb93;}
+:root[data-appearance="immersive"][data-theme="light"] .resource-chip {background:#fff8e9;}
+@media(max-width:960px) {:root[data-appearance="immersive"][data-theme="light"] .workspace {background:none;}}
+/* The compact mobile HUD retains the original four-row grid. */
+@media(max-width:640px) {
+  :root[data-appearance="immersive"] .topbar-inner>.top-actions {display:contents;grid-column:auto;grid-row:auto;}
+  :root[data-appearance="immersive"] .brand {min-width:0;}
+  :root[data-appearance="immersive"] .world-time {width:116px;min-width:0;flex-basis:auto;}
+  :root[data-appearance="immersive"] .account-nav {flex-wrap:wrap;}
+  :root[data-appearance="immersive"] .account-utility {min-width:0;}
 }

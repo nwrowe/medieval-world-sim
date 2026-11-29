@@ -382,6 +382,9 @@ class WebHTTPTests(unittest.TestCase):
                 ("/immersive.css", b"data-appearance"),
                 ("/immersive-frame.svg", b"<svg"),
                 ("/immersive-hud.svg", b"<svg"),
+                ("/immersive-hud-light.svg", b"<svg"),
+                ("/immersive-frame-light.svg", b"<svg"),
+                ("/immersive-stone.svg", b"<svg"),
                 ("/favicon.svg", b"<svg"),
             ):
                 status, headers, body = request(port, "GET", path)
