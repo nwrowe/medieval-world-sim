@@ -70,9 +70,17 @@ assert.match(medieval, /data-theme="light"/);
 assert.match(medieval, /immersive-hud-light\.svg/);
 assert.match(medieval, /immersive-frame-light\.svg/);
 assert.doesNotMatch(medieval, /\.webp/);
-assert.match(medieval, /\[data-theme="dark"\] \.settings-shortcut \{\s*background:transparent;[^}]*filter:none/);
-assert.match(medieval, /\[data-theme="dark"\] \.settings-shortcut:focus-visible \{\s*outline:/);
-assert.match(medieval, /@media\(hover:hover\) \{\s*[^\n]*\.settings-shortcut:hover:not\(:disabled\)/);
+for (const theme of ["light", "dark"]) {
+  const palette = medieval.match(new RegExp('data-theme="' + theme + '"\\] \\{\\s*--settings-icon:[^}]+\\}'));
+  assert.ok(palette, theme + " must define the settings palette");
+  for (const token of ["settings-current", "settings-hover-bg", "settings-hover-icon", "settings-focus"])
+    assert.ok(palette[0].includes("--" + token + ":"), theme + " missing " + token);
+}
+assert.match(medieval, /\[data-theme\] \.settings-shortcut \{\s*background:transparent;[^}]*filter:none/);
+assert.match(medieval, /\[data-theme\] \.settings-shortcut:focus-visible \{\s*outline:/);
+assert.match(medieval, /\[data-theme\] \.settings-shortcut\.active \{\s*color:var\(--settings-current\);\s*\}/);
+assert.match(medieval, /@media\(hover:hover\) \{\s*[^\n]*\.settings-shortcut:hover:not\(:disabled\) \{\s*background:var\(--settings-hover-bg\)/);
+assert.doesNotMatch(medieval, /:is\([^)]*\.settings-shortcut[^)]*\)(?:\.active|:hover)/);
 assert.match(app, /Email & notifications/);
 assert.match(app, /No email is currently sent/);
 assert.match(style, /\.equipment-storage-panel\s*\{\s*margin-top:18px/);

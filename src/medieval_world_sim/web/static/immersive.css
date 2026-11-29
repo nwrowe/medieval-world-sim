@@ -363,10 +363,10 @@
 :root[data-appearance="immersive"][data-theme="light"] .world-time strong {color:#493521;}
 :root[data-appearance="immersive"][data-theme="light"] .cooldown-chip {color:#513a20;}
 :root[data-appearance="immersive"][data-theme="light"] .cooldown-chip span {color:#825b25;}
-:root[data-appearance="immersive"][data-theme="light"] :is(.account-nav .nav-button,.settings-shortcut,.logout-link) {color:#523a20;}
+:root[data-appearance="immersive"][data-theme="light"] :is(.account-nav .nav-button,.logout-link) {color:#523a20;}
 :root[data-appearance="immersive"][data-theme="light"] .account-nav .nav-button .nav-icon {color:#80602e;}
-:root[data-appearance="immersive"][data-theme="light"] :is(.account-nav .nav-button,.settings-shortcut,.logout-link):hover:not(:disabled),
-:root[data-appearance="immersive"][data-theme="light"] :is(.account-nav .nav-button,.settings-shortcut).active {color:#3f2910;background:#b0894c30;filter:none;}
+:root[data-appearance="immersive"][data-theme="light"] :is(.account-nav .nav-button,.logout-link):hover:not(:disabled),
+:root[data-appearance="immersive"][data-theme="light"] .account-nav .nav-button.active {color:#3f2910;background:#b0894c30;filter:none;}
 :root[data-appearance="immersive"][data-theme="light"] .activity-strip {border-color:#9b794044;}
 :root[data-appearance="immersive"][data-theme="light"] .immersive-scene {background:linear-gradient(90deg,#f7ecd5,#e4d3b6b8),var(--i-stone) center/cover no-repeat,#e9ddc5;box-shadow:0 3px 12px #81613626;}
 :root[data-appearance="immersive"][data-theme="light"] .immersive-scene-copy {text-shadow:0 1px #fff5de;}
@@ -418,20 +418,30 @@
   :root[data-appearance="immersive"] .account-utility {min-width:0;}
 }
 
-/* Settings is an unframed utility, not a persistent highlighted nav tile.
-   Keep keyboard focus visible via an outline rather than a filled surface.
-   A pointer leaving the button always restores its normal background. */
-:root[data-appearance="immersive"][data-theme="dark"] .settings-shortcut {
-  background:transparent;color:#f1d9ae;filter:none;
+/* A single state model for the unframed Settings shortcut in both themes.
+   Only actual pointer hover paints a background; current-page and keyboard
+   focus remain distinguishable without a lingering filled tile. */
+:root[data-appearance="immersive"][data-theme="dark"] {
+  --settings-icon:#f1d9ae;--settings-current:#ffe6b0;
+  --settings-hover-bg:#73512e40;--settings-hover-icon:#fff1d3;
+  --settings-focus:#e7c579;
 }
-:root[data-appearance="immersive"][data-theme="dark"] .settings-shortcut.active {
-  color:#ffe6b0;
+:root[data-appearance="immersive"][data-theme="light"] {
+  --settings-icon:#523a20;--settings-current:#80531f;
+  --settings-hover-bg:#b0894c30;--settings-hover-icon:#3f2910;
+  --settings-focus:#80531f;
 }
-:root[data-appearance="immersive"][data-theme="dark"] .settings-shortcut:focus-visible {
-  outline:2px solid #e7c579;outline-offset:2px;
+:root[data-appearance="immersive"][data-theme] .settings-shortcut {
+  background:transparent;color:var(--settings-icon);filter:none;
+}
+:root[data-appearance="immersive"][data-theme] .settings-shortcut.active {
+  color:var(--settings-current);
+}
+:root[data-appearance="immersive"][data-theme] .settings-shortcut:focus-visible {
+  outline:2px solid var(--settings-focus);outline-offset:2px;
 }
 @media(hover:hover) {
-  :root[data-appearance="immersive"][data-theme="dark"] .settings-shortcut:hover:not(:disabled) {
-    background:#73512e40;color:#fff1d3;filter:none;
+  :root[data-appearance="immersive"][data-theme] .settings-shortcut:hover:not(:disabled) {
+    background:var(--settings-hover-bg);color:var(--settings-hover-icon);
   }
 }
