@@ -753,7 +753,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       esc(available + ' Renown available') +
       '" aria-label="' + esc(available + ' Renown available') + '">' +
       '<span aria-hidden="true">✶</span><strong>' +
-      available + ' Renown' +
+      available +
       '</strong></button>' : "";
     const lettersCount = (state.economy?.job_offers || []).length;
     const letters = lettersCount ?
