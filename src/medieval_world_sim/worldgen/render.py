@@ -211,7 +211,7 @@ def _hex_grid(world, scale: int) -> list[str]:
     return ['<g id="hex-grid" fill="none" stroke="#e7dfcc" stroke-width=".65" '
             'stroke-dasharray="2.3 3.7" opacity=".70">',
             f'<path d="{edges}"/>', '</g>']
-def _river_paths(world, scale: int) -> list[str]:
+def _river_paths(world, scale: int, *, organic=False, group_id="river-network") -> list[str]:
     """Draw a gently meandering cubic stream with shared confluence tangents.
 
     The previous renderer displaced every segment independently with a
@@ -220,7 +220,7 @@ def _river_paths(world, scale: int) -> list[str]:
     upstream branch and the downstream node, then uses a Hermite-style cubic
     at the shared points. The underlying drainage graph is unchanged.
     """
-    parts = ['<g id="river-network" fill="none" stroke-linecap="round" stroke-linejoin="round">']
+    parts = [f'<g id="{group_id}" fill="none" stroke-linecap="round" stroke-linejoin="round">']
     widths = (1.25, 1.9, 2.7, 3.7, 4.8)
     buckets: list[list[str]] = [[] for _ in widths]
     upstream = {}
@@ -232,12 +232,32 @@ def _river_paths(world, scale: int) -> list[str]:
         if incumbent is None or tile.flow > incumbent.flow:
             upstream[key] = tile
 
+    road_cells = {p for r in world.roads for p in r.path} if organic else set()
+    junctions = {}
+    for t in world.tiles:
+        if t.river and t.drains_to is not None:
+            junctions[t.drains_to] = junctions.get(t.drains_to, 0) + 1
+
     def position(tile):
         cx, cy = center(tile.x, tile.y, scale)
         # Tiny, slowly varying center displacements prevent overly geometric
         # straight channels without introducing a new wave every tile.
         if not tile.river:
             return cx, cy
+        if organic:
+            # Pin crossings, confluences, mouths and lake outlets. Larger bends
+            # in low-relief country; steep mountain streams remain constrained.
+            point = tile.x,tile.y
+            downstream = world.tile(*tile.drains_to) if tile.drains_to else tile
+            if (point in road_cells or junctions.get(point,0)>1
+                    or tile.waterbody in ("sea","lake") or downstream.waterbody in ("sea","lake")):
+                return cx,cy
+            grade = abs(tile.elevation_m-downstream.elevation_m)
+            amplitude = scale * (.76 / (1+grade/170))
+            x,y=tile.x,tile.y
+            phase=world.seed*.23
+            return (cx+amplitude*(.69*sin(x*.83+y*.51+phase)+.28*sin(x*.29-y*.97)),
+                    cy+amplitude*(.68*sin(x*.87-y*.71-phase)+.30*sin(y*.36+x*.31+phase)))
         offset = scale * .045
         return (cx + offset * sin(tile.x * .13 + tile.y * .11 + world.seed * .23),
                 cy + offset * sin(tile.x * .09 - tile.y * .14 + world.seed * .17))
@@ -348,15 +368,25 @@ def _forest_symbols(world, scale: int) -> list[str]:
     return parts
 
 
-def _rounded_road_path(world, road, scale):
+def _rounded_road_path(world, road, scale, *, organic=False):
     """Round corners inside the surveyed corridor; pin river crossings."""
     points = [center(x,y,scale) for x,y in road.path]
     if not points:
         return ""
+    shared = {p for other in world.roads if other is not road for p in other.path} if organic else set()
+    if organic:
+        for i,(x,y) in enumerate(road.path[1:-1],1):
+            tile=world.tile(x,y)
+            if (tile.elevation_m<750 or (x,y) in shared or tile.river
+                    or world.tile(*road.path[i-1]).river or world.tile(*road.path[i+1]).river):
+                continue
+            cx,cy=points[i]
+            amplitude=scale*.23
+            points[i]=(cx+amplitude*sin(x*.92+y*.54),cy+amplitude*sin(y*.73-x*.91))
     fmt = lambda p: f"{p[0]:.1f},{p[1]:.1f}"
     path = ["M" + fmt(points[0])]
     for i, (prev,here,nxt) in enumerate(zip(points,points[1:],points[2:]),1):
-        if world.tile(*road.path[i]).river or world.tile(*road.path[i-1]).river:
+        if road.path[i] in shared or world.tile(*road.path[i]).river or world.tile(*road.path[i-1]).river:
             path.append("L"+fmt(here))
             continue
         a = tuple(v+(u-v)*.23 for u,v in zip(prev,here))
@@ -367,7 +397,7 @@ def _rounded_road_path(world, road, scale):
     return "".join(path)
 
 
-def _landscape_details(world, scale):
+def _landscape_details(world, scale, *, organic=False):
     """An optional illustrated pass; not new geography or objects."""
     from random import Random
     rng = Random(world.seed)
@@ -389,11 +419,48 @@ def _landscape_details(world, scale):
        <path d="M-5 2Q-1 -3 5 0 M-2 3Q2 1 5 2"/>
       </g>
     </defs>""")
+    if organic:
+        out.append("""<defs>
+          <g id="detail-deciduous">
+            <ellipse cx="1.6" cy="2.6" rx="4.3" ry="1.5" fill="#263c2e" opacity=".32"/>
+            <path d="M0 1V4" stroke="#5b4936" stroke-width=".8"/>
+            <path d="M-4 0Q-5 -3 -2 -3.6Q-1 -6 2 -4.5Q5 -4 4 -1Q6 1 3 2Q0 4 -3 2Z" fill="#456d42" stroke="#305337" stroke-width=".45"/>
+            <path d="M-3 -1Q-4 -3 -1.6 -3.6Q0 -5 1.5 -3.5L0 -1Z" fill="#94ae66" opacity=".75"/>
+          </g>
+          <g id="detail-rock" fill="none" stroke="#53584f" stroke-linecap="round" stroke-width=".65">
+            <path d="M-4 2L-1 -2 1 1 3 -1 5 2 M-1 -2L-2 2" />
+          </g>
+          <g id="detail-scrub" fill="none" stroke="#7a7f50" stroke-width=".65" stroke-linecap="round">
+            <path d="M-4 2Q-4 -2 -2 0T0 2Q-1 -3 1 -1T3 2M0 2L3 -2"/>
+          </g>
+        </defs>""")
     for tile in world.tiles:
         if (tile.x,tile.y) in occupied or (tile.x,tile.y) in roads or tile.river:
             continue
         cx,cy=center(tile.x,tile.y,scale)
         roll=rng.random()
+        if organic:
+            # Continuous coarse density field produces groves and clearings
+            # rather than a uniformly distributed tree stamp on every tile.
+            field = .5+.24*sin(tile.x*.65+tile.y*.31)+.20*sin(tile.x*.28-tile.y*.91+world.seed)
+            if tile.biome in ("forest","taiga","rainforest") and roll<.42+.45*field:
+                n=1+int(field*4)
+                for k in range(n):
+                    x=cx+rng.uniform(-.49,.49)*scale
+                    y=cy+rng.uniform(-.38,.38)*scale
+                    sym="detail-tree" if tile.biome=="taiga" or rng.random()<.30 else "detail-deciduous"
+                    sz=rng.uniform(.66,1.23)
+                    out.append(f'<use href="#{sym}" transform="translate({x:.1f},{y:.1f}) scale({sz:.2f})" opacity="{rng.uniform(.72,.96):.2f}"/>')
+                continue
+            if tile.biome in ("mountain","alpine") and roll<.45:
+                x=cx+rng.uniform(-.38,.38)*scale; y=cy+rng.uniform(-.35,.35)*scale
+                out.append(f'<use href="#detail-rock" transform="translate({x:.1f},{y:.1f}) rotate({rng.uniform(-35,35):.1f})" opacity=".35"/>')
+            if tile.biome in ("steppe","grassland","hills") and roll<.48+.20*field:
+                for k in range(1+int(field*3)):
+                    x=cx+rng.uniform(-.48,.48)*scale; y=cy+rng.uniform(-.38,.38)*scale
+                    sym="detail-grass" if tile.biome=="grassland" else "detail-scrub"
+                    out.append(f'<use href="#{sym}" transform="translate({x:.1f},{y:.1f}) scale({rng.uniform(.65,1.1):.2f})" opacity=".46"/>')
+                continue
         if tile.biome in ("forest","taiga","rainforest") and roll<.63:
             n=2+(roll<.34)
             for k in range(n):
@@ -415,14 +482,14 @@ def _landscape_details(world, scale):
     return out
 
 
-def _road_paths(world, scale: int, *, rounded=False, group_id="road-network") -> list[str]:
+def _road_paths(world, scale: int, *, rounded=False, organic=False, group_id="road-network") -> list[str]:
     parts = [f'<g id="{group_id}" fill="none" stroke-linejoin="round" stroke-linecap="round">']
     # Bury roads slightly under the river crossings; bridges are drawn last.
     for surface in ('dirt', 'cobblestone'):
         roads = [r for r in world.roads if r.surface == surface]
         for road in roads:
             pts = ' '.join(f'{center(x,y,scale)[0]:.1f},{center(x,y,scale)[1]:.1f}' for x, y in road.path)
-            line = f'path d="{_rounded_road_path(world,road,scale)}"' if rounded else f'polyline points="{pts}"'
+            line = f'path d="{_rounded_road_path(world,road,scale,organic=organic)}"' if rounded else f'polyline points="{pts}"'
             if surface == 'dirt':
                 parts.append(f'<{line} class="dirt-road" stroke="#6e503a" stroke-width="4.0"/>')
                 parts.append(f'<{line} stroke="#d5b079" stroke-width="2.7"/>')
@@ -529,7 +596,7 @@ def _places(world, scale: int) -> list[str]:
     return parts
 
 
-def render_svg(world, *, continuous: bool = False, compare: bool = False) -> str:
+def render_svg(world, *, continuous: bool = False, compare: bool = False, organic: bool = False, original=None) -> str:
     """Render a geographically faithful map; does not mutate world or saved data."""
     if compare:
         continuous = True
@@ -567,7 +634,7 @@ def render_svg(world, *, continuous: bool = False, compare: bool = False) -> str
     ]
     if continuous:
         from .surface import continuous_pixels
-        cw,ch,pixels = continuous_pixels(world,s)
+        cw,ch,pixels = continuous_pixels(world,s, organic=organic)
         parts.append('<g id="continuous-surface">')
         parts.append(f'<image id="continuous-relief" x="0" y="0" width="{map_w}" height="{map_h}" '
                      f'href="data:image/png;base64,{_png_rgb(cw,ch,pixels)}"/>')
@@ -595,16 +662,30 @@ def render_svg(world, *, continuous: bool = False, compare: bool = False) -> str
         parts.extend(_mountain_symbols(world,s))
     if compare:
         parts.append('</g>')
-        parts.extend(_landscape_details(world,s))
-    parts.extend(_river_paths(world, s))
+        parts.extend(_landscape_details(world,s,organic=organic))
+    parts.extend(_river_paths(world, s,organic=organic))
+    if compare and organic:
+        parts.append('<g id="original-rivers" style="display:none">')
+        parts.extend(_river_paths(original or world,s,group_id="original-river-network"))
+        parts.append('</g>')
     if compare:
         parts.append('<g id="survey-roads" style="display:none">')
         parts.extend(_road_paths(world,s))
         parts.append('</g><g id="continuous-roads">')
-        parts.extend(_road_paths(world,s,rounded=True,group_id="rounded-road-network"))
+        parts.extend(_road_paths(world,s,rounded=True,organic=organic,group_id="rounded-road-network"))
         parts.append('</g>')
     else:
-        parts.extend(_road_paths(world,s,rounded=continuous))
+        parts.extend(_road_paths(world,s,rounded=continuous,organic=organic))
+    if compare and original is not None:
+        # Explicit comparison overlay, only for paths changed by the author.
+        old_routes={(r.a,r.b):r for r in original.roads}
+        parts.append('<g id="original-roads" style="display:none" fill="none" stroke="#f9bbff" stroke-width="3" stroke-dasharray="8 5" opacity=".95">')
+        for r in world.roads:
+            old=old_routes.get((r.a,r.b))
+            if old is not None and old.path!=r.path:
+                points=" ".join(f"{x:.1f},{y:.1f}" for x,y in (center(*p,s) for p in old.path))
+                parts.append(f'<polyline points="{points}"/>')
+        parts.append('</g>')
     parts.extend(_places(world, s))
     # Scale bar sits inside map, but above map detail.
     bar = min(150, max(55, 30 / world.cell_km * SQRT3 * s))

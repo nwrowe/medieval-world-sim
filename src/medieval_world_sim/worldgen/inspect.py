@@ -10,12 +10,12 @@ from html import escape
 from dataclasses import asdict
 import json
 
-from .hexgrid import vertices
+from .hexgrid import vertices, map_size
 from .render import MARGIN, TILE_PX, TOP, render_svg
 from .access import minutes_per_hex
 
 
-def render_inspector_html(world, svg: str | None = None, *, comparison: bool = False) -> str:
+def render_inspector_html(world, svg: str | None = None, *, comparison: bool = False, refined: bool = False) -> str:
     """Return a self-contained clickable survey atlas (no live-game side effects)."""
     if svg is None:
         svg = render_svg(world, compare=comparison)
@@ -30,7 +30,16 @@ def render_inspector_html(world, svg: str | None = None, *, comparison: bool = F
         + "".join(polygons) + '</g>')
     if not svg.rstrip().endswith("</svg>"):
         raise ValueError("Atlas SVG is missing closing root element")
-    svg = svg.rstrip()[:-6] + hit_layer + "</svg>"
+    fog_layer = ""
+    if comparison:
+        width,height=map_size(world.width,world.height,TILE_PX)
+        fog_layer = (
+            f'<g id="preview-fog" transform="translate({MARGIN},{TOP})" style="display:none" pointer-events="none">'
+            f'<defs><mask id="fog-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="{width}" height="{height}">'
+            f'<rect width="{width}" height="{height}" fill="white"/><g id="fog-revealed" fill="black"/></mask></defs>'
+            f'<rect width="{width}" height="{height}" fill="#121b22" opacity=".93" mask="url(#fog-mask)"/>'
+            '<circle id="fog-position" r="4" fill="#f3d180" stroke="#302c22" stroke-width="1.5"/></g>')
+    svg = svg.rstrip()[:-6] + fog_layer + hit_layer + "</svg>"
 
     settlements = {(s.x, s.y): s.name for s in world.settlements}
     by_id = {p.settlement_id: asdict(p) for p in world.resource_profiles}
@@ -141,6 +150,29 @@ var selected=null;
 var scale=1;
 var mode=document.getElementById("atlas-style");
 if(mode){
+ var fogToggle=document.getElementById("fog-toggle");
+ var fog=svg.querySelector("#preview-fog"), revealed=svg.querySelector("#fog-revealed");
+ var position=svg.querySelector("#fog-position");
+ var focus=records.findIndex(t=>t.town==="Crownreach");
+ if(focus<0)focus=0;
+ var oldRoadToggle=document.getElementById("old-roads-toggle");
+ var oldRiverToggle=document.getElementById("old-rivers-toggle");
+ function updateFog(){
+  fog.style.display=fogToggle.checked?"":"none";
+  if(!fogToggle.checked)return;
+  var r=records[focus], q=r.x-(r.y-(r.y&1))/2;
+  revealed.replaceChildren();
+  for(var i=0;i<records.length;i++){
+   var t=records[i],dq=t.x-(t.y-(t.y&1))/2-q,dy=t.y-r.y;
+   if((Math.abs(dq)+Math.abs(dy)+Math.abs(dq+dy))/2>2)continue;
+   var poly=document.createElementNS("http://www.w3.org/2000/svg","polygon");
+   poly.setAttribute("points",svg.querySelector("#atlas-inspector-hit").children[i].getAttribute("points"));
+   revealed.append(poly);
+  }
+  position.setAttribute("cx",Math.sqrt(3)*__RADIUS__*(r.x+(r.y&1)*.5+.5));
+  position.setAttribute("cy",__RADIUS__*(1+r.y*1.5));
+ }
+ fogToggle.onchange=updateFog;
  var legacy=svg.querySelector("#survey-surface"),
      continuous=svg.querySelector("#continuous-surface"),
      grid=svg.querySelector("#debug-grid"),
@@ -159,6 +191,11 @@ if(mode){
   illustrated.style.display=mode.value==="illustrated"?"":"none";
   surveyRoads.style.display=survey?"":"none";
   smoothRoads.style.display=survey?"none":"";
+  if(oldRoadToggle)svg.querySelector("#original-roads").style.display=oldRoadToggle.checked?"":"none";
+  if(oldRiverToggle){
+   svg.querySelector("#original-rivers").style.display=oldRiverToggle.checked?"":"none";
+   svg.querySelector("#river-network").style.display=oldRiverToggle.checked?"none":"";
+  }
  }
  mode.onchange=function(){
   gridToggle.checked=mode.value==="survey";
@@ -166,6 +203,9 @@ if(mode){
   updateLayers();
  };
  gridToggle.onchange=symbolToggle.onchange=updateLayers;
+ if(oldRoadToggle)oldRoadToggle.onchange=updateLayers;
+ if(oldRiverToggle)oldRiverToggle.onchange=updateLayers;
+ if(oldRoadToggle)mode.value="illustrated";
  updateLayers();
 }
 function info(label,value){var node=document.createElement("div"),a=document.createElement("strong"),b=document.createElement("span");a.textContent=label;b.textContent=String(value);node.append(a,b);return node}
@@ -211,6 +251,7 @@ function townEconomy(profile){
 }
 function choose(index){
  var t=records[index];if(!t)return;
+ if(mode){focus=index;updateFog();}
  if(selected)selected.classList.remove("is-selected");
  selected=svg.querySelector('#atlas-inspector-hit polygon[data-index="'+index+'"]');
  if(selected)selected.classList.add("is-selected");
@@ -277,14 +318,20 @@ map.addEventListener("wheel",function(e){
 </script></body></html>"""
     comparison_controls = (
         '<section class="compare-panel" aria-label="Cartography comparison">'
-        '<strong>Phase 9A.2 · Continuous terrain</strong>'
-        '<label for="atlas-style">Map style</label>'
+        + ('<strong>Phase 9A.3 · Organic landscape</strong>' if refined else '<strong>Phase 9A.2 · Continuous terrain</strong>')
+        + '<label for="atlas-style">Map style</label>'
         '<select id="atlas-style"><option value="continuous">Continuous landscape</option>'
-        '<option value="illustrated">Illustrated terrain · early draft</option>'
-        '<option value="survey">Original hex survey</option></select>'
+        + ('<option value="illustrated">Illustrated terrain · refined</option>' if refined else '<option value="illustrated">Illustrated terrain · early draft</option>')
+        + ('<option value="survey">Hex survey · revised roads</option></select>' if refined else '<option value="survey">Original hex survey</option></select>')
+        +
         '<label><input id="grid-toggle" type="checkbox"> Show underlying hex grid</label>'
         '<label><input id="symbols-toggle" type="checkbox"> Show survey terrain symbols</label>'
-        '<p>Same tile coordinates, roads, rivers and towns in both views. '
+        '<label><input id="fog-toggle" type="checkbox"> Preview fog of war (2 hex radius)</label>'
+        '<p>Fog is off by default. Click any tile to move the sample visibility area. Fog is a dark overlay, never blur.</p>'
+        + ('<label><input id="old-roads-toggle" type="checkbox"> Overlay previous roads (purple dashed)</label>'
+           '<label><input id="old-rivers-toggle" type="checkbox"> Show previous river curves</label>'
+           '<p>Inspector and landmarks describe the revised roads, regardless of comparison overlays.</p>' if refined else '')
+        + '<p>Same tile coordinates and terrain in all map styles. '
         'Pinch or Ctrl + scroll to zoom. Hover or click to inspect the original tile.</p>'
         '</section>' if comparison else "")
     return (page.replace("__TITLE__", escape(title))
@@ -293,4 +340,5 @@ map.addEventListener("wheel",function(e){
             .replace("__REPORT_NOTE__", '<p><small>Choose a town to inspect its full regional resource profile.</small></p>' if comparison else '<p><small>For a town-by-town regional comparison, open <a href="town-resources.md">the resource report</a> in the same folder.</small></p>')
             .replace("__SEED__", str(world.seed))
             .replace("__SVG__", svg)
+            .replace("__RADIUS__", str(TILE_PX))
             .replace("__DATA__", payload))

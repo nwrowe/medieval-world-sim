@@ -71,7 +71,7 @@ def _sample_axis(coord, length):
     return lo, hi, t
 
 
-def continuous_pixels(world, radius):
+def continuous_pixels(world, radius, *, organic=False):
     """Return RGB pixels with continuous colours and curved coasts.
 
     Stagger-aware separable interpolation is bounded to adjacent rows and
@@ -94,16 +94,24 @@ def continuous_pixels(world, radius):
     # adding gameplay-changing micro-terrain or crossing any cell centres.
     xs = [sin(px*.045+phase) for px in range(width)]
     xs2 = [sin(px*.14+phase*2) for px in range(width)]
+    fine_x=[sin(px*.32+phase) for px in range(width)]
+    broad_x=[sin(px*.021+phase) for px in range(width)]
     for py in range(height):
         y0,y1,v = _sample_axis((py+.5-radius)/(radius*1.5),world.height)
         row0,row1 = rows[y0],rows[y1]
         ay = 1-v
         wave = sin(py*.074-phase)
         wave2 = sin(py*.17+phase)
+        fine_y=sin(py*.27-phase)
+        broad_y=sin(py*.027+phase)
         for px in range(width):
             a,b = row0[px],row1[px]
             land = a[0]*ay+b[0]*v
             texture = 1.3*xs[px]*wave + .85*xs2[px]*wave2
+            if organic:
+                # Layered non-grid-aligned microrelief and broad colour
+                # variation. Subtle enough to keep biome colours readable.
+                texture += 4.4*broad_x[px]*broad_y + 2.8*xs2[px]*wave + 1.8*fine_x[px]*fine_y
             grain = (((px*73856093)^(py*19349663)^world.seed)&15)*.13-.975
             shift = .035*xs[px]*wave + .018*xs2[px]*wave2
             cut = .5+shift

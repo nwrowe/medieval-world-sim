@@ -271,3 +271,29 @@ The standalone geography generator is version **8**; old saved generated v7
 manifests should be retained. This is **not yet integrated** with the five-city
 playable economy, and it does not change accounts, markets, companies or
 player inventories.
+
+### Phase 9A.3: authored road alignment and organic landscape preview
+
+```bash
+python -m medieval_world_sim.worldgen --seed 7 --road-overrides data/worldgen/seed7-road-overrides.json --output generated-world-refined
+```
+
+This opt-in candidate uses four explicit, editable road coordinate paths,
+validated against the seed, dimensions and generator version. Keep the same
+settlement endpoints and list consecutive adjacent dry-land hexes. The
+original generator remains unchanged. The override recomputes distance,
+crossings, travel difficulty, travel time, road-dependent landmarks, history
+and regional economic forecasts; permanent terrain and drainage, settlement
+IDs and existing exploration sites are preserved. Do not apply candidate
+overrides to an existing live save. Review before combining with content
+authoring, which is deliberately separate.
+
+The studio shows revised roads and optional dashed purple original paths.
+Switch to the older river curves for comparison; the new river curves retain
+the exact downstream links, confluences, outlets and road crossings, with
+sub-tile meanders that increase in low-relief regions. Illustrated terrain
+includes clustered deciduous and evergreen trees, grass, scrub and rock marks
+plus subtle multiscale ground texture. A development-only fog toggle previews
+a radius of two hexes around the selected tile; it is off by default and
+does not implement or bypass server-side discovery. Outside the visible area
+is darkened, not blurred.
