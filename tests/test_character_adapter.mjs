@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import {playerVisual,visualGear,normalizeVisual,characterMarkup,appearanceForm} from "../src/medieval_world_sim/web/static/character-renderer/adapter.mjs";
+const state={player:{lineage:"human"},gear:[{id:1,kind:"plate_armor"},{id:2,kind:"leather_cap"},{id:3,kind:"iron_boots"}],equipped:{body:1,helm:2}};
+const visual=playerVisual(state);
+assert.deepEqual(visualGear(visual).gear,{helm:"leather",body:"steel",gloves:"none",greaves:"none",boots:"none"});
+assert.deepEqual(visualGear({...visual,lineage:"elf"}).unavailable,["leather_cap"]);
+assert.equal(visualGear({...visual,lineage:"elf"}).gear.helm,"none");
+assert.equal(normalizeVisual({lineage:"orc"}).appearance.skinTone,"orcGreen");
+assert.equal(normalizeVisual({lineage:"x",appearance:{hair:"evil"}}).appearance.hair,"short02");
+assert.match(characterMarkup(visual,"hero",s=>String(s).replaceAll('"',"&quot;")),/data-character-key="hero"/);
+console.log("Character appearance/gear adapter checks passed.");
+const oath={lineage:"human",worn:{body:"oathbound_armor",gloves:"oathbound_gauntlets"}};
+assert.equal(visualGear(oath).gear.body,"oath");
+assert.equal(visualGear(oath).gear.gloves,"oath");
+assert.deepEqual(visualGear({...oath,lineage:"orc"}).unavailable,["oathbound_armor","oathbound_gauntlets"]);
+
+const form=appearanceForm(visual,String);
+assert.equal((form.match(/<select /g)||[]).length,4);
+assert.doesNotMatch(form,/<button|Save appearance/i);
+assert.equal((appearanceForm(visual,String,true).match(/ disabled>/g)||[]).length,4);
+assert.doesNotMatch(characterMarkup(visual,"hero",String),/character-art-fallback|equipment-figure/);

@@ -29,3 +29,10 @@ GEAR: dict[str, GearSpec] = {
     "leather_gloves": GearSpec("gloves", 0, 1, 9, 35),
 }
 
+
+
+# Fitted Oathbound pieces share steel test stats until their balance pass.
+STEEL_ARMOR = ("iron_helm", "plate_armor", "iron_gauntlets", "iron_greaves", "iron_boots")
+OATHBOUND_ARMOR = ("oathbound_helm", "oathbound_armor", "oathbound_gauntlets",
+                   "oathbound_greaves", "oathbound_boots")
+GEAR.update({kind: GEAR[steel] for kind, steel in zip(OATHBOUND_ARMOR, STEEL_ARMOR)})

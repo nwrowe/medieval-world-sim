@@ -1,7 +1,7 @@
 """Stamina-based, open-world combat with unarmed attacks and progression."""
 from dataclasses import dataclass
 from hashlib import sha256
-from ..equipment import GEAR, effective_attack, effective_defense
+from ..equipment import GEAR, STARTER_PRICES, effective_attack, effective_defense
 from ..errors import ActionError
 from .magic import grow_mana_capacity
 from ..content.lineages import combat_modifiers
@@ -43,9 +43,9 @@ class CombatSystem:
         actor = self.world._actor(actor_id)
         if self.world._at_city(actor) != "crownreach":
             raise ActionError("Starter equipment is sold only in the capital")
-        if kind not in GEAR:
-            raise ActionError("Not a durable equipment item")
-        price = GEAR[kind].base_value
+        if kind not in STARTER_PRICES:
+            raise ActionError("Not a starter equipment item")
+        price = STARTER_PRICES[kind]
         if actor.gold < price or not self.world._space_for(actor, kind, 1):
             raise ActionError("Insufficient gold or carrying capacity")
         transfer_gold(self.world, actor, None, price)

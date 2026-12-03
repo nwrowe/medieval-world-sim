@@ -15,6 +15,7 @@ import re
 import random
 import secrets
 import threading
+import time
 import uuid
 
 from ..catalog import CAPITAL, CITIES, GEOGRAPHY_FINGERPRINT
@@ -60,6 +61,7 @@ class GameSession:
         self._lock = threading.RLock()
         self.world: WorldEngine | None = None
         self.name = ""
+        self.created_at = 0
         self.seed = 42
         self.start_city = START_CITY
         self.lineage: str | None = None
@@ -102,6 +104,7 @@ class GameSession:
             if not isinstance(lineage, str) or lineage not in LINEAGES:
                 raise ActionError("Choose a valid lineage")
             self.name = name
+            self.created_at = int(time.time())
             self.lineage = lineage
             self.seed = secrets.randbelow(2**31)
             self.start_city = START_CITY
@@ -115,6 +118,7 @@ class GameSession:
     def _document(self) -> dict:
         return {
             "version": SAVE_VERSION, "name": self.name, "seed": self.seed,
+            "created_at": self.created_at,
             "realm_fingerprint": GEOGRAPHY_FINGERPRINT,
             "start_city": self.start_city, "lineage": self.lineage,
             "records": self.records,
@@ -160,6 +164,17 @@ class GameSession:
                 self._replay(record)
             self.world.assert_invariants()
             self.records = data["records"]
+            # Older local saves don't have a creation timestamp. Use their
+            # first recorded action (or file modification time if empty).
+            if "created_at" in data:
+                self.created_at = data["created_at"]
+                if type(self.created_at) is not int or self.created_at < 0:
+                    raise ValueError("Invalid character creation timestamp")
+            elif self.records:
+                self.created_at = int(datetime.fromisoformat(
+                    self.records[0]["recorded_at"]).timestamp())
+            else:
+                self.created_at = int(self.save_path.stat().st_mtime)
         except (OSError, ValueError, TypeError, KeyError, ActionError, AssertionError) as exc:
             self.world = None
             raise SaveError(f"Cannot open saved world at {self.save_path}: {exc}") from exc
@@ -269,5 +284,6 @@ class GameSession:
     def snapshot(self) -> dict:
         with self._lock:
             return world_snapshot(self.world, PLAYER_ID, self.name, self.npc_names,
-                                  {PLAYER_ID: self.name}, self.event_times, False)
+                                  {PLAYER_ID: self.name}, self.event_times, False,
+                                  age_days=max(0, (int(time.time()) - self.created_at) // 86400))
 

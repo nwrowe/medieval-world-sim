@@ -277,6 +277,8 @@ const claimedFixture = state.merits.achievements[0];
 state.merits.achievements[0] = { ...claimedFixture, claimed: false, eligible: true };
 assert.match(city.renderMerits(), />Claim<\/button>/);
 assert.match(meritPage, /class="button ghost merit-claimed">Claimed<\/span>/);
+state.merits.achievements[0] = {...claimedFixture, claimed: false, eligible: false};
+assert.doesNotMatch(city.renderMerits(), />Locked<|data-ui="merit-claim" data-achievement="first_steps"/);
 state.merits.achievements[0] = claimedFixture;
 assert.doesNotMatch(meritPage, /Your merit ledger|Claim merit|Buy · \d+ merits/);
 assert.match(meritPage, /class="merits-layout"/);
@@ -333,8 +335,10 @@ state = { ...state, name: "Alice", net_worth_estimate: 200,
     school_xp: { restoration: 0 }, insight: 0, level: 1, level_xp: 0,
     combat_xp: 0, strength: 1, defense: 1,
     work: { ...state.player.work, experience: {} } } };
+let equipmentCategory = "all";
 const character = createCharacterViews({
   ...helpers, clock: minute => String(minute),
+  getEquipmentCategory: () => equipmentCategory,
   getState: () => state
 });
 for (const name of ["renderInventory", "renderCharacter", "renderEquipment", "renderArmory"]) {
@@ -349,6 +353,32 @@ assert.doesNotMatch(character.renderInventory(), /Equipment & vehicles|Your stor
 assert.doesNotMatch(character.renderInventory(), /Carrying .*Road limit|Crownreach offers unlimited goods storage/);
 assert.match(character.renderEquipment(), /Equipped Gear/);
 assert.match(character.renderEquipment(), /equipment-storage-panel/);
+assert.doesNotMatch(character.renderCharacter(), /oathmere-character|characterAppearanceForm/);
+assert.match(character.renderCharacter(), /immersive-character-crest/);
+assert.match(character.renderEquipment(), /equipment-filters/);
+assert.doesNotMatch(character.renderEquipment(), /Only carried equipment counts/);
+const previousState = state;
+state = {...state, equipped:{helm:12}, gear:[
+  {id:12,slot:"helm",kind:"iron_helm",quality:10,durability:20,max_durability:20,attack:0,defense:2},
+  {id:13,slot:"body",kind:"plate_armor",quality:10,durability:30,max_durability:30,attack:0,defense:8}
+]};
+equipmentCategory = "helm";
+let equipment = character.renderEquipment();
+assert.match(equipment, /data-category="helm" title="helm" aria-label="helm" aria-pressed="true"/);
+assert.match(equipment, /data-ui="unequip" data-slot="helm"/);
+assert.doesNotMatch(equipment, /data-gear-id="13"/);
+assert.match(equipment, /equipped-grid/);
+assert.match(equipment, /owned-equipment-item is-equipped/);
+assert.match(equipment, /equipment-trash.*data-ui="discard-gear".*aria-label="Discard iron_helm"/);
+assert.doesNotMatch(equipment, /data-ui="store-gear"|equipment-figure|Unarmored adventurer/);
+equipmentCategory = "body";
+equipment = character.renderEquipment();
+assert.match(equipment, /data-ui="equip" data-gear-id="13"/);
+assert.doesNotMatch(equipment, /data-ui="unequip"/);
+equipmentCategory = "tool";
+assert.match(character.renderEquipment(), /No items in this category/);
+equipmentCategory = "all";
+state = previousState;
 state = { ...state, equipment_catalog: [
   { kind: "iron_sword", slot: "weapon", attack: 4, defense: 0,
     durability: 10, quality: 10, price: 25 },

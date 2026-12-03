@@ -26,8 +26,14 @@ from .session import GameSession, SaveError
 from .multiplayer import MultiplayerGame, AuthError, SESSION_SECONDS
 from .rate_limit import RateLimiter
 from .live_delta import activity_delta
+from .character_art import PREFIX as ART_PREFIX, resolve_art
 
 ASSETS = {
+    "/character-renderer/adapter.mjs": ("character-renderer/adapter.mjs", "application/javascript; charset=utf-8"),
+    "/character-renderer/viewer.mjs": ("character-renderer/viewer.mjs", "application/javascript; charset=utf-8"),
+    "/character-renderer/equipment.mjs": ("character-renderer/equipment.mjs", "application/javascript; charset=utf-8"),
+    "/character-renderer/makehuman-skin.mjs": ("character-renderer/makehuman-skin.mjs", "application/javascript; charset=utf-8"),
+    "/character-renderer/shared-skin.mjs": ("character-renderer/shared-skin.mjs", "application/javascript; charset=utf-8"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "application/javascript; charset=utf-8"),
     "/chronicle-views.mjs": ("chronicle-views.mjs", "application/javascript; charset=utf-8"),
@@ -90,11 +96,12 @@ class GameHandler(BaseHTTPRequestHandler):
         pass
 
     def _write(self, code: int, payload: bytes, content_type: str,
-               extra_headers: dict[str, str] | None = None):
+               extra_headers: dict[str, str] | None = None,
+               cache_control: str = "no-store"):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache_control)
         self.send_header("X-Content-Type-Options", "nosniff")
         if not self.server.colab_preview:
             self.send_header("X-Frame-Options", "DENY")
@@ -105,7 +112,7 @@ class GameHandler(BaseHTTPRequestHandler):
         # Colab's port proxy is displayed inside a cross-origin notebook
         # iframe. Its ancestor chain may include changing Google domains, so
         # iframe support must be an explicit local-only opt-in.
-        csp = ("default-src 'self'; style-src 'self'; script-src 'self'; "
+        csp = ("default-src 'self'; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
                "connect-src 'self'; img-src 'self' data:; object-src 'none'; "
                "base-uri 'none'")
         if not self.server.colab_preview:
@@ -282,6 +289,8 @@ class GameHandler(BaseHTTPRequestHandler):
                 self._json(200, self.server.multiplayer.snapshot(identity.actor_id))
         elif route == "/api/events":
             self._multi_events()
+        elif route.startswith(ART_PREFIX):
+            self._character_art(route)
         elif route in ASSETS:
             filename, mime = ASSETS[route]
             try:
@@ -293,6 +302,15 @@ class GameHandler(BaseHTTPRequestHandler):
             self._write(200, payload, mime)
         else:
             self._json(404, {"error": "Not found"})
+
+    def _character_art(self, route):
+        result = resolve_art(route)
+        if result is None:
+            self._json(404, {"error": "Character art not installed"})
+            return
+        payload, mime = result
+        self._write(200, payload, mime,
+                    cache_control="public, max-age=31536000, immutable")
 
     def _rate_permit(self, route: str, method: str) -> bool:
         """Bound anonymous authentication work and session-verified actions.
@@ -407,6 +425,8 @@ class GameHandler(BaseHTTPRequestHandler):
         elif route == "/api/state":
             if self._authorized():
                 self._json(200, self.server.game.snapshot())
+        elif route.startswith(ART_PREFIX):
+            self._character_art(route)
         elif route in ASSETS:
             filename, mime = ASSETS[route]
             try:

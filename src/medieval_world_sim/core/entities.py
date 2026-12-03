@@ -116,6 +116,7 @@ class Actor:
     explored_hexes: set[int] = field(default_factory=set)
     wilderness_hex: tuple[int, int] | None = None
     stored_gear: dict[str, list[int]] = field(default_factory=dict)
+    appearance: dict[str, str] = field(default_factory=dict)
 
     @property
     def hp(self) -> int:

@@ -1,3 +1,4 @@
+import {registerCharacterElement,restoreCharacterElement,playerVisual,characterMarkup,appearanceForm} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
@@ -145,6 +146,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let selectedCharacterId = null;
   let searchScope = "players";
   let armoryCategory = "weapons";
+  let equipmentCategory = "all";
   let chronicleCategory = "all";
   let chronicleQuery = "";
   let chronicleVisibleCount = 50;
@@ -1096,6 +1098,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     createCharacterViews({
       getState: () => state,
       getArmoryCategory: () => armoryCategory,
+      getEquipmentCategory: () => equipmentCategory,
       esc, pretty, clock, money, button, disabled, isBusy, heading, panel,
       characterRow,
     });
@@ -1115,7 +1118,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       "Normal world clock";
     return heading("", "Settings", "") +
       '<div class="settings-grid">' +
-      panel("Appearance", "Saved locally in this browser",
+      panel("Character appearance", "",
+        characterMarkup(playerVisual(state), state.actor_id || "hero", esc) +
+        appearanceForm(playerVisual(state), esc, pending)) +
+      panel("Color theme", "",
         '<div class="settings-choices" role="group" aria-label="Color theme">' +
         appearance + '</div>') +
       panel("Email & notifications", "Not yet connected",
@@ -1123,7 +1129,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         'delivery preferences and opt-out controls. No email is currently sent ' +
         'or collected by these settings.</p>' +
         '<span class="settings-future">Future configuration</span>') +
-      panel("Account & security", "Local development",
+      panel("Account & security", "",
         '<p class="small">' + esc(accountNote) + '</p>' +
         '<p class="small">Future: change password, manage signed-in sessions ' +
         'and review account security. Sign out remains available above.</p>') +
@@ -1591,7 +1597,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       immersiveHeaderObserver.observe(header);
     }
   }
+  registerCharacterElement();
   function render() {
+    const priorCharacter = root.querySelector("oathmere-character");
     // Preserve native <details> expansion before a full shell replacement.
     rememberChronicleExpansion(root);
     const previous = root.querySelector(".terrain-map-scroll");
@@ -1609,6 +1617,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       guildLeaveConfirmation() + gameConfirmation();
     else root.innerHTML = '<main class="startup"><div class="loader-ring"></div>' +
       '<p>Opening the city gates…</p></main>';
+    restoreCharacterElement(root, priorCharacter);
     observeImmersiveHeader();
     const map = root.querySelector(".terrain-map-scroll");
     if (map && state && state.world_map) {
@@ -1631,7 +1640,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
 
   root.addEventListener("submit", async event => {
-    if (event.target.id === "newGameForm") {
+    if (event.target.id === "characterAppearanceForm") {
+      event.preventDefault();
+    } else if (event.target.id === "newGameForm") {
       event.preventDefault();
       const name = document.getElementById("heroName").value.trim();
       const lineage = new FormData(event.target).get("lineage");
@@ -1761,6 +1772,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   });
 
   root.addEventListener("change", event => {
+    const appearance = event.target.closest("#characterAppearanceForm");
+    if (appearance && event.target.matches("select")) {
+      if (!pending) action("change_appearance",
+        {appearance: Object.fromEntries(new FormData(appearance))}, "Appearance updated");
+      return;
+    }
     if (event.target.id === "chronicle-category") {
       chronicleCategory = event.target.value;
       chronicleVisibleCount = 50;
@@ -2249,6 +2266,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         peopleQuery = document.getElementById("people-query").value.trim();
         searchScope = element.dataset.scope === "market" ? "market" : "players";
         render(); break;
+      case "equipment-category":
+        if (["all", "weapon", "secondary", "offhand", "helm", "body", "gloves", "greaves", "boots", "tool"].includes(element.dataset.category)) {
+          equipmentCategory = element.dataset.category;
+          render();
+        }
+        break;
       case "armory-tab":
         if (["weapons", "armor", "tools"].includes(element.dataset.category)) {
           armoryCategory = element.dataset.category;

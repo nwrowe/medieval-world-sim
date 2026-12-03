@@ -14,7 +14,7 @@ from ..core.engine import WorldEngine
 from ..core.exploration import map_projection
 from ..content.housing import HOMES, HOME_ORDER, FACILITIES, VEHICLES
 from ..content.magic_tree import SCHOOLS
-from ..equipment import GEAR, suggested_value, effective_attack, effective_defense
+from ..equipment import GEAR, STARTER_PRICES, suggested_value, effective_attack, effective_defense
 from ..systems.cooldowns import MAX_COOLDOWN_MINUTES, FOOD_MINUTES, POTION_MINUTES, remaining
 from ..systems.track import HORSES, RACE_STAMINA_COST, RACE_ENTRY, RACE_COOLDOWN
 from .chronicle import TRADE_EVENTS, COMBAT_EVENTS, _friendly_event
@@ -179,7 +179,12 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             "role": duel_role,
             "max_rounds": 10 if w.actors[duel.defender_id].kind == "human" else None,
         }
+    def visual_profile(character):
+        return {"lineage": character.lineage, "appearance": appearance_for(character),
+                "worn": {slot: w.gear[gid].kind for slot, gid in character.equipped.items()
+                         if slot in ("helm", "body", "gloves", "greaves", "boots") and gid in w.gear}}
     characters = [{
+        "visual": visual_profile(actor),
         "id": actor_id, "name": name, "city": actor.city,
         "destination": actor.destination, "level": actor.level,
         "kind": "human", "hp": actor.hp, "max_hp": actor.max_hp,
@@ -188,6 +193,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
     for npc_id, npc_name in npc_names.items():
         npc = w.actors[npc_id]
         characters.append({
+            "visual": visual_profile(npc),
             "id": npc.id, "name": npc_name, "city": npc.city,
             "destination": npc.destination,
             "level": npc.level, "kind": "npc", "hp": npc.hp, "max_hp": npc.max_hp,
@@ -208,6 +214,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                 continue
             other = w.actors[human_id]
             characters.append({
+                "visual": visual_profile(other),
                 "id": other.id, "name": human_name, "city": other.city,
                 "destination": other.destination,
                 "level": other.level, "kind": "human",
@@ -227,12 +234,13 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
 
 
 from ..content.lineages import LINEAGES, active_trait
+from ..content.appearance import appearance_for
 
 
 def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
                    npc_names: dict[str, str], human_names: dict[str, str],
                    event_times: dict[int, str], multiplayer: bool,
-                   birth_minute: int = 0) -> dict:
+                   age_days: int = 0) -> dict:
     """Present one player's authorized view from a shared or single-player world.
 
     Never serialize another player's inventory, gold, work/battle stats or
@@ -300,7 +308,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
          "defense": round(spec.defense * 0.85),
          "durability": max(5, spec.max_durability // 2),
          "quality": 10}
-        for kind, spec in GEAR.items()
+        for kind, spec in GEAR.items() if kind in STARTER_PRICES
     ]
     # Display all catalogued goods, not only currently stocked market items.
     # Unlisted crafted/consumable products have no merchant price; do not
@@ -387,6 +395,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
         "equipped": dict(actor.equipped),
         "player": {
             "lineage": actor.lineage, "lineage_selected": actor.lineage_selected,
+            "appearance": appearance_for(actor),
             "lineage_trait_unlocked": active_trait(actor),
             "discovered_cities": sorted(actor.discovered_cities),
             "city": actor.city, "destination": actor.destination,
@@ -396,7 +405,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
             "gold": actor.gold, "hp": actor.hp, "max_hp": actor.max_hp,
             "stamina": actor.stamina, "max_stamina": actor.max_stamina,
             "hunger": actor.vitals.hunger, "level": actor.level,
-            "age_days": max(0, (now - birth_minute) // 1440),
+            "age_days": age_days,
             "combat_xp": actor.combat_xp,
             "level_xp": actor.level_xp,
             "strength": actor.strength, "defense": actor.defense,

@@ -22,6 +22,8 @@ _BOTH: Final = frozenset({"single", "multi"})
 _MULTI: Final = frozenset({"multi"})
 
 COMMAND_SPECS: Final[Mapping[str, CommandSpec]] = MappingProxyType({
+    "grant_test_armor": CommandSpec("grant_test_armor", ()),
+    "change_appearance": CommandSpec("change_appearance", ("appearance",), _BOTH),
     "choose_lineage": CommandSpec("choose_lineage", ("lineage",), _BOTH),
     "travel": CommandSpec("start_travel", ("destination",), _BOTH),
     "explore_hex": CommandSpec("explore_hex", ("x", "y"), _BOTH),
