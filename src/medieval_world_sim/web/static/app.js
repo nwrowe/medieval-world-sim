@@ -1,4 +1,4 @@
-import {registerCharacterElement,restoreCharacterElement,playerVisual,characterMarkup,appearanceForm} from "/character-renderer/adapter.mjs";
+import {registerCharacterElement,restoreCharacterElement,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
@@ -83,7 +83,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   const THEME_KEY = "oathmere.appearance.theme";
   // Both palettes use the same medieval interface. Preserve saved choices;
   // migrate the previous opt-in dark appearance once, without touching game data.
-  let themePreference = "light";
+  let themePreference = "dark";
   try {
     const saved = localStorage.getItem(THEME_KEY);
     if (["light", "dark"].includes(saved)) themePreference = saved;
@@ -167,6 +167,60 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let token = sessionStorage.getItem("medieval-world-token") || "";
   let multiMode = false;
   let inviteRequired = false;
+  let emailAuth = false;
+  let authMode = "login";
+  let authDraft = {};
+  let authMessage = "";
+  let appearanceDone = false;
+  let queuedOnboardingAppearance = null;
+  function readEmailLink() {
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    return fragment.has("verify") ? {purpose:"verify",token:fragment.get("verify")} :
+      fragment.has("reset") ? {purpose:"reset",token:fragment.get("reset")} : null;
+  }
+  let emailLink = readEmailLink();
+  let firstLoginProof = null;
+  try { firstLoginProof = JSON.parse(sessionStorage.getItem("oathmere-first-login") || "null"); } catch {}
+  if (firstLoginProof) {
+    authDraft.loginUsername = firstLoginProof.username;
+    authMessage = "Your email has been verified. Please sign in to continue.";
+  }
+  function clearFirstLoginProof() {
+    firstLoginProof = null;
+    try { sessionStorage.removeItem("oathmere-first-login"); } catch {}
+  }
+  async function confirmEmailLink() {
+    if (!emailLink || emailLink.purpose !== "verify" || pending) return;
+    pending = true;
+    authNeeded = true;
+    render();
+    try {
+      const verified = await request("/api/auth/verify", {token: emailLink.token});
+      firstLoginProof = verified;
+      try { sessionStorage.setItem("oathmere-first-login", JSON.stringify(verified)); } catch {}
+      authDraft.loginUsername = verified.username;
+      authMessage = "Your email has been verified. Please sign in to continue.";
+    } catch (error) {
+      authMessage = error.message + ". If necessary, register again to receive a new link.";
+    } finally {
+      history.replaceState(null, "", location.pathname + location.search);
+      emailLink = null;
+      authMode = "login";
+      pending = false;
+      authNeeded = true;
+      render();
+      document.getElementById("loginPassword")?.focus();
+    }
+  }
+  window.addEventListener("hashchange", () => {
+    const next = readEmailLink();
+    if (emailAuth && next) {
+      emailLink = next; authMessage = ""; authNeeded = true;
+      stopLiveEvents(); stopPresence(); render();
+      if (next.purpose === "verify") void confirmEmailLink();
+    }
+  });
+
   let secureWorldClock = false;
   let clockSyncedAt = Date.now();
   let csrfToken = "";
@@ -200,7 +254,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function easternNow() {
     const parts = Object.fromEntries(headerClockFormatter.formatToParts(new Date())
       .filter(part => part.type !== "literal").map(part => [part.type, part.value]));
-    return parts.hour + ":" + parts.minute + ":" + parts.second + " - " +
+    return parts.hour + ":" + parts.minute + ":" + parts.second + "\n" +
       parts.month + "/" + parts.day + "/" + parts.year;
   }
   function eventTime(event) {
@@ -383,9 +437,18 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       const health = await request("/api/health");
       multiMode = health.mode === "multi-account-local";
       inviteRequired = Boolean(health.invite_required);
+      emailAuth = Boolean(health.email_auth);
       lineageCatalog = Array.isArray(health.lineages) ? health.lineages : [];
       secureWorldClock = multiMode && !Boolean(health.dev_fast_forward);
       if (multiMode) {
+        if (emailAuth && emailLink) {
+          authNeeded = true; offline = false; state = null;
+          if (emailLink.purpose === "verify") await confirmEmailLink(); else render();
+          return;
+        }
+        if (emailAuth && firstLoginProof) {
+          authNeeded = true; offline = false; state = null; render(); return;
+        }
         const account = await request("/api/auth/session");
         csrfToken = account.csrf || "";
         if (!account.authenticated) {
@@ -397,6 +460,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         }
       }
       state = await request("/api/state");
+      if (state.started && !state.player.lineage_selected && !pendingIntroduction()) markIntroductionPending();
       if (!preservePage)
         tab = state.duel && state.duel.role !== "defender" ? "duel" : "character";
       offline = false;
@@ -491,7 +555,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
        if (path === "/api/new") tab = "character";
       if (body && body.action === "race_horse") tab = "track";
-      notify(body && body.action === "cast_spell" && result.result ?
+      if (success !== null) notify(body && body.action === "cast_spell" && result.result ?
         result.result.message : success);
     } catch (error) {
       notify(error.message, true);
@@ -514,7 +578,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<div class="lineage-grid">' + lineageCatalog.map(spec =>
         '<label class="lineage-option"><input type="radio" name="lineage" value="' +
         esc(spec.id) + '" required>' +
-        '<span class="lineage-option-body"><strong>' + esc(spec.title) +
+        '<span class="lineage-option-body"><span class="lineage-emblem" aria-hidden="true">' + ({human:'♜',elf:'✧',dwarf:'⚒',orc:'⚔'}[spec.id] || '✦') + '</span><strong>' + esc(spec.title) +
         '</strong><small>' + esc(spec.description) + '</small>' +
         '<span class="lineage-stats">Work: +' + spec.work[0] + ' Manual · +' +
         spec.work[1] + ' Intellect · +' + spec.work[2] + ' Endurance</span>' +
@@ -529,12 +593,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function pendingIntroduction() {
     if (!state || !state.actor_id) return false;
     if (introActor === state.actor_id) return true;
-    try { return localStorage.getItem(introKey(state.actor_id)) === "pending"; }
+    try { return ["pending","welcome"].includes(localStorage.getItem(introKey(state.actor_id))); }
     catch { return false; }
   }
   function markIntroductionPending() {
     if (!state || !state.actor_id) return;
     introActor = state.actor_id;
+    appearanceDone = false;
     try { localStorage.setItem(introKey(state.actor_id), "pending"); }
     catch { /* Keep the welcome step in this page session. */ }
   }
@@ -544,22 +609,47 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     try { localStorage.removeItem(introKey(state.actor_id)); }
     catch { /* The button still opens the city interface. */ }
   }
+  function onboardingAppearancePending() {
+    if (!pendingIntroduction() || appearanceDone) return false;
+    try { return localStorage.getItem(introKey(state.actor_id)) !== "welcome"; }
+    catch { return true; }
+  }
+  function onboardingAppearancePage() {
+    return '<div class="entry"><div class="entry-card onboarding-appearance">' +
+      '<div class="eyebrow">Step 2 of 3 · Appearance</div><h1>Make it your own</h1>' +
+      '<p>Choose the features of your adventurer.</p>' +
+      characterMarkup(playerVisual(state), state.actor_id || "hero", esc) +
+      appearanceForm(playerVisual(state), esc) +
+      button("Continue", 'data-ui="onboarding-appearance-done"' + disabled(pending || queuedOnboardingAppearance), "full gold") +
+      '</div></div>';
+  }
+  async function saveOnboardingAppearance(appearance) {
+    // Coalesce rapid edits while the previous save is in flight. Keep the
+    // form mounted and interactive, but wait for all saves before continuing.
+    queuedOnboardingAppearance = appearance;
+    if (pending) return;
+    while (queuedOnboardingAppearance) {
+      const next = queuedOnboardingAppearance;
+      queuedOnboardingAppearance = null;
+      if (offline || authNeeded || !onboardingAppearancePending()) break;
+      await action("change_appearance", {appearance: next}, null);
+    }
+  }
   function lineagePromptPage() {
     return '<div class="entry"><div class="entry-card lineage-entry">' +
-      '<div class="entry-seal">✦</div><h1>Choose your lineage</h1>' +
-      '<p>Before entering Oathmere, choose the lineage that will shape your character.</p>' +
+      '<div class="entry-seal">✦</div><div class="eyebrow onboarding-step">Step 1 of 3 · Lineage</div><h1>Choose your lineage</h1>' +
+      '<p>Four peoples, four distinct strengths. Choose the heritage of your adventurer.</p>' +
       '<form id="lineageChoiceForm">' + lineagePicker() +
       '<button class="button full gold" type="submit">Confirm lineage</button></form>' +
       '</div></div>';
   }
   function introductionPage() {
     return '<div class="entry"><div class="entry-card">' +
-      '<div class="entry-seal">✦</div><div class="eyebrow">Your story begins</div>' +
+      '<div class="entry-seal">✦</div><div class="eyebrow">Step 3 of 3 · Your story begins</div>' +
       '<h1>Welcome to Oathmere</h1>' +
       '<p>You are dropped into an unfamiliar location with a small amount of gold ' +
       'and only the clothes on your back. Nobody here knows your name or what ' +
-      'you might become. Across Oathmere lie unfamiliar roads, hidden places, ' +
-      'and countless opportunities to shape your own story.</p>' +
+      'you might become.</p>' +
       button("Enter Oathmere", 'data-ui="enter-oathmere"', "full gold") +
       '</div></div>';
   }
@@ -577,42 +667,56 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
 
   function authPage() {
-    if (multiMode) return '<div class="entry"><div class="entry-card">' +
-      '<div class="entry-seal">✦</div><div class="eyebrow">Local multi-account world</div>' +
-      '<h1>Welcome to Oathmere</h1>' +
-      '<p>Each player has a private login and a separate character. ' +
-      'This development server runs on your own computer.</p>' +
+    if (multiMode) {
+      const val = key => ' value="' + esc(authDraft[key] || "") + '"';
+      const message = authMessage ? '<p class="auth-notice" role="status">' + esc(authMessage) + '</p>' : "";
+      const intro = '<div class="entry-seal">✦</div><h1>Welcome to Oathmere</h1>';
+      const back = button("Back to sign in", 'type="button" data-ui="auth-mode" data-mode="login"', "ghost full");
+      if (emailAuth && emailLink) {
+        if (emailLink.purpose === "verify")
+          return '<div class="entry"><div class="entry-card">' + intro +
+            '<p role="status">Confirming your email…</p></div></div>';
+        return '<div class="entry"><div class="entry-card">' + intro + message +
+          '<h2>Choose a new password</h2>' +
+          '<form id="emailLinkForm" class="stack">' +
+          '<label for="resetPassword">New password (15 characters minimum)</label><input id="resetPassword" class="field" type="password" autocomplete="new-password" minlength="15" maxlength="128" required>' +
+          '<button class="button full gold" type="submit">Reset password</button></form>' + back + '</div></div>';
+      }
+      if (emailAuth && authMode === "forgot") return '<div class="entry"><div class="entry-card">' + intro +
+        '<h2>Recover your account</h2>' + message +
+        '<form id="forgotPasswordForm" class="stack"><label for="forgotUsername">Email Address</label>' +
+        '<input id="forgotUsername" class="field" type="email" autocomplete="email" required' + val("forgotUsername") + '>' +
+        '<button class="button full gold" type="submit">Send recovery link</button></form>' + back + '</div></div>';
+      const expanded = authMode === "register";
+      const passwordMin = emailAuth ? 15 : 12;
+      return '<div class="entry"><div class="entry-card auth-entry">' + intro + message +
+      (expanded ? '<button class="auth-switch" type="button" data-ui="auth-mode" data-mode="login">▸ Sign in</button>' :
       '<form id="accountLoginForm" class="stack">' +
       '<label for="loginUsername">Email Address</label>' +
       '<input id="loginUsername" class="field" type="text" inputmode="email" autocomplete="username" ' +
-      'maxlength="254" required>' +
+      'maxlength="254" required' + val("loginUsername") + '>' +
       '<label for="loginPassword">Password</label>' +
       '<div class="password-input-wrap">' +
-      '<input id="loginPassword" class="field" type="password" ' +
-      'autocomplete="current-password" required>' +
+      '<input id="loginPassword" class="field" type="password" autocomplete="current-password" required>' +
       passwordToggle("loginPassword") + '</div>' +
       '<button class="button full gold" type="submit">Sign in</button></form>' +
-      '<details class="account-register"><summary>Create an account</summary>' +
+      (emailAuth ? '<button type="button" class="auth-link" data-ui="auth-mode" data-mode="forgot">Forgot password?</button>' : "")) +
+      '<details class="account-register"' + (expanded ? ' open' : '') + '><summary>Create an account</summary>' +
       '<form id="accountRegisterForm" class="stack">' +
       '<label for="registerUsername">Email Address</label>' +
-      '<input id="registerUsername" class="field" type="email" autocomplete="email" ' +
-      'maxlength="254" required>' +
+      '<input id="registerUsername" class="field" type="email" autocomplete="email" maxlength="254" required' + val("registerUsername") + '>' +
       '<label for="registerCharacter">Character name</label>' +
-      '<input id="registerCharacter" class="field" minlength="2" maxlength="28" required>' +
-      (inviteRequired ?
-      '<label for="registerInvite">Invitation code</label>' +
-      '<input id="registerInvite" class="field" autocomplete="off" ' +
-      'placeholder="One-time code from game operator" required>' : "") +
-      '<label for="registerPassword">Password (12 characters minimum)</label>' +
-      '<div class="password-input-wrap">' +
-      '<input id="registerPassword" class="field" type="password" ' +
-      'autocomplete="new-password" minlength="12" maxlength="128" required>' +
+      '<input id="registerCharacter" class="field" minlength="2" maxlength="28" required' + val("registerCharacter") + '>' +
+      (inviteRequired ? '<label for="registerInvite">Invitation code</label>' +
+      '<input id="registerInvite" class="field" autocomplete="off" placeholder="One-time code from game operator" required' + val("registerInvite") + '>' : "") +
+      '<label for="registerPassword">Password (' + passwordMin + ' characters minimum)</label>' +
+      '<div class="password-input-wrap"><input id="registerPassword" class="field" type="password" autocomplete="new-password" minlength="' + passwordMin + '" maxlength="128" required>' +
       passwordToggle("registerPassword") + '</div>' +
-      '<button class="button full" type="submit">Register account</button>' +
+      '<button class="button full gold" type="submit">Register account</button>' +
       '</form></details>' +
-      '<p class="small">Development-only: local computer access. Do not expose this ' +
-      'login server over the internet or ordinary LAN HTTP.</p>' +
+      '<p class="small">Local development only. Do not expose this server over the internet.</p>' +
       '</div></div>';
+    }
     return '<div class="entry"><div class="entry-card">' +
       '<div class="entry-seal">✦</div><div class="eyebrow">Private local world</div>' +
       '<h1>Enter the city gates</h1>' +
@@ -624,14 +728,46 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       passwordToggle("access") + '</div>' +
       '<button class="button full" type="submit">Enter world</button></form></div></div>';
   }
+  function rememberAuthFields() {
+    for (const id of ["loginUsername","registerUsername","registerCharacter","registerInvite","forgotUsername"]) {
+      const el = document.getElementById(id);
+      if (el) authDraft[id] = el.value;
+    }
+  }
+  async function emailSubmit(url, body, success) {
+    if (pending) return;
+    rememberAuthFields();
+    pending = true;
+    try {
+      await request(url, body);
+      if (url.endsWith("/reset")) clearFirstLoginProof();
+      authMessage = success;
+      if (emailLink) history.replaceState(null, "", location.pathname + location.search);
+      emailLink = null;
+      authMode = "login";
+    } catch (error) { authMessage = error.message; }
+    finally { pending = false; authNeeded = true; render(); }
+  }
   async function accountSubmit(url, body) {
     if (pending) return;
+    rememberAuthFields();
+    if (url.endsWith("/register")) authMode = "register";
     pending = true;
     try {
       const outcome = await request(url, body);
+      if (outcome.email_pending) {
+        clearFirstLoginProof();
+        authDraft.loginUsername = body.username;
+        authMessage = "Check your email. If this is a new account, confirm the verification link; if you already registered, look for recovery instructions.";
+        authMode = "login"; authNeeded = true;
+        return;
+      }
+      clearFirstLoginProof();
+      authMessage = ""; authDraft = {}; authMode = "login";
       csrfToken = outcome.csrf || "";
       state = outcome.state;
       if (url.endsWith("/register")) markIntroductionPending();
+      else if (!state.player.lineage_selected && !pendingIntroduction()) markIntroductionPending();
       pageHistory.length = 0;
       tab = "character";
       chatChannelKey = "global";
@@ -646,6 +782,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       syncAttunements();
       notify(url.endsWith("register") ? "Character created" : "Signed in");
     } catch (error) {
+      authMessage = error.message;
+      authNeeded = true;
       notify(error.message, true);
     } finally {
       pending = false;
@@ -894,7 +1032,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       (!p.destination && !inWilderness || remoteLinks.has(t.id)))
       ;
     const sidebar = availableCityLinks.map(t => navButton(t)).join('');
-    const personalIds = ["character","world","inventory","equipment","magic","guilds","merits","chronicle"];
+    const personalIds = ["character","world","inventory","equipment","magic","guilds","merits","chronicle","letters"];
     const personalLinks = personalIds.map(id => [...accountTabs,...availableCityLinks].find(t => t.id === id)).filter(Boolean);
     const immersiveSidebar = '<nav class="immersive-personal" aria-label="Adventurer menu">' + personalLinks.map(t => navButton(t)).join("") + '</nav><div class="immersive-section-label">City services</div><nav class="side-nav" aria-label="City locations">' + availableCityLinks.filter(t => !personalIds.includes(t.id)).map(t => navButton(t)).join("") + '</nav>';
     const topLinks = accountTabs.map(t => navButton(t, "account-button")).join('');
@@ -1599,6 +1737,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   registerCharacterElement();
   function render() {
+    // Appearance saves update only the preview and existing controls. Avoid
+    // detaching native dropdowns (which loses focus and flashes the layout).
+    if (!offline && !authNeeded && state && state.started &&
+        state.player.lineage_selected && onboardingAppearancePending()) {
+      const current = root.querySelector(".onboarding-appearance");
+      if (current && refreshOnboardingAppearance(current, playerVisual(state),
+          state.actor_id || "hero", Boolean(pending || queuedOnboardingAppearance))) return;
+    }
     const priorCharacter = root.querySelector("oathmere-character");
     // Preserve native <details> expansion before a full shell replacement.
     rememberChronicleExpansion(root);
@@ -1609,6 +1755,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     else if (state && !state.started) root.innerHTML = newCharacterPage();
     else if (state && state.started && !state.player.lineage_selected)
       root.innerHTML = lineagePromptPage();
+    else if (state && state.started && onboardingAppearancePending())
+      root.innerHTML = onboardingAppearancePage();
     else if (state && state.started && pendingIntroduction())
       root.innerHTML = introductionPage();
     else if (state && state.started) root.innerHTML = shell() +
@@ -1639,6 +1787,17 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
   }
 
+  // Override the browser's awkward "part following @" error without
+  // losing its native validation UI or clearing the form.
+  root.addEventListener("invalid", event => {
+    const field = event.target;
+    if (["registerUsername", "forgotUsername"].includes(field.id) && field.validity.typeMismatch)
+      field.setCustomValidity("Please enter a properly formatted email address to continue");
+  }, true);
+  root.addEventListener("input", event => {
+    if (["registerUsername", "forgotUsername"].includes(event.target.id))
+      event.target.setCustomValidity("");
+  });
   root.addEventListener("submit", async event => {
     if (event.target.id === "characterAppearanceForm") {
       event.preventDefault();
@@ -1656,11 +1815,24 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       token = document.getElementById("access").value.trim();
       sessionStorage.setItem("medieval-world-token", token);
       await load();
+    } else if (event.target.id === "forgotPasswordForm") {
+      event.preventDefault();
+      await emailSubmit("/api/auth/forgot", {username: document.getElementById("forgotUsername").value.trim()},
+        "If this address belongs to a verified account, a recovery link will arrive shortly.");
+    } else if (event.target.id === "emailLinkForm") {
+      event.preventDefault();
+      await emailSubmit("/api/auth/reset",
+        {token:emailLink.token, password:document.getElementById("resetPassword").value},
+        "Password updated. Sign in with your new password.");
     } else if (event.target.id === "accountLoginForm") {
       event.preventDefault();
+      const username = document.getElementById("loginUsername").value.trim();
+      const activation = firstLoginProof && username.toLowerCase() === firstLoginProof.username
+        ? firstLoginProof.activation : null;
       await accountSubmit("/api/auth/login", {
-        username: document.getElementById("loginUsername").value.trim(),
-        password: document.getElementById("loginPassword").value
+        username,
+        password: document.getElementById("loginPassword").value,
+        ...(activation ? {activation} : {})
       });
     } else if (event.target.id === "accountRegisterForm") {
       event.preventDefault();
@@ -1774,8 +1946,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   root.addEventListener("change", event => {
     const appearance = event.target.closest("#characterAppearanceForm");
     if (appearance && event.target.matches("select")) {
-      if (!pending) action("change_appearance",
-        {appearance: Object.fromEntries(new FormData(appearance))}, "Appearance updated");
+      const values = Object.fromEntries(new FormData(appearance));
+      if (appearance.closest(".onboarding-appearance")) {
+        void saveOnboardingAppearance(values);
+      } else if (!pending) action("change_appearance", {appearance: values}, null);
       return;
     }
     if (event.target.id === "chronicle-category") {
@@ -1813,6 +1987,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
   });
   root.addEventListener("click", event => {
+    if (event.target.closest(".account-register > summary")) {
+      event.preventDefault();
+      rememberAuthFields();
+      authMode = authMode === "register" ? "login" : "register";
+      render();
+      return;
+    }
     const copy = event.target.closest("[data-copy-log]");
     if (copy) { event.preventDefault(); copyChronicleLog(copy.dataset.copyLog); return; }
     const summary = event.target.closest(".university-school > summary");
@@ -1858,6 +2039,17 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         navigateTo("mercenary"); render(); break;
       case "company-section":
         companySection = element.dataset.section || "overview";
+        render(); break;
+      case "auth-mode":
+        rememberAuthFields();
+        if (element.dataset.mode === "forgot") authDraft.forgotUsername = authDraft.loginUsername || authDraft.registerUsername || "";
+        authMode = element.dataset.mode;
+        if (authMode === "forgot") clearFirstLoginProof();
+        if (emailLink) history.replaceState(null, "", location.pathname + location.search);
+        emailLink = null; authMessage = ""; render(); break;
+      case "onboarding-appearance-done":
+        appearanceDone = true;
+        try { localStorage.setItem(introKey(state.actor_id), "welcome"); } catch {}
         render(); break;
       case "enter-oathmere":
         completeIntroduction();

@@ -1505,9 +1505,55 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 .equipped-chip.filled svg { color:#a47b48; }
 
 
-.owned-equipment-item { padding:10px 8px; border:1px solid transparent; border-bottom-color:var(--line); }
+.owned-equipment-item { padding:10px 8px; border:0; }
 .owned-equipment-item.is-equipped { border:1px solid var(--gold-dark); border-radius:7px; margin:4px 0; }
 .owned-equipment-item.is-equipped:last-child { border-bottom:1px solid var(--gold-dark); }
 :root[data-theme="dark"] .owned-equipment-item.is-equipped { border-color:var(--gold-dark); }
 .owned-equipment-item .button-group { flex-shrink:0; flex-wrap:nowrap; gap:5px; }
 .button.equipment-trash { display:inline-flex; align-items:center; justify-content:center; padding:5px; min-width:32px; }
+
+:root[data-theme="dark"] .owned-equipment-item:not(.is-equipped) {border:0;}
+.world-time strong {white-space:pre-line;line-height:1.2;}
+
+/* Registration steps share the game's palette and preserve a compact layout. */
+.auth-switch,.auth-link {background:none;border:0;color:var(--gold-dark);cursor:pointer;font:600 13px Georgia,serif;padding:8px;text-decoration:underline;}
+.auth-switch {width:100%;text-align:left;border-bottom:1px solid var(--line);text-decoration:none;}
+.auth-notice {padding:9px 12px;border:1px solid var(--gold-dark);border-radius:6px;text-align:left;}
+.auth-entry .stack {gap:4px;text-align:left;}
+.auth-entry .field {margin-bottom:4px;}
+.onboarding-step {text-align:center;margin:8px auto;}
+.lineage-option-body {position:relative;padding:18px 12px 12px 35px;min-height:180px;}
+.lineage-emblem {display:block;width:34px;height:34px;margin-bottom:4px;line-height:34px;text-align:center;border:1px solid var(--gold-dark);border-radius:50%;font:23px/34px Georgia,serif;color:var(--gold-dark);}
+.lineage-option-body strong {font-size:21px;}
+.lineage-option input:checked+.lineage-option-body {border-color:var(--gold-dark);box-shadow:inset 0 0 0 1px var(--gold-dark);}
+.onboarding-appearance {max-width:480px;}
+.onboarding-appearance .character-art-stage {height:clamp(280px,45vh,400px);}
+
+/* Give native autofill and ordinary input the same explicit typography,
+   including Chromium's focused/unfocused autofill rendering states. */
+.entry-card input.field {
+  font:400 16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  letter-spacing:normal;
+}
+.entry-card input.field:-webkit-autofill,
+.entry-card input.field:-webkit-autofill:focus,
+.entry-card input.field:-webkit-autofill:hover {
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif !important;
+  font-size:16px !important;
+  font-weight:400 !important;
+  line-height:1.4 !important;
+  letter-spacing:normal !important;
+}
+.entry-card input.field:autofill {
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif !important;
+  font-size:16px !important;
+  font-weight:400 !important;
+  line-height:1.4 !important;
+  letter-spacing:normal !important;
+}
+/* Reserve a constant status line even when the turntable is fully loaded,
+   so changing cosmetics does not move the dropdowns or Continue button. */
+.onboarding-appearance .character-art-status {
+  display:block; min-height:1.7em; line-height:1.7; margin:6px 0;
+}
+.onboarding-appearance .character-art-status:empty {visibility:hidden;}

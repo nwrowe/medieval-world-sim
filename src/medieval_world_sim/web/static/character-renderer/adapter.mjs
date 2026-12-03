@@ -46,6 +46,22 @@ export function appearanceForm(visual,esc,pending=false) {
    '<option value="'+esc(v)+'"'+(v===appearance[k]?' selected':'')+'>'+esc(label)+'</option>').join('')+'</select></label>').join('')+
   '</form>';
 }
+// Keep the actual dropdowns and turntable mounted while onboarding saves.
+export function refreshOnboardingAppearance(container, visual, key, saving) {
+ const viewer=container.querySelector("oathmere-character");
+ const form=container.querySelector("#characterAppearanceForm");
+ const next=container.querySelector('[data-ui="onboarding-appearance-done"]');
+ if(!viewer||!form||!next||viewer.dataset.characterKey!==String(key))return false;
+ const normalized=normalizeVisual(visual),serialized=JSON.stringify(normalized);
+ if(viewer.getAttribute("data-visual")!==serialized)viewer.setAttribute("data-visual",serialized);
+ // Do not overwrite a newer draft while an earlier request is being saved.
+ if(!saving)for(const field of form.querySelectorAll("select")){
+  if(Object.hasOwn(normalized.appearance,field.name)&&field.value!==normalized.appearance[field.name])
+   field.value=normalized.appearance[field.name];
+ }
+ next.disabled=saving;
+ return true;
+}
 // Custom element remains mounted across shell re-renders. Generation guards
 // prevent older async equipment loads from replacing newer player state.
 export function registerCharacterElement() {
