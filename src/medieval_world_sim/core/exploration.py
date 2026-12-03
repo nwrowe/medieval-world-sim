@@ -156,13 +156,35 @@ def map_projection(world, actor: entities.Actor) -> dict:
         })
     towns = [{
         "id": town.id, "name": town.name, "x": town.x, "y": town.y,
-        "current": town.id == actor.city and actor.destination is None,
+        "current": (town.x, town.y) == pos and actor.destination is None,
     } for town in geography.settlements
         if town.y * geography.width + town.x in observed]
     steps = world.travel.quote_hex_routes(actor)
+    journey = None
+    travel = actor.travel
+    if actor.destination is not None and travel.route_hexes:
+        route = travel.route_hexes
+        index = travel_progress_index(actor, world.minute)
+        def known_edges(edges):
+            return [[list(a), list(b)] for a, b in edges
+                    if all(y * geography.width + x in observed for x, y in (a, b))]
+        journey = {
+            "label": world.travel.label(route[-1]) if
+                route[-1][1] * geography.width + route[-1][0] in observed else "Destination",
+            "completed": known_edges(zip(route[:index], route[1:index + 1])),
+            "remaining": known_edges(zip(route[index:], route[index + 1:])),
+            "elapsed": world.minute - travel.departure_minute,
+            "duration": actor.arrival_minute - travel.departure_minute,
+        }
+    elif travel.paused_target is not None:
+        target = travel.paused_target
+        if target[1] * geography.width + target[0] in observed:
+            journey = {"paused": True, "label": world.travel.label(target),
+                       "target": list(target),
+                       "reachable": any((step["x"], step["y"]) == target for step in steps)}
     explored_percent = round(100 * len(observed) / len(geography.tiles), 1)
     return {
-        "steps": steps,
+        "steps": steps, "journey": journey,
         "explored_percent": explored_percent,
         "width": geography.width, "height": geography.height, "cell_km": geography.cell_km,
         "relief": public_relief(geography),

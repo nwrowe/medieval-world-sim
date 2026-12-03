@@ -1,5 +1,5 @@
 """Regional arbitrage never bypasses distance, capacity, accounts or stock."""
-from realm_fixtures import IRONVALE
+from realm_fixtures import charted_world, IRONVALE
 
 import unittest
 
@@ -13,7 +13,7 @@ from medieval_world_sim.agents.runner import create_simulation
 
 class RegionalTradingTests(unittest.TestCase):
     def world(self):
-        return WorldEngine([
+        return charted_world([
             Actor("trader", "human", city=IRONVALE, gold=200),
             Actor("buyer", "human", city=CAPITAL, gold=200),
         ], seed=42)
@@ -67,7 +67,7 @@ class RegionalTradingTests(unittest.TestCase):
         w.assert_invariants()
 
     def test_cannot_travel_overburdened_but_can_unload_and_depart(self):
-        w = WorldEngine([Actor("trader", "human", city=IRONVALE,
+        w = charted_world([Actor("trader", "human", city=IRONVALE,
                                gold=100, inventory={"iron_ore": 13})])
         with self.assertRaises(ActionError):
             w.execute("trader", "travel", {"destination": CAPITAL}, "heavy")
@@ -108,7 +108,7 @@ class RegionalTradingTests(unittest.TestCase):
         self.assertEqual(w.total_gold, initial)
 
     def test_daily_quota_and_stock_capacity_prevent_infinite_selling(self):
-        w = WorldEngine([Actor("supplier", "human", city=CAPITAL,
+        w = charted_world([Actor("supplier", "human", city=CAPITAL,
                                gold=100, inventory={"iron_ore": 20})])
         unit = w.regional_quote(CAPITAL, "iron_ore").player_sell_price
         self.assertEqual(w.regional_sell("supplier", "iron_ore", 16), unit * 16)

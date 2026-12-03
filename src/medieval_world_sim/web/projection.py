@@ -90,7 +90,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             hex_departures[info.get("actor_id")] = (
                 info.get("x"), info.get("y"), info.get("arrival_minute"), event.minute)
             continue
-        if event.kind == "travel_started":
+        if event.kind in ("travel_started", "travel_stopped"):
             hex_departures.pop(info.get("actor_id"), None)
         if event.kind in ("starter_purchase", "gear_created"):
             gear_kinds[info.get("gear_id")] = info.get("item")
@@ -254,23 +254,16 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
     is_traveling = actor.destination is not None
     now = w.minute
     cargo = sum(actor.inventory.values()) + len(actor.gear_ids)
-    # The server advertises only previously discovered cities and the next
-    # available road exits. Undiscovered inland cities are never enumerated.
+    # Advertise only discovered cities and known connected routes.
+    atlas = map_projection(w, actor)
+    route_quotes = {(step["x"], step["y"]): step for step in atlas["steps"]}
     places = []
-    available = w.travel.available_destinations(actor)
-    for city_id, city in CITIES.items():
-        discovered = city_id in actor.discovered_cities
-        if not discovered and city_id not in available:
-            continue
-        places.append({
-            "id": city_id,
-            "name": city.name if discovered else "Uncharted road exit",
-            "discovered": discovered, "is_current": city_id == actor.city
-            and actor.wilderness_hex is None,
-            "minutes": (0 if is_traveling or actor.wilderness_hex is not None
-                        or actor.hp <= 0 or actor.defeated_until is not None
-                        else w.estimated_travel_minutes(actor_id, city_id)),
-        })
+    for town in atlas["towns"]:
+        quote = route_quotes.get((town["x"], town["y"]))
+        places.append({"id": town["id"], "name": town["name"],
+                       "discovered": True, "is_current": town["current"],
+                       "minutes": quote["minutes"] if quote else None,
+                       "reachable": quote is not None})
     quote_list = [
         {**asdict(w.regional_quote(actor.city, item)),
          "locally_produced": item in CITIES[actor.city].deposits}
@@ -385,7 +378,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
         "stored_gear_here": stored_gear_here,
         "equipment_catalog": gear_catalog,
         "world_items": world_items,
-        "world_map": map_projection(w, actor),
+        "world_map": atlas,
         "wilderness": w.wilderness.view(actor_id),
         "dev_travel_seconds": w.dev_travel_seconds,
         "guilds": guild_view,

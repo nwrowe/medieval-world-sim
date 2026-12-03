@@ -356,11 +356,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       (hours ? hours + "h " : "") +
       (mins || (!days && !hours) ? mins + "m" : "");
   }
-  function isBusy() {
-    return pending || !state || !state.started ||
-      Boolean(state.player.destination) || state.player.hp <= 0 ||
+  function isPersonalBusy() {
+    return pending || !state || !state.started || state.player.hp <= 0 ||
       state.player.defeated_until != null || Boolean(state.duel);
   }
+  function isBusy() { return isPersonalBusy() || Boolean(state?.player?.destination); }
   function button(text, attrs = "", variant = "") {
     return '<button class="button ' + variant + '" ' + attrs + '>' + esc(text) + '</button>';
   }
@@ -920,7 +920,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       Math.max(0, p.arrival_minute - state.minute) : 0;
     const travel = p.destination ?
       '<button class="cooldown-chip activity-clickable" type="button" data-activity-key="travel" data-ui="activity-travel" ' +
-      timerAttrs("Traveling to " + (p.hex_target ? "hex (" + p.hex_target.join(",") + ")" : pretty(p.destination)) + " · ", tripMinutes * 60) + ' ' +
+      timerAttrs("Traveling to " + (p.hex_target ? "hex (" + p.hex_target.join(",") + ")" : pretty(p.destination)) + " · ", tripMinutes * (state.dev_travel_seconds ? 1 : 60)) + ' ' +
       'aria-label="' + esc("Traveling to " + (p.hex_target ? "hex " + p.hex_target.join(", ") : pretty(p.destination))) + '">' +
       '<span aria-hidden="true">♞</span><strong>' + esc(state.dev_travel_seconds ? tripMinutes + "s" : simDuration(tripMinutes)) +
       '</strong></button>' : "";
@@ -1026,7 +1026,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     };
     const view = state.duel && state.duel.role !== "defender" ?
       renderDuel : (renderers[tab] || renderWorld);
-    const remoteLinks = new Set(["inventory","magic","guilds","merits"]);
+    const remoteLinks = new Set(["inventory","equipment","magic","guilds","merits"]);
     const availableCityLinks = cityLinks.filter(t =>
       (!t.onlyCity || t.onlyCity === p.city) &&
       (!p.destination && !inWilderness || remoteLinks.has(t.id)))
@@ -1209,7 +1209,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getHexIntent: () => hexIntent,
       getMapZoom: () => mapZoom,
       getSelectedAttunements: () => selectedAttunements,
-      esc, pretty, dur, disabled, button, panel, heading, isBusy, progress, money,
+      esc, pretty, dur, disabled, button, panel, heading, isBusy, isPersonalBusy, progress, money,
     });
 
   function heading(kicker, title, subtitle) {
@@ -1229,7 +1229,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getMultiMode: () => multiMode,
       getSelectedCharacterId: () => selectedCharacterId,
       getPending: () => pending,
-      esc, pretty, money, dur, button, disabled, isBusy, heading, panel,
+      esc, pretty, money, dur, button, disabled, isBusy, isPersonalBusy, heading, panel,
       characterRow, progress, chip,
     });
   const { renderInventory, renderCharacter, renderEquipment, renderArmory } =
@@ -1237,7 +1237,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getState: () => state,
       getArmoryCategory: () => armoryCategory,
       getEquipmentCategory: () => equipmentCategory,
-      esc, pretty, clock, money, button, disabled, isBusy, heading, panel,
+      esc, pretty, clock, money, button, disabled, isBusy, isPersonalBusy, heading, panel,
       characterRow,
     });
   function renderSettings() {
@@ -1309,7 +1309,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getPending: () => pending,
       getSecureWorldClock: () => secureWorldClock,
       timerAttrs, timerText: seconds => fullCountdown(timerSeconds(seconds)),
-      esc, pretty, money, dur, button, disabled, isBusy, heading, panel,
+      esc, pretty, money, dur, button, disabled, isBusy, isPersonalBusy, heading, panel,
       characterRow, chip,
     });
   const { renderWilderness, handleWildernessClick } = createWildernessViews({
@@ -1761,7 +1761,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       root.innerHTML = introductionPage();
     else if (state && state.started) root.innerHTML = shell() +
       chatDock() + levelUpOverlay() +
-      (tab === "world" ? renderTravelConfirmation() + renderHexConfirmation() : "") +
       guildLeaveConfirmation() + gameConfirmation();
     else root.innerHTML = '<main class="startup"><div class="loader-ring"></div>' +
       '<p>Opening the city gates…</p></main>';
@@ -2362,12 +2361,19 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         const x = Number(element.dataset.x), y = Number(element.dataset.y);
         if (isBusy() || !(state.world_map.steps || []).some(t =>
           t.x === x && t.y === y)) break;
+        travelIntent = null;
         hexIntent = { x, y };
         render();
         const cancel = root.querySelector('[data-ui="hex-travel-cancel"]');
         if (cancel) cancel.focus();
         break;
       }
+      case "travel-stop":
+        if (!pending && state.player.destination) action("stop_travel", {}, null);
+        break;
+      case "travel-resume":
+        if (!isBusy()) action("resume_travel", {}, null);
+        break;
       case "hex-travel-cancel": hexIntent = null; render(); break;
       case "hex-travel-confirm": {
         const destination = hexIntent;
@@ -2391,11 +2397,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       case "travel":
       case "map-travel": {
         const city = state.cities.find(c => c.id === element.dataset.target);
-        if (!city || city.is_current || isBusy() ||
+        if (!city || city.is_current || !city.reachable || isBusy() ||
             state.player.cargo > state.player.cargo_limit) {
           notify("Travel is unavailable from your current state", true);
           break;
         }
+        hexIntent = null;
         travelIntent = city.id;
         tab = "world";
         render();
@@ -2410,7 +2417,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       case "travel-confirm": {
         const destination = travelIntent;
         const city = state.cities.find(c => c.id === destination);
-        if (!city || city.is_current || destination !== element.dataset.target ||
+        if (!city || city.is_current || !city.reachable || destination !== element.dataset.target ||
             isBusy() || state.player.cargo > state.player.cargo_limit) {
           travelIntent = null;
           render();
@@ -2418,7 +2425,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           break;
         }
         travelIntent = null;
-        action("travel", { destination }, "Journey started");
+        action("travel", { destination }, null);
         break;
       }
       case "gather": action("gather", { item, quantity: Number(element.dataset.qty) },

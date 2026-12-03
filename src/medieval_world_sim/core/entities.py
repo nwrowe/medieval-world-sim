@@ -74,6 +74,8 @@ class TravelState:
     route_durations: tuple[int, ...] = ()
     route_revealed_index: int = 0
     hex_target: tuple[int, int] | None = None
+    paused_target: tuple[int, int] | None = None
+    paused_city: str | None = None
 
 
 @dataclass

@@ -24,6 +24,7 @@ EVENT_FIELDS = {
     ],
     "hex_explored": ["actor_id", "x", "y"],
     "hex_journey_started": ["actor_id", "x", "y", "arrival_minute"],
+    "travel_stopped": ["actor_id", "x", "y"],
     "hex_arrived": ["actor_id", "x", "y"],
     "recovered": [
         "actor_id"

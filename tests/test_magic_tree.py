@@ -1,4 +1,5 @@
 """Focused architecture checks for the magic tree, not economic balancing."""
+from realm_fixtures import charted_world
 from realm_fixtures import IRONVALE
 
 import unittest
@@ -15,7 +16,7 @@ from medieval_world_sim.systems.magic import grow_mana_capacity, earned_mana_cap
 
 
 def world(seed=42):
-    return WorldEngine([Actor("mage", "human"), Actor("other", "npc")], seed=seed)
+    return charted_world([Actor("mage", "human"), Actor("other", "npc")], seed=seed)
 
 
 def grant_school_xp_for_fixture(w, school, xp):

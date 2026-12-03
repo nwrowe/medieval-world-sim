@@ -1,5 +1,5 @@
 """Real-time account-scoped notifications, PvP and University action coverage."""
-from realm_fixtures import GOLDMEADOW
+from realm_fixtures import chart_multiplayer, GOLDMEADOW
 
 import http.client
 import json
@@ -91,6 +91,7 @@ class PvPSkirmishTests(unittest.TestCase):
         with self.assertRaises(ActionError):
             self.game.action(self.alice, "pvp_strike",
                              {"defender_id": self.bob}, "retired-pvp-api")
+        chart_multiplayer(self.game, self.alice)
         self.game.action(self.alice, "travel",
                          {"destination": GOLDMEADOW}, "travel-first")
         with self.assertRaises(ActionError):

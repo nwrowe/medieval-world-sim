@@ -16,7 +16,7 @@ const equipmentIcon = slot => '<svg viewBox="0 0 24 24" width="22" height="22" f
  * All mutations remain in the authenticated server and app.js action handlers.
  */
 export function createCharacterViews(ctx) {
-  const { esc, pretty, money, button, disabled, isBusy, heading,
+  const { esc, pretty, money, button, disabled, isBusy, isPersonalBusy = isBusy, heading,
     panel, characterRow } = ctx;
 
   function renderInventory() {
@@ -72,8 +72,8 @@ export function createCharacterViews(ctx) {
       node => node.tier > 0 && node.unlocked);
     const spells = learned.length ? '<div class="home-spell-list">' +
       learned.map(node => {
-        const usable = node.castable && !p.destination &&
-          p.mana >= node.mana_cost && !isBusy();
+        const usable = node.castable &&
+          p.mana >= node.mana_cost && !isPersonalBusy();
         const note = !node.active ? pretty(node.school) + ' · Attunement required' :
           !node.castable ? pretty(node.school) + ' · Reach 100/100 to cast' :
           pretty(node.school) + ' · ' + node.mana_cost + ' mana';
@@ -165,8 +165,8 @@ export function createCharacterViews(ctx) {
         ' · Attack +' + gear.attack + ' · Defense +' + gear.defense +
         '</p></div>' +
         '<div class="button-group">' +
-        (inUse ? button("Unequip", 'data-ui="unequip" data-slot="' + esc(gear.slot) + '"' + disabled(isBusy()), "s secondary") :
-          button("Equip", 'data-ui="equip" data-gear-id="' + gear.id + '"' + disabled(isBusy()), "s secondary")) +
+        (inUse ? button("Unequip", 'data-ui="unequip" data-slot="' + esc(gear.slot) + '"' + disabled(isPersonalBusy()), "s secondary") :
+          button("Equip", 'data-ui="equip" data-gear-id="' + gear.id + '"' + disabled(isPersonalBusy()), "s secondary")) +
         '<button type="button" class="button s ghost equipment-trash" data-ui="discard-gear" data-gear-id="' +
           gear.id + '" title="Discard equipment" aria-label="Discard ' +
           esc(pretty(gear.kind)) + '"' + disabled(isBusy() || !!p.destination) +
@@ -179,7 +179,7 @@ export function createCharacterViews(ctx) {
       gear.quality + ' · Durability ' + gear.durability +
       ' · Stored in ' + esc(pretty(p.city)) + '</p></div>' +
       button("Retrieve", 'data-ui="retrieve-gear" data-gear-id="' +
-        gear.id + '"' + disabled(isBusy()), "s secondary") + '</div>').join('') ||
+        gear.id + '"' + disabled(isBusy() || state.world_map?.in_wilderness), "s secondary") + '</div>').join('') ||
       '<p class="small">No equipment stored in this city.</p>';
     const otherStores = Object.entries(p.stored_gear_cities || {})
       .filter(([city, count]) => city !== p.city && count > 0)

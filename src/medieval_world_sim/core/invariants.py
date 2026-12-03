@@ -56,8 +56,6 @@ def validate_world(world: WorldEngine) -> None:
                         or p[1] * world.geography.width + p[0]
                         not in account.explored_hexes):
                     raise AssertionError("Invalid wilderness location")
-                if account.destination is not None and account.travel.hex_target is None:
-                    raise AssertionError("Cannot travel between towns from wilderness")
             route = account.travel.route_hexes
             if not isinstance(route, tuple):
                 raise AssertionError("Travel route must be immutable")
@@ -82,6 +80,17 @@ def validate_world(world: WorldEngine) -> None:
                         or sum(durations) != account.arrival_minute
                            - account.travel.departure_minute))):
                 raise AssertionError("Invalid per-hex terrain crossing times")
+            paused = account.travel.paused_target
+            if paused is not None:
+                if (account.destination is not None or type(paused) is not tuple
+                        or len(paused) != 2 or any(type(v) is not int for v in paused)
+                        or not 0 <= paused[0] < world.geography.width
+                        or not 0 <= paused[1] < world.geography.height
+                        or (account.kind != "npc" and paused[1] * world.geography.width + paused[0] not in account.explored_hexes)
+                        or account.travel.paused_city not in (None, *CITIES)):
+                    raise AssertionError("Invalid interrupted journey")
+            elif account.travel.paused_city is not None:
+                raise AssertionError("Interrupted city without target")
             target = account.travel.hex_target
             if target is not None:
                 if (type(target) is not tuple or len(target) != 2

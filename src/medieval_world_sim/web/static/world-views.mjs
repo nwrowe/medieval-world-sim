@@ -66,7 +66,7 @@ function compassRose() {
 
 export function createWorldViews(ctx) {
   const { esc, pretty, dur, disabled, button, panel, heading,
-    isBusy, progress, money } = ctx;
+    isBusy, isPersonalBusy = isBusy, progress, money } = ctx;
 
 
   const sqrt3 = Math.sqrt(3);
@@ -133,6 +133,22 @@ export function createWorldViews(ctx) {
     const roadlines = roadPaths(atlas.roads.filter(e=>!paved.has(e.join(","))),point);
     const pavedlines = roadPaths(atlas.paved_edges || [],point);
     const rivers = riverPaths(atlas.rivers || [],point);
+    const selected = ctx.getHexIntent?.();
+    const cityIntent = ctx.getTravelIntent?.();
+    const town = (atlas.towns || []).find(t => t.id === cityIntent);
+    const preview = selected || town;
+    const planned = preview && nearbySteps.get(preview.y * atlas.width + preview.x)?.path;
+    const edges = planned ? planned.slice(1).map((b,i) => [planned[i],b]) : [];
+    const drawRoute = (segments, color, dashed) => (segments || []).map(([a,b]) => {
+      const [x,y] = hexCenter(...a), [u,v] = hexCenter(...b);
+      return '<path d="M'+x+','+y+' L'+u+','+v+'" fill="none" stroke="#2c2519" stroke-width="5" stroke-linecap="round"/>'+
+        '<path d="M'+x+','+y+' L'+u+','+v+'" fill="none" stroke="'+color+'" stroke-width="2.7" stroke-linecap="round"'+
+        (dashed?' stroke-dasharray="4 3"':'')+'/>';
+    }).join("");
+    const routeInk = '<g class="survey-journey" pointer-events="none">'+
+      drawRoute(atlas.journey?.completed,"#9bb9a2",false)+
+      drawRoute(atlas.journey?.remaining,"#f9d784",true)+
+      drawRoute(edges,"#f9d784",true)+'</g>';
     const decor = terrainDecoration(atlas,hexCenter);
     const approaches = new Map();
     for(const [a,b,kind] of atlas.crossings || []) {
@@ -189,7 +205,7 @@ export function createWorldViews(ctx) {
       '<g class="survey-hexes">' + hexes + '</g>' +
       '<g fill="none" stroke="#347d94" stroke-linecap="round" pointer-events="none">' + rivers + '</g>' +
       '<g class="survey-roads">' + roadInk(roadlines,false) + roadInk(pavedlines,true) + '</g>' +
-      '<g class="survey-sites">' + sites + '</g>' +
+      routeInk + '<g class="survey-sites">' + sites + '</g>' +
       '<g class="survey-towns">' + towns + '</g>' +
       '<g class="survey-player" transform="translate('+px.toFixed(1)+' '+py.toFixed(1)+')">'+
       mapSymbol("player")+'<title>Your current position</title></g></svg>';
@@ -208,33 +224,32 @@ export function createWorldViews(ctx) {
   }
   function renderHexConfirmation() {
     const state = ctx.getState();
-    const target = ctx.getHexIntent();
+    const target = ctx.getHexIntent?.();
     if (!state || !target || !state.world_map || state.player.destination) return "";
     const step = (state.world_map.steps || []).find(t =>
       t.x === target.x && t.y === target.y);
     if (!step) return "";
-    return '<div class="travel-confirm-overlay" role="presentation">' +
-      '<section class="travel-confirm-card" role="dialog" aria-modal="true" ' +
-      'aria-labelledby="hex-travel-title" aria-describedby="hex-travel-description">' +
+    return '<div class="journey travel-route-preview">' +
+      '<section aria-labelledby="hex-travel-title" aria-describedby="hex-travel-description">' +
       '<h2 id="hex-travel-title">Travel to ' + esc(step.label) + '?</h2>' +
       '<p id="hex-travel-description">Travel time: <strong>' +
-      esc(travelTime(step.minutes)) + '</strong></p>' +
+      esc(travelTime(step.minutes)) + '</strong> · Previously explored terrain only.</p>' +
       '<div class="travel-confirm-actions">' +
       button("Cancel", 'data-ui="hex-travel-cancel"', "secondary") +
-      button("Travel", 'data-ui="hex-travel-confirm"', "gold") +
+      button("Travel", 'data-ui="hex-travel-confirm"' + disabled(isBusy() || state.player.cargo > state.player.cargo_limit), "gold") +
       '</div></section></div>';
   }
   function renderTravelConfirmation() {
     const state = ctx.getState();
-    const target = ctx.getTravelIntent();
+    const target = ctx.getTravelIntent?.();
     if (!state || !target) return "";
     const city = state.cities.find(place => place.id === target);
     const p = state.player;
-    if (!city || city.is_current || p.destination) return "";
+    if (!city || city.is_current || !city.reachable || p.destination) return "";
     const blocked = isBusy() || p.cargo > p.cargo_limit;
     const title = city.discovered ? city.name : "Uncharted settlement";
-    return '<div class="travel-confirm-overlay" role="presentation">' +
-      '<section class="travel-confirm-card" role="dialog" aria-modal="true" ' +
+    return '<div class="journey travel-route-preview">' +
+      '<section ' +
       'aria-labelledby="travel-confirm-title" aria-describedby="travel-confirm-description">' +
       '<div class="section-kicker">Royal roads</div>' +
       '<h2 id="travel-confirm-title">Travel to ' + esc(title) + '?</h2>' +
@@ -246,7 +261,7 @@ export function createWorldViews(ctx) {
       (blocked ? ' · Travel is currently unavailable.' : '') + '</p>' +
       '<div class="travel-confirm-actions">' +
       button("Cancel", 'data-ui="travel-cancel"', "secondary") +
-      button("Begin journey", 'data-ui="travel-confirm" data-target="' +
+      button("Travel", 'data-ui="travel-confirm" data-target="' +
         esc(city.id) + '"' + disabled(blocked), "gold") +
       '</div></section></div>';
   }
@@ -287,23 +302,32 @@ export function createWorldViews(ctx) {
     const traveling = Boolean(p.destination);
     const defeated = p.hp <= 0 || p.defeated_until != null;
     const remaining = traveling ? Math.max(1, p.arrival_minute - state.minute) : 0;
+    const route = state.world_map?.journey;
     const journey = traveling ?
       '<section class="journey"><div class="section-kicker">Journey in progress</div>' +
-      '<h3>' + (p.hex_target ? 'Traveling to (' + p.hex_target.join(",") + ')' :
-        'Road to ' + esc(pretty(p.destination))) + '</h3>' +
-      '<p>' + esc(travelTime(remaining)) + ' until arrival.</p>' +
-      (secureWorldClock ? '<p class="small">Arrival is automatic.</p>' :
-        button("Complete journey", 'data-ui="advance" data-minutes="' +
-          remaining + '"' + disabled(pending))) + '</section>' :
+      '<h3>' + esc(route?.label || "Destination") + '</h3>' +
+      '<progress class="meter" aria-label="Journey progress" value="' + (route?.elapsed || 0) +
+      '" max="' + (route?.duration || 1) + '"></progress>' +
+      '<p>' + esc(travelTime(remaining)) + ' until arrival. Travel continues in the background.</p>' +
+      '<div class="travel-confirm-actions">' +
+      button("Stop travel", 'data-ui="travel-stop"' + disabled(pending), "secondary") +
+      (!secureWorldClock ? button("Complete journey", 'data-ui="advance" data-minutes="' +
+        remaining + '"' + disabled(pending)) : '') + '</div></section>' :
+      route?.paused ? '<section class="journey"><div class="section-kicker">Journey interrupted</div>' +
+        '<h3>' + esc(route.label) + '</h3>' +
+        '<p>Stopped at your last completed location. Resume or choose another destination.</p>' +
+        button("Resume travel", 'data-ui="travel-resume"' +
+          disabled(isBusy() || !route.reachable || p.cargo > p.cargo_limit), "gold") +
+        '</section>' :
       defeated ? '<div class="callout"><strong>Recovering</strong>Rest until your ' +
         'character has recovered before traveling.</div>' : "";
-    return heading("", "Map", "") + worldMap() +
+    return heading("", "Map", "") + journey + renderHexConfirmation() + renderTravelConfirmation() + worldMap() +
       discoveredCityHotlist() +
       (p.cargo > p.cargo_limit ?
         '<div class="callout"><strong>Travel cargo exceeded</strong>Carrying ' +
         p.cargo + ' of ' + p.cargo_limit +
         ' units; store items in a city before beginning a journey.</div>' : '') +
-      journey;
+      '';
   }
 
   function sellOnlyGoods() {
@@ -435,6 +459,7 @@ export function createWorldViews(ctx) {
   function spellRow(node, nodes, p) {
     const state = ctx.getState();
     const mastered = Boolean(node.mastered);
+    const trainingBlocked = isBusy() || Boolean(state.world_map?.in_wilderness);
     // Training is limited by the character's mana and the server's mastery
     // rules, never by a separate waiting timer.
     const needed = node.prerequisites.filter(id =>
@@ -449,16 +474,20 @@ export function createWorldViews(ctx) {
       !earlierComplete ? "Master previous tier to 100/100" :
       needed.length ? "Requires earlier spell" : "Requires Insight";
     let control;
-    if (node.unlocked) {
+    if (node.castable && mastered && (p.destination || state.world_map?.in_wilderness)) {
+      control = button("Cast · " + node.mana_cost + " mana",
+        'data-ui="field-cast" data-node="' + esc(node.node_id) + '"' +
+        disabled(isPersonalBusy() || p.mana < node.mana_cost), "secondary");
+    } else if (node.unlocked) {
       control = button(mastered ? "Mastered" : "Practice · " + node.mana_cost + " mana",
         'data-ui="practice" data-node="' + esc(node.node_id) + '"' +
-        disabled(!node.can_practice || isBusy() || p.mana < node.mana_cost),
+        disabled(!node.can_practice || trainingBlocked || p.mana < node.mana_cost),
         mastered ? "ghost" : "secondary");
     } else {
       control = button(node.eligible ?
         "Unlock · " + node.insight_cost + " Insight" : "Locked",
         'data-ui="unlock" data-node="' + esc(node.node_id) + '"' +
-        disabled(!node.eligible || isBusy()), node.eligible ? "gold" : "ghost");
+        disabled(!node.eligible || trainingBlocked), node.eligible ? "gold" : "ghost");
     }
     return '<div class="spell-row ' + (node.unlocked ? 'is-learned' : 'is-locked') +
       '"><span class="spell-symbol" aria-hidden="true">' +
@@ -534,7 +563,7 @@ export function createWorldViews(ctx) {
         '<div class="mini-card-top"><span>Active paths</span><strong>' +
         p.attuned_paths.length + ' / 2</strong></div>' +
         attune + button("Apply", 'data-ui="apply-attune"' +
-          disabled(isBusy() || !specialist.length), "full secondary") +
+          disabled(isBusy() || state.world_map?.in_wilderness || !specialist.length), "full secondary") +
         '<p class="small mt-13">Changing paths has a 6-hour in-game cooldown.</p>') +
       '</aside></div>';
   }

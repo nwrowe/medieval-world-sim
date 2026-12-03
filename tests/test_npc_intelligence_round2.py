@@ -1,5 +1,5 @@
 """Integrated regressions for mastered magic, city armories and NPC planning."""
-from realm_fixtures import IRONVALE
+from realm_fixtures import charted_world, IRONVALE
 
 from dataclasses import replace
 import random
@@ -20,7 +20,7 @@ from medieval_world_sim.web.ledger import current_rows
 
 class NPCIntelligenceRoundTwoTests(unittest.TestCase):
     def test_magic_mastery_is_identical_for_gui_and_npc(self):
-        world = WorldEngine([Actor("mage", "human", gold=200)], seed=77)
+        world = charted_world([Actor("mage", "human", gold=200)], seed=77)
         node_id = "restoration.soothe_wounds"
         world.unlock_magic("mage", node_id)
         initial = next(n for n in world.magic_tree("mage")
@@ -50,7 +50,7 @@ class NPCIntelligenceRoundTwoTests(unittest.TestCase):
         world.assert_invariants()
 
     def test_city_goods_storage_is_unlimited_for_human_and_npc(self):
-        world = WorldEngine([Actor("hero", "human", gold=1000),
+        world = charted_world([Actor("hero", "human", gold=1000),
                              Actor("trader", "npc", gold=1000)], seed=13)
         for key in ("hero", "trader"):
             actor = world.actors[key]
@@ -75,7 +75,7 @@ class NPCIntelligenceRoundTwoTests(unittest.TestCase):
         world.assert_invariants()
 
     def test_stored_equipment_cannot_be_stolen_duplicated_or_carried(self):
-        world = WorldEngine([Actor("hero", "human", gold=100),
+        world = charted_world([Actor("hero", "human", gold=100),
                              Actor("trader", "npc", gold=100)], seed=13)
         hero = world.actors["hero"]
         hero.inventory["grain"] = 12

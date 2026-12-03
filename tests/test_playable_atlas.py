@@ -1,6 +1,7 @@
 """Fresh-world integration and server-authoritative exploration regressions."""
 from __future__ import annotations
 
+from realm_fixtures import scout_session, scout_to
 import json
 import unittest
 
@@ -107,6 +108,8 @@ class PlayableAtlasTests(unittest.TestCase):
 
     def test_road_journey_reveals_every_crossed_hex_and_ends_at_correct_town(self):
         world, actor = self.world, self.actor
+        actor.explored_hexes.update(range(len(world.geography.tiles)))
+        actor.discovered_cities.update(world.cities)
         exits = world.travel.available_destinations(actor)
         self.assertTrue(exits)
         destination = min(exits, key=lambda d: world.travel_minutes(CAPITAL, d))
@@ -137,6 +140,8 @@ class PlayableAtlasTests(unittest.TestCase):
 
     def test_partial_travel_fields_survive_checkpoint_codec(self):
         world, actor = self.world, self.actor
+        actor.explored_hexes.update(range(len(world.geography.tiles)))
+        actor.discovered_cities.update(world.cities)
         dest = next(iter(world.travel.available_destinations(actor)))
         length = world.start_travel("hero", dest)
         world.advance(max(1, length // 3))
@@ -162,6 +167,7 @@ class PlayableAtlasTests(unittest.TestCase):
                             initial["world_map"]["total_hexes"])
             destination = min((c for c in CITIES if c != CAPITAL),
                               key=lambda d: session.world.travel_minutes(CAPITAL, d))
+            scout_session(session, destination)
             total = session.action("travel", {"destination": destination}, "discover-journey")
             session.advance(total)
             after = session.snapshot()
@@ -196,6 +202,9 @@ class PlayableAtlasTests(unittest.TestCase):
                 self.assertEqual(prior_a, prior_b)
                 destination = min((c for c in CITIES if c != CAPITAL),
                                   key=lambda d: game.world.travel_minutes(CAPITAL, d))
+                scout_to(game.world, aid, destination,
+                         lambda name, params, rid: game.action(aid, name, params, rid),
+                         lambda minutes, rid: game.advance(bid, minutes, rid))
                 game.action(aid, "travel", {"destination": destination}, "first-trip")
                 minutes = game.world.actors[aid].arrival_minute - game.world.minute
                 game.advance(bid, minutes, "finish-trip")

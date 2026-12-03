@@ -1,5 +1,5 @@
 """Chronicle audit, legacy save migration and live public city visibility."""
-from realm_fixtures import GOLDMEADOW
+from realm_fixtures import chart_multiplayer, GOLDMEADOW
 from medieval_world_sim.catalog import CAPITAL, CITIES
 
 from datetime import datetime
@@ -48,6 +48,7 @@ class ChronicleAuditTests(unittest.TestCase):
         for actor_id in (self.a, self.b, self.c):
             self.assertEqual(self.game.snapshot(actor_id)["player"]["city"],
                              "crownreach")
+        chart_multiplayer(self.game, self.b)
         self.game.action(self.b, "travel",
                          {"destination": GOLDMEADOW}, "leave")
         finish_trip(self.game, self.a, self.b, "pass-time")
@@ -125,6 +126,7 @@ class ChronicleAuditTests(unittest.TestCase):
         self.assertIsNone(current[1]["recorded_at"])
 
     def test_presence_stream_reflects_shared_city_and_attack_eligibility(self):
+        chart_multiplayer(self.game, self.a, self.b)
         original = self.game.social_snapshot(self.a)
         alice_bob = next(x for x in original["users"] if x["id"] == self.b)
         self.assertTrue(alice_bob["can_attack"])
@@ -150,6 +152,7 @@ class ChronicleAuditTests(unittest.TestCase):
         self.game.world.assert_invariants()
 
     def test_authentic_stream_pushes_arrivals_to_other_players(self):
+        chart_multiplayer(self.game, self.b)
         token, _ = self.game.login("alice", PASSWORD)
         target = min((c for c in CITIES if c != CAPITAL),
                      key=lambda city: self.game.world.travel_minutes(CAPITAL, city))

@@ -1,4 +1,4 @@
-from realm_fixtures import IRONVALE
+from realm_fixtures import charted_world, IRONVALE
 import unittest
 
 from medieval_world_sim.catalog import CAPITAL
@@ -8,7 +8,7 @@ from medieval_world_sim.regional_world import Actor, ActionError, RegionalWorld,
 
 class EquipmentCombatTests(unittest.TestCase):
     def world(self):
-        return RegionalWorld([
+        return charted_world([
             Actor("hero", "human", gold=600),
             Actor("rival", "human", gold=100),
             Actor("bandit", "npc", gold=35, hostile=True),

@@ -332,6 +332,11 @@ def create_simulation(npcs: int = 50, seed: int = 42, *,
     if playtesters:
         world.choose_lineage("playtest_explorer", "elf")
         world.choose_lineage("playtest_optimizer", "human")
+        # Automated economy/playtest agents start with surveyed routes. Real
+        # registered humans still discover their own terrain from scratch.
+        for key in ("playtest_explorer", "playtest_optimizer"):
+            world.actors[key].explored_hexes.update(range(len(world.geography.tiles)))
+
     for industry in INDUSTRIES:
         owner = f"owner_{industry}"
         company = f"{industry}_co"

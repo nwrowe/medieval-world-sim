@@ -60,7 +60,11 @@ class SpellSystem:
 
     def field_cast(self, actor_id: str, node_id: str) -> dict:
         actor = self.world._actor(actor_id)
-        self.world._at_city(actor)
+        if actor.hp <= 0 or actor.defeated_until is not None:
+            raise ActionError("Cannot act while recovering")
+        if any(actor.id in (d.attacker_id, d.defender_id)
+               for d in self.world.state.duels.values()):
+            raise ActionError("Finish your duel first")
         node = self._ready(actor, node_id)
         rank, amount = node.tier, 0
         if node.school == "restoration":
@@ -81,8 +85,13 @@ class SpellSystem:
                 amount = actor.magic.road_charm = 20 if rank == 3 else 30
                 message = f"Next road journey will be {amount}% shorter"
             else:
+                from ..core.exploration import current_hex, sight_radius
+                from ..worldgen.hexgrid import hex_distance
+                position = current_hex(self.world, actor)
                 nearby = [a for a in self.world.actors.values() if a.id != actor.id
-                          and a.kind == "npc" and a.city == actor.city and a.hp > 0]
+                          and a.kind == "npc" and a.hp > 0
+                          and hex_distance(position, current_hex(self.world, a))
+                              <= sight_radius(self.world, actor)]
                 amount = len(nearby)
                 message = (f"Foresee {amount} nearby adventurers; richest purse: "
                            f"{max((a.gold for a in nearby), default=0)} gold")

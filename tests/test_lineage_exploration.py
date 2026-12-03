@@ -1,5 +1,5 @@
 """Regression coverage for persistent lineages and discovery-based exploration."""
-from realm_fixtures import IRONVALE
+from realm_fixtures import IRONVALE, scout_session
 
 import json
 import tempfile
@@ -59,11 +59,12 @@ class LineageExplorationTests(unittest.TestCase):
             self.assertTrue(initial["player"]["lineage_selected"])
             self.assertEqual([city["id"] for city in initial["cities"] if city["discovered"]],
                              ["crownreach"])
-            hidden = next(c for c in initial["cities"] if c["id"] == IRONVALE)
-            self.assertEqual(hidden["name"], "Uncharted road exit")
+            self.assertNotIn(IRONVALE, [c["id"] for c in initial["cities"]])
+            with self.assertRaises(ActionError):
+                game.action("travel", {"destination": IRONVALE}, "blind-road")
+            scout_session(game, IRONVALE)
             game.action("travel", {"destination": IRONVALE}, "road-1")
             duration = game.world.actors["hero"].arrival_minute - game.world.minute
-            self.assertNotIn(IRONVALE, game.snapshot()["player"]["discovered_cities"])
             while duration:
                 step = min(1440, duration)
                 game.advance(step)

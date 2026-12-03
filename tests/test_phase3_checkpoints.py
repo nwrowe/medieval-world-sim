@@ -1,5 +1,5 @@
 """Phase 3 checkpoint recovery: strict JSON, tail replay, escrow and failure atomicity."""
-from realm_fixtures import GOLDMEADOW
+from realm_fixtures import chart_multiplayer, GOLDMEADOW
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -94,6 +94,7 @@ class DurableCheckpointTests(TestCase):
             alice, "buy_starter_gear", {"kind": "sword"}, "buy-sword")
         self.game.action(alice, "equip", {"gear_id": gear_id}, "equip-sword")
         guild = self.game.action(alice, "found_guild", {"name": "Iron Circle"}, "guild")
+        chart_multiplayer(self.game, alice)
         self.game.action(
             alice, "travel", {"destination": GOLDMEADOW}, "travel")
         remaining = self.game.world.actors[alice].arrival_minute - self.game.world.minute

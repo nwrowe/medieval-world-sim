@@ -425,7 +425,7 @@ const novice = {
 state = { ...state, cities: [
     { id: "crownreach", name: "Crownreach",
       is_current: true, discovered: true, minutes: 0 },
-    { id: "ironvale", name: "Ironvale",
+    { id: "ironvale", name: "Ironvale", reachable: true,
       is_current: false, discovered: true, minutes: 90 }
   ], gatherable: {},
   magic_schools: ["restoration"], magic_nodes: [novice],

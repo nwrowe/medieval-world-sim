@@ -36,7 +36,7 @@ from ..systems.spells import SpellSystem
 from ..systems.track import TrackSystem
 from ..systems.guilds import GuildSystem, ROLES, MAX_GUILD_MEMBERS
 from ..systems.warfare import WarSystem
-from ..systems.merits import MeritSystem, ACHIEVEMENTS, MERIT_UPGRADES, roadcraft_minutes
+from ..systems.merits import MeritSystem, ACHIEVEMENTS, MERIT_UPGRADES
 from ..systems.chat import ChatSystem, MAX_MESSAGES_SAVED, MAX_MESSAGE_LENGTH
 from ..systems.trades import TradeSystem, TradeAssets
 from ..systems.curriculum import CurriculumSystem, SCHOOLS, CURRENT_SCHOOLS
@@ -296,49 +296,19 @@ class WorldEngine:
 
     @atomic_action
     def explore_hex(self, actor_id: str, x: int, y: int) -> dict:
-        """Travel by safe land to a visible hex or previously discovered site.
-
-        City commerce and other settlement-only actions are disabled outside
-        towns. Server-side ownership and replay rules apply to every step.
-        """
-        actor = self._actor(actor_id)
-        if type(x) is not int or type(y) is not int:
-            raise ActionError("Hex coordinates must be integers")
-        if not 0 <= x < self.geography.width or not 0 <= y < self.geography.height:
-            raise ActionError("Target hex is outside the world")
-        if actor.destination is not None:
-            raise ActionError("Finish your road journey before exploring")
-        if actor.hp <= 0 or actor.defeated_until is not None:
-            raise ActionError("Cannot explore while recovering")
-        if any(actor_id in (duel.attacker_id, duel.defender_id)
-               for duel in self.state.duels.values()):
-            raise ActionError("Finish your duel before exploring")
-        # Enforce the same carried-item limit as regional road travel.
-        load = sum(actor.inventory.values()) + len(actor.gear_ids)
-        limit = self.housing_system.travel_cargo_limit(actor)
-        if load > limit:
-            raise ActionError(f"Travel cargo limit is {limit} units; carrying {load}")
-        # The authoritative route can cross several hexes, but each step
-        # contributes its own terrain cost. Client input only names an endpoint.
-        duration, route = self.travel.plan_hex_journey(actor, (x, y))
-        actor.destination = actor.city  # Maintains existing travel invariants.
-        actor.arrival_minute = self.minute + duration
-        if actor_id in (w_actor for war in self.state.wars.values() if war.status == "live"
-                        for w_actor in war.present):
-            self.war_system.leave(actor_id, walking=True)
-        actor.travel.departure_minute = self.minute
-        actor.travel.route_hexes = route
-        actor.travel.route_durations = tuple(
-            self.travel.edge_minutes(actor, a, b)
-            for a, b in zip(route, route[1:]))
-        actor.travel.route_revealed_index = 0
-        actor.travel.hex_target = (x, y)
-        self._emit("hex_journey_started", actor_id, x, y, actor.arrival_minute)
-        return {"x": x, "y": y, "minutes": duration, "arrival_minute": actor.arrival_minute}
+        return self.travel.start_hex(actor_id, x, y)
 
     @atomic_action
     def start_travel(self, actor_id: str, destination: str) -> int:
         return self.travel.start_travel(actor_id, destination)
+
+    @atomic_action
+    def stop_travel(self, actor_id: str) -> dict:
+        return self.travel.stop(actor_id)
+
+    @atomic_action
+    def resume_travel(self, actor_id: str) -> int:
+        return self.travel.resume(actor_id)
 
     @atomic_action
     def advance(self, minutes: int) -> None:
@@ -635,16 +605,7 @@ class WorldEngine:
         return self.housing_system.view(actor_id)
 
     def estimated_travel_minutes(self, actor_id: str, destination: str) -> int:
-        actor = self._actor(actor_id)
-        self._at_city(actor)
-        base = self.travel_minutes(actor.city, destination)
-        if not base:
-            return 0
-        minutes = self.housing_system.road_minutes(actor, base)
-        minutes = roadcraft_minutes(minutes, self.state.merit_upgrades.get(actor_id, set()))
-        if actor.magic.road_charm:
-            minutes = max(1, (minutes * (100 - actor.magic.road_charm) + 99) // 100)
-        return max(1, (minutes + 59) // 60) if self.dev_travel_seconds else minutes
+        return self.travel.estimate(self._actor(actor_id), destination)
 
     @atomic_action
     def buy_home(self, actor_id: str, tier: str) -> int:
