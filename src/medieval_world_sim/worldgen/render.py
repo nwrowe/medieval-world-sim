@@ -476,8 +476,8 @@ def _landscape_details(world, scale, *, organic=False):
             x=cx+rng.uniform(-.35,.35)*scale
             y=cy+rng.uniform(-.35,.35)*scale
             out.append(f'<use href="#detail-dune" transform="translate({x:.1f},{y:.1f}) rotate({rng.uniform(-20,20):.1f})" opacity=".36"/>')
-    out.extend(part.replace('id="mountain-relief-hachures"', 'id="illustrated-hachures"').replace('id="summit-markers"', 'id="illustrated-summits"')
-               for part in _mountain_symbols(world,scale))
+    # Illustrated terrain contains natural detail only. Survey peak symbols
+    # and hachures belong to the independently toggled survey layer.
     out.append('</g>')
     return out
 
@@ -715,22 +715,31 @@ def render_svg(world, *, continuous: bool = False, compare: bool = False, organi
     ])
     legend = [
         ('#8e8b80', 'High relief'), ('#f3f0e6', 'Snow & ice'),
-        ('#9ecbd5', 'Rivers'), ('#ece1c8', 'Cobbled road'),
+        ('#9ecbd5', 'Rivers'), ('#ece1c8', 'Paved road'),
         ('#d5b079', 'Dirt road'), ('#f3ca6a', 'Settlement'),
-        ('#633c55', 'Ruins / dungeons'),
+        ('#633c55', 'Ruins / dungeons'), ('#43807d', 'Lake landing'),
+        ('#345977', 'Harbor'), ('#674f7d', 'Mountain pass'),
     ]
-    spacing = (width - 2 * MARGIN) / len(legend)
-    for i, (color, title) in enumerate(legend):
-        lx = MARGIN + i * spacing + 7
-        ly = height - 29
+    columns=min(len(legend),max(1,int((width-2*MARGIN)/145)))
+    rows=ceil(len(legend)/columns)
+    spacing=(width-2*MARGIN)/columns
+    for i, (color,title) in enumerate(legend):
+        lx=MARGIN+(i%columns)*spacing+7
+        ly=height-29 if rows==1 else height-40+(i//columns)*21
         if 'road' in title:
-            parts.append(f'<path d="M{lx},{ly-4}h23" stroke="{color}" stroke-width="4" '
-                         f'stroke-linecap="round"/>')
-            parts.append(f'<path d="M{lx},{ly-4}h23" stroke="#665a4c" stroke-width=".9" '
-                         'stroke-dasharray="1 3"/>')
+            paved=title=="Paved road"
+            outline,base,highlight,dash=("#55544e",5.0,"#898375","1 3") if paved else ("#6e503a",4.0,"#f0d4a0","2 5")
+            parts.append(f'<path d="M{lx},{ly-4}h23" stroke="{outline}" stroke-width="{base}" stroke-linecap="round"/>')
+            parts.append(f'<path d="M{lx},{ly-4}h23" stroke="{color}" stroke-width="{3.3 if paved else 2.7}" stroke-linecap="round"/>')
+            parts.append(f'<path d="M{lx},{ly-4}h23" stroke="{highlight}" stroke-width="{1.25 if paved else .75}" stroke-dasharray="{dash}"/>')
         elif 'Rivers' in title:
             parts.append(f'<path d="M{lx},{ly-4}q7,-6 13,0t13,0" fill="none" '
                          f'stroke="{color}" stroke-width="3"/>')
+        elif title=="Ruins / dungeons":
+            x,y=lx+7,ly-4
+            parts.append(f'<path d="M{x},{y-4.2}L{x+4.2},{y}L{x},{y+4.2}L{x-4.2},{y}Z" fill="{color}" stroke="#f5e6cf" stroke-width="1.2"/>')
+        elif title in ("Lake landing","Harbor","Mountain pass"):
+            parts.append(f'<circle cx="{lx+7}" cy="{ly-4}" r="3.8" fill="{color}" stroke="#fff1d7" stroke-width="1.4"/>')
         else:
             parts.append(f'<circle cx="{lx+7}" cy="{ly-4}" r="5" fill="{color}" '
                          'stroke="#544d43" stroke-width=".6"/>')

@@ -23,7 +23,19 @@ class RefinedAtlasTests(unittest.TestCase):
     def test_only_reviewed_paths_change_and_geography_is_preserved(self):
         before,after=self.world,self.revised
         self.assertEqual(before.settlements,after.settlements)
-        self.assertEqual(before.sites,after.sites)
+        old_sites={s.id:s for s in before.sites}
+        new_sites={s.id:s for s in after.sites}
+        self.assertEqual(set(old_sites),set(new_sites))
+        for sid,old_site in old_sites.items():
+            new_site=new_sites[sid]
+            if sid in self.spec["sites"]:
+                target=self.spec["sites"][sid]
+                self.assertEqual((new_site.x,new_site.y),(target["x"],target["y"]))
+                self.assertEqual((new_site.name,new_site.kind,new_site.danger,new_site.clue),
+                                 (old_site.name,old_site.kind,old_site.danger,old_site.clue))
+                self.assertEqual(new_site.biome,after.tile(new_site.x,new_site.y).biome)
+            else:
+                self.assertEqual(old_site,new_site)
         self.assertEqual(before.waterways,after.waterways)
         for t,u in zip(before.tiles,after.tiles):
             self.assertEqual((t.elevation_m,t.biome,t.drains_to,t.flow,t.resources),
@@ -54,8 +66,7 @@ class RefinedAtlasTests(unittest.TestCase):
         self.assertEqual(north[:3],((29,29),(30,29),(31,29)))
         key="settlement-07","settlement-09"
         south=after[key].path
-        self.assertEqual(tuple(p for p in south if p!=(38,44)),before[key].path)
-        self.assertEqual(len(south),len(before[key].path)+1)
+        self.assertEqual(south,before[key].path)
 
     def test_invalid_overrides_rejected(self):
         for fault in ("seed","gap","end"):
@@ -65,6 +76,20 @@ class RefinedAtlasTests(unittest.TestCase):
             else: spec["roads"][0]["path"].pop()
             with self.assertRaises(ValueError):
                 apply_road_overrides(self.world,spec)
+
+    def test_site_moves_are_valid_lakeside_and_keep_unchanged_site(self):
+        from medieval_world_sim.worldgen.hexgrid import neighbors
+        sites={s.id:s for s in self.revised.sites}
+        self.assertEqual((sites["site-010"].x,sites["site-010"].y),(76,52))
+        for sid,point in [("site-001",(72,61)),("site-002",(72,14))]:
+            s=sites[sid]
+            self.assertEqual((s.x,s.y),point)
+            self.assertTrue(any(self.revised.tile(*p).waterbody=="lake"
+                                for p in neighbors(*point,self.revised.width,self.revised.height)))
+        spec=deepcopy(self.spec)
+        spec["sites"]["site-001"]={"x":72,"y":62}
+        with self.assertRaises(ValueError):
+            apply_road_overrides(self.world,spec)
 
     def test_river_meanders_are_presentation_only_and_studio_layers_exist(self):
         w=self.revised
@@ -77,8 +102,15 @@ class RefinedAtlasTests(unittest.TestCase):
         self.assertEqual(len(ids),len(set(ids)))
         self.assertIn("original-roads",ids)
         self.assertIn("original-river-network",ids)
+        self.assertNotIn("illustrated-summits",ids)
+        self.assertNotIn("illustrated-hachures",ids)
+        self.assertIn("summit-markers",ids)
+        self.assertIn("Paved road",svg)
+        self.assertIn("Lake landing",svg)
+        self.assertNotIn("Cobbled road",svg)
         html=render_inspector_html(sample,svg,comparison=True,refined=True)
         for marker in ('id="fog-toggle"','id="fog-mask"','id="old-roads-toggle"','id="old-rivers-toggle"'):
             self.assertIn(marker,html)
         self.assertIn('id="preview-fog" transform=',html)
+        self.assertIn('mode.value==="illustrated"&&!symbolToggle.checked',html)
         self.assertIn('style="display:none" pointer-events="none"',html)

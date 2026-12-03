@@ -278,13 +278,13 @@ player inventories.
 python -m medieval_world_sim.worldgen --seed 7 --road-overrides data/worldgen/seed7-road-overrides.json --output generated-world-refined
 ```
 
-This opt-in candidate uses four explicit, editable road coordinate paths,
+This opt-in candidate uses explicit, editable road coordinate paths,
 validated against the seed, dimensions and generator version. Keep the same
 settlement endpoints and list consecutive adjacent dry-land hexes. The
 original generator remains unchanged. The override recomputes distance,
 crossings, travel difficulty, travel time, road-dependent landmarks, history
 and regional economic forecasts; permanent terrain and drainage, settlement
-IDs and existing exploration sites are preserved. Do not apply candidate
+IDs and exploration site identities are preserved, with optional validated site relocations. Do not apply candidate
 overrides to an existing live save. Review before combining with content
 authoring, which is deliberately separate.
 
@@ -311,3 +311,14 @@ lighting and a 1.5× raster resolution provide more definition for
 mountains and eastern plains. All of these details are illustrative;
 the exact authoritative elevation, biome, coastline class, and travel
 tile coordinates are unchanged.
+
+
+Revision 3 restores the southern pass exactly to its original alignment.
+Two existing southeastern cavern sites are relocated to accessible shores
+of the southeastern and northeastern lakes using the optional `sites`
+coordinate map in the same seed-specific override file. Their identities,
+names and danger ratings are unchanged. The dark-pigment relief gain
+improves western forest definition under the same lighting algorithm used
+everywhere. Illustrated vegetation and survey symbols are mutually exclusive
+in the studio, and the legend identifies freshwater landings, harbors and
+passes and uses the correct ruin diamond and paved/dirt road strokes.

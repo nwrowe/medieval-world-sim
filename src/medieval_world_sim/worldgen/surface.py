@@ -128,14 +128,20 @@ def continuous_pixels(world, radius, *, organic=False, crisp=False):
             color = [0.0,0.0,0.0]
             if land_alpha > 0:
                 edge = _clamp((cut+.16-land)/.16)*.24
+                if crisp:
+                    shade,snow,high,variation=shades[px]
+                    # Dark pigments show less absolute contrast under the same
+                    # lighting. Equalize local detail by palette, not region.
+                    base_green=(a[2]*ay+b[2]*v)/land
+                    dark=_smoothstep(_clamp((170-base_green)/40))*(1-high)
+                    local_shade=1+(shade-1)*(1+1.05*dark)
+                    variation*=1+dark
                 for k in range(3):
                     rgb = (a[k+1]*ay+b[k+1]*v)/land
                     if crisp:
-                        shade,snow,high,variation=shades[px]
-                        # Contrast comes from local relief, not blur or
-                        # generic image sharpening. Warm light, cool shadows.
+                        # Contrast comes from local relief, not blurred colour.
                         rgb=rgb*(1-snow)+(227,228,216)[k]*snow
-                        rgb=rgb*shade+(shade-.90)*(8,2,-12)[k]*high+variation
+                        rgb=rgb*local_shade+(shade-.90)*(8,2,-12)[k]*high+variation
                     color[k] = (rgb*(1-edge)+(198,186,139)[k]*edge
                                 + texture+grain)*land_alpha
             if land_alpha < 1:

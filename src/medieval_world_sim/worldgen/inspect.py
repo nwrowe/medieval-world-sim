@@ -188,7 +188,7 @@ if(mode){
   continuous.style.display=survey?"none":"";
   grid.style.display=gridToggle.checked?"":"none";
   symbols.style.display=symbolToggle.checked?"":"none";
-  illustrated.style.display=mode.value==="illustrated"?"":"none";
+  illustrated.style.display=mode.value==="illustrated"&&!symbolToggle.checked?"":"none";
   surveyRoads.style.display=survey?"":"none";
   smoothRoads.style.display=survey?"none":"";
   if(oldRoadToggle)svg.querySelector("#original-roads").style.display=oldRoadToggle.checked?"":"none";
@@ -318,14 +318,14 @@ map.addEventListener("wheel",function(e){
 </script></body></html>"""
     comparison_controls = (
         '<section class="compare-panel" aria-label="Cartography comparison">'
-        + ('<strong>Phase 9A.3 r2 · Defined relief</strong>' if refined else '<strong>Phase 9A.2 · Continuous terrain</strong>')
+        + ('<strong>Phase 9A.3 r3 · Defined relief</strong>' if refined else '<strong>Phase 9A.2 · Continuous terrain</strong>')
         + '<label for="atlas-style">Map style</label>'
         '<select id="atlas-style"><option value="continuous">Continuous landscape</option>'
         + ('<option value="illustrated">Illustrated terrain · refined</option>' if refined else '<option value="illustrated">Illustrated terrain · early draft</option>')
         + ('<option value="survey">Hex survey · revised roads</option></select>' if refined else '<option value="survey">Original hex survey</option></select>')
         +
         '<label><input id="grid-toggle" type="checkbox"> Show underlying hex grid</label>'
-        '<label><input id="symbols-toggle" type="checkbox"> Show survey terrain symbols</label>'
+        '<label><input id="symbols-toggle" type="checkbox"> Show survey terrain symbols</label><small>Replaces illustrated terrain symbols while enabled.</small>'
         '<label><input id="fog-toggle" type="checkbox"> Preview fog of war (2 hex radius)</label>'
         '<p>Fog is off by default. Click any tile to move the sample visibility area. Fog is a dark overlay, never blur.</p>'
         + ('<label><input id="old-roads-toggle" type="checkbox"> Overlay previous roads (purple dashed)</label>'

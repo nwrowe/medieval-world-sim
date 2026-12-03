@@ -1,7 +1,7 @@
 """Opt-in, validated cartographer overrides for a reviewed survey.
 
 Overrides are explicit coordinate paths, never applied to live saves. Terrain,
-hydrology, settlement IDs and authored site coordinates remain intact.
+hydrology and settlement IDs remain intact; optional site relocations retain IDs.
 """
 from dataclasses import replace
 from .hexgrid import hex_distance
@@ -65,5 +65,21 @@ def apply_road_overrides(world, spec):
             used.add(key)
             landmarks.append(replace(l,id=key))
     revised = replace(world,tiles=tiles,roads=roads,landmarks=tuple(landmarks))
+    if spec.get("sites"):
+        from .content import apply_content, CONTENT_SCHEMA_VERSION
+        changes=spec["sites"]
+        if not isinstance(changes,dict) or any(not isinstance(p,dict)
+                or set(p)!={"x","y"} for p in changes.values()):
+            raise ValueError("Site overrides must specify only x and y")
+        revised=apply_content(revised,{"schema_version":CONTENT_SCHEMA_VERSION,
+                                      "sites":changes})
+        occupied={(s.x,s.y) for s in revised.settlements}
+        occupied.update((l.x,l.y) for l in revised.landmarks)
+        positions=[(s.x,s.y) for s in revised.sites]
+        for site in revised.sites:
+            if site.id in changes:
+                p=site.x,site.y
+                if p in occupied or positions.count(p)>1:
+                    raise ValueError("Relocated site overlaps an existing location")
     return replace(revised,history=generate_history(revised),
                    resource_profiles=generate_resource_profiles(revised))
