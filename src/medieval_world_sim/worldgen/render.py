@@ -348,22 +348,90 @@ def _forest_symbols(world, scale: int) -> list[str]:
     return parts
 
 
-def _road_paths(world, scale: int) -> list[str]:
-    parts = ['<g id="road-network" fill="none" stroke-linejoin="round" stroke-linecap="round">']
+def _rounded_road_path(world, road, scale):
+    """Round corners inside the surveyed corridor; pin river crossings."""
+    points = [center(x,y,scale) for x,y in road.path]
+    if not points:
+        return ""
+    fmt = lambda p: f"{p[0]:.1f},{p[1]:.1f}"
+    path = ["M" + fmt(points[0])]
+    for i, (prev,here,nxt) in enumerate(zip(points,points[1:],points[2:]),1):
+        if world.tile(*road.path[i]).river or world.tile(*road.path[i-1]).river:
+            path.append("L"+fmt(here))
+            continue
+        a = tuple(v+(u-v)*.23 for u,v in zip(prev,here))
+        b = tuple(v+(u-v)*.23 for u,v in zip(nxt,here))
+        path.append("L"+fmt(a)+"Q"+fmt(here)+" "+fmt(b))
+    if len(points)>1:
+        path.append("L"+fmt(points[-1]))
+    return "".join(path)
+
+
+def _landscape_details(world, scale):
+    """An optional illustrated pass; not new geography or objects."""
+    from random import Random
+    rng = Random(world.seed)
+    out = ['<g id="illustrated-terrain" style="display:none" pointer-events="none">']
+    occupied = {(s.x,s.y) for s in world.settlements}
+    occupied.update((s.x,s.y) for s in world.sites)
+    roads = {xy for road in world.roads for xy in road.path}
+    out.append("""<defs>
+      <g id="detail-tree">
+       <ellipse cx="1.3" cy="2.6" rx="3.6" ry="1.3" fill="#314a38" opacity=".30"/>
+       <path d="M0 1V4" stroke="#655942" stroke-width=".7" stroke-linecap="round"/>
+       <path d="M0 -5.5L-3.3 .2 -1.5 .2 -3.5 2.2 3.5 2.2 1.5 .2 3.3 .2Z" fill="#345d41" stroke="#274a35" stroke-width=".38"/>
+       <path d="M0 -4.9L-2.7 .1 -1 .1 -2.7 1.8 0 1.8Z" fill="#7ca16b" opacity=".7"/>
+      </g>
+      <g id="detail-grass" fill="none" stroke="#63784b" stroke-linecap="round" stroke-width=".72">
+       <path d="M0 2Q0 -1 -2 -2 M0 2Q1 0 2 -3 M0 2L3 .5"/>
+      </g>
+      <g id="detail-dune" fill="none" stroke="#9e7d4c" stroke-width=".85" stroke-linecap="round">
+       <path d="M-5 2Q-1 -3 5 0 M-2 3Q2 1 5 2"/>
+      </g>
+    </defs>""")
+    for tile in world.tiles:
+        if (tile.x,tile.y) in occupied or (tile.x,tile.y) in roads or tile.river:
+            continue
+        cx,cy=center(tile.x,tile.y,scale)
+        roll=rng.random()
+        if tile.biome in ("forest","taiga","rainforest") and roll<.63:
+            n=2+(roll<.34)
+            for k in range(n):
+                x=cx+rng.uniform(-.34,.34)*scale
+                y=cy+rng.uniform(-.29,.29)*scale
+                sz=rng.uniform(.78,1.26)
+                out.append(f'<use href="#detail-tree" transform="translate({x:.1f},{y:.1f}) scale({sz:.2f})" opacity=".84"/>')
+        elif tile.biome in ("steppe","grassland","hills","wetland") and roll<.32:
+            x=cx+rng.uniform(-.38,.38)*scale
+            y=cy+rng.uniform(-.38,.38)*scale
+            out.append(f'<use href="#detail-grass" transform="translate({x:.1f},{y:.1f})" opacity=".56"/>')
+        elif tile.biome=="desert" and roll<.16:
+            x=cx+rng.uniform(-.35,.35)*scale
+            y=cy+rng.uniform(-.35,.35)*scale
+            out.append(f'<use href="#detail-dune" transform="translate({x:.1f},{y:.1f}) rotate({rng.uniform(-20,20):.1f})" opacity=".36"/>')
+    out.extend(part.replace('id="mountain-relief-hachures"', 'id="illustrated-hachures"').replace('id="summit-markers"', 'id="illustrated-summits"')
+               for part in _mountain_symbols(world,scale))
+    out.append('</g>')
+    return out
+
+
+def _road_paths(world, scale: int, *, rounded=False, group_id="road-network") -> list[str]:
+    parts = [f'<g id="{group_id}" fill="none" stroke-linejoin="round" stroke-linecap="round">']
     # Bury roads slightly under the river crossings; bridges are drawn last.
     for surface in ('dirt', 'cobblestone'):
         roads = [r for r in world.roads if r.surface == surface]
         for road in roads:
             pts = ' '.join(f'{center(x,y,scale)[0]:.1f},{center(x,y,scale)[1]:.1f}' for x, y in road.path)
+            line = f'path d="{_rounded_road_path(world,road,scale)}"' if rounded else f'polyline points="{pts}"'
             if surface == 'dirt':
-                parts.append(f'<polyline class="dirt-road" points="{pts}" stroke="#6e503a" stroke-width="4.0"/>')
-                parts.append(f'<polyline points="{pts}" stroke="#d5b079" stroke-width="2.7"/>')
-                parts.append(f'<polyline points="{pts}" stroke="#f0d4a0" stroke-width=".75" '
+                parts.append(f'<{line} class="dirt-road" stroke="#6e503a" stroke-width="4.0"/>')
+                parts.append(f'<{line} stroke="#d5b079" stroke-width="2.7"/>')
+                parts.append(f'<{line} stroke="#f0d4a0" stroke-width=".75" '
                              'stroke-dasharray="2 5"/>')
             else:
-                parts.append(f'<polyline class="cobbled-road" points="{pts}" stroke="#55544e" stroke-width="5.0"/>')
-                parts.append(f'<polyline points="{pts}" stroke="#ece1c8" stroke-width="3.3"/>')
-                parts.append(f'<polyline points="{pts}" stroke="#898375" stroke-width="1.25" '
+                parts.append(f'<{line} class="cobbled-road" stroke="#55544e" stroke-width="5.0"/>')
+                parts.append(f'<{line} stroke="#ece1c8" stroke-width="3.3"/>')
+                parts.append(f'<{line} stroke="#898375" stroke-width="1.25" '
                              'stroke-dasharray="1 3"/>')
             # Fords mark shallow crossings; bridges are built only when the
             # route's cost justifies traversing a larger river.
@@ -461,8 +529,10 @@ def _places(world, scale: int) -> list[str]:
     return parts
 
 
-def render_svg(world) -> str:
+def render_svg(world, *, continuous: bool = False, compare: bool = False) -> str:
     """Render a geographically faithful map; does not mutate world or saved data."""
+    if compare:
+        continuous = True
     s = TILE_PX
     map_w, map_h = map_size(world.width,world.height,s)
     width, height = map_w + 2 * MARGIN, map_h + TOP + BOTTOM
@@ -475,7 +545,8 @@ def render_svg(world) -> str:
         'role="img" aria-labelledby="title desc">',
         '<title id="title">Oathmere — shaded relief survey atlas</title>',
         '<desc id="desc">Procedurally generated shaded mountains, labeled contours, connected drainage, lakes and navigable waters, '
-        'hexagon tiles, jagged hex coastlines, meandering rivers, cobblestone trade roads, dirt roads, strategic river bridges and natural fords, settlements and exploration sites.</desc>',
+        + ('continuous biome transitions and visually smoothed coastlines, ' if continuous else 'hexagon tiles and jagged hex coastlines, ') +
+        'meandering rivers, cobblestone trade roads, dirt roads, strategic river bridges and natural fords, settlements and exploration sites.</desc>',
         '<rect width="100%" height="100%" fill="#e9dec3"/>',
         f'<path d="M{MARGIN},68H{width-MARGIN}" stroke="#977c52" stroke-width="1"/>',
         '<text x="29" y="36" font-family="Georgia,serif" font-size="26" '
@@ -487,20 +558,53 @@ def render_svg(world) -> str:
         f'SEED {escape(seed_text)}  ·  {approx_w_km:.0f} × '
         f'{approx_h_km:.0f} KM APPROX.</text>',
         f'<text x="{width-30}" y="55" text-anchor="end" font-family="Georgia,serif" '
-        'font-size="10" fill="#85775b" letter-spacing=".7">'
-        f'HEX SURVEY · RELIEF · RIVERS · ROADWAYS</text>',
+        'font-size="10" fill="#85775b" letter-spacing=".7">' +
+        ('CONTINUOUS LANDSCAPE · RELIEF · RIVERS · ROADWAYS</text>' if continuous else
+         'HEX SURVEY · RELIEF · RIVERS · ROADWAYS</text>'),
         f'<defs><clipPath id="map-frame"><rect x="{MARGIN}" y="{TOP}" '
         f'width="{map_w}" height="{map_h}"/></clipPath></defs>',
         f'<g clip-path="url(#map-frame)"><g transform="translate({MARGIN},{TOP})">',
-        f'<image id="shaded-relief" x="0" y="0" width="{map_w}" height="{map_h}" '
-        f'href="data:image/png;base64,{_terrain_raster(world,s)}"/>',
     ]
-    parts.extend(_coast_and_contours(world, s))
-    parts.extend(_hex_grid(world, s))
-    parts.extend(_forest_symbols(world, s))
-    parts.extend(_mountain_symbols(world, s))
+    if continuous:
+        from .surface import continuous_pixels
+        cw,ch,pixels = continuous_pixels(world,s)
+        parts.append('<g id="continuous-surface">')
+        parts.append(f'<image id="continuous-relief" x="0" y="0" width="{map_w}" height="{map_h}" '
+                     f'href="data:image/png;base64,{_png_rgb(cw,ch,pixels)}"/>')
+        parts.append('</g>')
+        if compare:
+            parts.append('<g id="survey-surface" style="display:none">')
+    if not continuous or compare:
+        parts.append(f'<image id="shaded-relief" x="0" y="0" width="{map_w}" height="{map_h}" '
+                     f'href="data:image/png;base64,{_terrain_raster(world,s)}"/>')
+        parts.extend(_coast_and_contours(world,s))
+        if compare:
+            parts.append('</g>')
+        if not continuous:
+            parts.extend(_hex_grid(world,s))
+    if compare:
+        parts.append('<g id="debug-grid" style="display:none">')
+        parts.extend(_hex_grid(world,s))
+        parts.append('</g>')
+    # The continuous base is readable without repeated symbols. The studio
+    # can reveal the existing survey illustrations for comparison.
+    if compare:
+        parts.append('<g id="terrain-symbols" style="display:none">')
+    if not continuous or compare:
+        parts.extend(_forest_symbols(world,s))
+        parts.extend(_mountain_symbols(world,s))
+    if compare:
+        parts.append('</g>')
+        parts.extend(_landscape_details(world,s))
     parts.extend(_river_paths(world, s))
-    parts.extend(_road_paths(world, s))
+    if compare:
+        parts.append('<g id="survey-roads" style="display:none">')
+        parts.extend(_road_paths(world,s))
+        parts.append('</g><g id="continuous-roads">')
+        parts.extend(_road_paths(world,s,rounded=True,group_id="rounded-road-network"))
+        parts.append('</g>')
+    else:
+        parts.extend(_road_paths(world,s,rounded=continuous))
     parts.extend(_places(world, s))
     # Scale bar sits inside map, but above map detail.
     bar = min(150, max(55, 30 / world.cell_km * SQRT3 * s))

@@ -12,6 +12,27 @@ python -m medieval_world_sim.worldgen --seed 7 --width 80 --height 64 --cities 1
 
 Open `generated-world/atlas.html` for a **clickable, zoomable hex inspector**, or open the static `atlas.svg`; all geographic metadata is also exported in `world.json`. Each tile represents 3 km by default. The JSON contains the generator version and seed, elevation (m), temperature (°C), annual rainfall (mm), biome, geology, soil quality, hydrological flow and downstream drainage references, resource potential, settlement populations, inferred local production, road geometries, dirt/cobbled surfaces and travel times, and candidate wilderness sites.
 
+### Phase 9A.2: continuous terrain comparison studio
+
+Generate the optional visual prototype from the same survey:
+
+```bash
+python -m medieval_world_sim.worldgen --seed 7 --continuous-preview --output generated-world
+```
+
+Open `atlas-studio.html` directly in a browser (offline; no server needed).
+Choose **Continuous landscape**, **Illustrated terrain** (early draft), or
+**Original hex survey**. Toggle the underlying grid and original survey
+symbols independently; click a tile to inspect its original data, or select
+a settlement to inspect its resource profile. Pinch or Ctrl-scroll to zoom
+around the cursor. The additional `atlas-continuous.svg` is a static export.
+
+The shaded surface interpolates biome colors and terrain elevation; water,
+coasts, road corners, and vegetation are presentation only. Survey cell centers,
+adjacency, geographic records, crossings and travel rules are unchanged.
+No live client, saved world or generator data is migrated by this preview.
+The studio is intentionally a full designer survey, without player fog of war.
+
 ### Reading the hex atlas
 
 The v3 atlas uses **pointy-top hexagonal cells** with odd-row offsets and

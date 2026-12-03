@@ -23,6 +23,8 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("world-atlas"))
     parser.add_argument("--content", type=Path,
                         help="Optional editable world-content JSON (names, sites, events)")
+    parser.add_argument("--continuous-preview", action="store_true",
+                        help="Also export a continuous terrain SVG and interactive comparison studio")
     args = parser.parse_args()
     authored = load_content(args.content) if args.content else None
     world = generate_world(args.seed, args.width, args.height, args.cities,
@@ -35,6 +37,16 @@ def main():
     svg = render_svg(world)
     (args.output / "atlas.svg").write_text(svg, encoding="utf-8")
     (args.output / "atlas.html").write_text(render_inspector_html(world, svg), encoding="utf-8")
+    if args.continuous_preview:
+        # Use a single comparison SVG, with the legacy terrain and grid
+        # underneath switchable layers. The underlying atlas is unchanged.
+        comparison = render_svg(world, compare=True)
+        (args.output / "atlas-studio.html").write_text(
+            render_inspector_html(world, comparison, comparison=True), encoding="utf-8")
+        # Export a raster-sharing standalone SVG with hidden comparison groups
+        # intact so the default view matches the studio exactly.
+        (args.output / "atlas-continuous.svg").write_text(comparison, encoding="utf-8")
+        print(f"Saved {args.output / 'atlas-studio.html'} and {args.output / 'atlas-continuous.svg'}")
     (args.output / "history.html").write_text(render_history_html(world, svg),
                                                encoding="utf-8")
     (args.output / "chronicle.md").write_text(render_chronicle(world),
