@@ -25,6 +25,7 @@ let state = {
 };
 const views = createWorldViews({
   getState: () => state,
+  getHexIntent: () => ({x:1,y:0}),
   getPending: () => false,
   getSecureWorldClock: () => true,
   getMapZoom: () => 2.5,
@@ -55,9 +56,11 @@ assert.doesNotMatch(views.renderHome(), /Invest in your future/);
 // Mutable state is read fresh on every render; there must be no stale snapshot.
 state = { ...state, gatherable: { grain: 2 },
   world_map: {
-    width: 3, height: 3, relief: Array(9).fill(1), roads: [],
+    width: 3, height: 3, relief: Array(9).fill(1), roads: [[1,2],[1,4]],
+    paved_edges: [[1,2]], crossings: [[1,4,"bridge"]],
     tiles: [{i: 1, biome: "forest", elevation_m: 120, visible: true,
-             sites: [{name: "Old Ruin"}]}],
+             sites: [{name: "Old Ruin",kind:"ruin"}]},
+             {i: 4, biome: "grassland", elevation_m: 100, visible: false, sites: [{name:"Stone Bridge",kind:"bridge"}]}],
     towns: [{id:"riverwatch",name:"Riverwatch",x:2,y:1}],
     position: [0,0], sight_radius: 2, explored_percent: 3.2,
     steps: [{x:1,y:0,minutes:4,label:"Old Ruin"},
@@ -68,6 +71,14 @@ const map = views.renderWorld();
 assert.match(map, /<h2>Map<\/h2>/);
 assert.match(map, /map-key-city/);
 assert.match(map, /map-key-poi/);
+assert.match(map, /map-compass.*Compass: north is up/);
+assert.match(map, /map-road-paved.*stroke-dasharray="0.8 2.1"/);
+assert.match(map, /map-road-dirt.*stroke-dasharray="1.4 3.5"/);
+assert.match(map, /class="map-bridge" transform="rotate\(60.0\)"/);
+assert.match(map, /class="map-ruin"/);
+assert.match(map, /Explored: 3.2%/);
+assert.match(map, /feGaussianBlur/);
+assert.match(views.renderHexConfirmation(), /data-ui="hex-travel-confirm">Travel<\/button>/);
 assert.match(map, /Hotlist · 1 discovered destinations/);
 assert.match(map, /Est. 12m/);
 assert.match(map, /data-ui="explore-hex" data-x="2" data-y="1"/);
@@ -96,6 +107,8 @@ const indexSource = readFileSync(
 const stylesSource = readFileSync(
   new URL("../src/medieval_world_sim/web/static/styles.css", import.meta.url), "utf8");
 assert.match(appSource, /mapTravelSettlePending = true/);
+assert.match(appSource, /action\("explore_hex", destination, null\)/);
+assert.doesNotMatch(appSource, /Hex journey started/i);
 assert.match(appSource, /!state\.player\.destination && !mapTravelSettlePending/);
 assert.match(appSource, /universityNeedsRefresh = true/);
 assert.match(appSource, /refreshFinishedUniversityCourse\(\)/);

@@ -14,6 +14,56 @@ export function zoomAnchorScroll(scroll, pointer, before, after) {
   return before > 0 ? scroll + pointer * (after / before - 1) : scroll;
 }
 
+// Shared map and legend artwork: the legend uses the exact SVG symbols and
+// layered road strokes that appear on the terrain, rather than text glyphs.
+function roadInk(paths, paved, scale=1) {
+  const [edge,body,grain,width,inner,detail,dash] = paved ?
+    ["#55544e","#ece1c8","#898375",3.4,2.25,.85,".8 2.1"] :
+    ["#6e503a","#d5b079","#f0d4a0",2.8,1.9,.6,"1.4 3.5"];
+  const layer=(color,w,extra="")=>'<g stroke="'+color+'" stroke-width="'+(w*scale)+'"'+extra+'>'+paths+'</g>';
+  return '<g class="map-road-'+(paved?"paved":"dirt")+'" fill="none" stroke-linejoin="round" stroke-linecap="round" pointer-events="none">'+
+    layer(edge,width)+layer(body,inner)+layer(grain,detail,' stroke-dasharray="'+dash.split(" ").map(n=>Number(n)*scale).join(" ")+'"')+'</g>';
+}
+const landmarkColors={mountain_pass:"#674f7d",harbor:"#345977",lake_landing:"#43807d"};
+function mapSymbol(kind, angle=0) {
+  if(kind==="bridge") return '<g class="map-bridge" transform="rotate('+angle.toFixed(1)+')"><path d="M-3.6 -2.6H3.6 M-3.6 2.6H3.6" fill="none" stroke="#302d29" stroke-width="1.2" stroke-linecap="round"/></g>';
+  if(kind==="ford") return '<circle class="map-ford" r="2.6" fill="#ead8b0" stroke="#47606a" stroke-width="1.1"/>';
+  if(kind==="city") return '<circle r="8.5" fill="#d6b26c" stroke="#483a2d" stroke-width="1.5"/>';
+  if(kind==="player") return '<path d="M0 5 L-4 -2 Q-6 -8 0 -9 Q6 -8 4 -2 Z" fill="#f6d77e" stroke="#374b39" stroke-width="1.2"/><circle cy="-5" r="1.6" fill="#374b39"/>';
+  if(kind in landmarkColors) return '<circle class="map-landmark-'+kind+'" r="3.6" fill="'+landmarkColors[kind]+'" stroke="#fff1d7" stroke-width="1.2"/>';
+  return '<path class="map-ruin" d="M0 -4.5L4.5 0 0 4.5 -4.5 0Z" fill="#633c55" stroke="#f5e6cf" stroke-width="1.1"/>';
+}
+function cartographicLegend(atlas) {
+  const key=(label,content,klass="")=>'<span class="map-key-entry '+klass+'"><svg viewBox="-15 -10 30 20" aria-hidden="true" focusable="false">'+content+'</svg>'+label+'</span>';
+  const swatch=(color)=>'<circle r="5" fill="'+color+'" stroke="#544d43" stroke-width=".6"/>';
+  const line='<path d="M-11 0H11"/>';
+  return '<div class="terrain-atlas-legend" aria-label="Map key"><div class="map-key-symbols">'+
+    key("High relief",swatch("#8e8b80"))+key("Snow &amp; ice",swatch("#f3f0e6"))+
+    key("Rivers",'<path d="M-12 0Q-6 -5 0 0T12 0" fill="none" stroke="#347d94" stroke-width="2.5"/>')+
+    key("Paved road",roadInk(line,true,1.35))+key("Dirt road",roadInk(line,false,1.35))+
+    key("Settlement",'<g transform="scale(.65)">'+mapSymbol("city")+'</g>',"map-key-city")+
+    key("Ruins / dungeons",mapSymbol("ruin"),"map-key-poi")+
+    key("Lake landing",mapSymbol("lake_landing"))+key("Harbor",mapSymbol("harbor"))+
+    key("Mountain pass",mapSymbol("mountain_pass"))+
+    key("Bridge",'<rect x="-11" y="-5" width="22" height="10" rx="2" fill="#9ecbd5"/>'+mapSymbol("bridge"))+
+    key("Ford",mapSymbol("ford"))+key("Your location",'<g transform="translate(0 2)">'+mapSymbol("player")+'</g>')+
+    '</div><div class="map-key-exploration">'+
+    key("In sight",swatch("#9ebd78"))+key("Explored",swatch("#7b8973"))+key("Uncharted",swatch("#959c96"))+
+    '<span class="map-explored"><strong>Explored: '+Number(atlas.explored_percent).toFixed(1)+'%</strong></span>'+
+    '<span>Vision radius: '+atlas.sight_radius+' hexes</span><span>'+(atlas.in_wilderness?'Exploring wilderness':'In a settlement')+'</span></div></div>';
+}
+function compassRose() {
+  return '<svg class="map-compass" viewBox="0 0 80 80" role="img" aria-label="Compass: north is up">'+
+    '<circle cx="40" cy="40" r="37" fill="#eee2c6" fill-opacity=".94" stroke="#6d5c40" stroke-width="1.2"/>'+
+    '<circle cx="40" cy="40" r="27" fill="none" stroke="#aa9671" stroke-width=".65"/>'+
+    '<g fill="#5d665c" stroke="#61563f" stroke-width=".6"><path d="M40 40L21 21 37 35Z M40 40L59 21 45 37Z M40 40L59 59 43 45Z M40 40L21 59 35 43Z" opacity=".65"/>'+
+    '<path d="M40 14L45 35 66 40 45 45 40 66 35 45 14 40 35 35Z" fill="#d4b77f"/>'+
+    '<path d="M40 14L40 40 35 35Z M66 40L40 40 45 35Z M40 66L40 40 45 45Z M14 40L40 40 35 45Z" fill="#354a40"/>'+
+    '<path d="M40 14L45 35 40 40Z" fill="#a95139"/></g>'+
+    '<circle cx="40" cy="40" r="2.2" fill="#6d5c40"/><g font-family="Georgia,serif" font-size="10" font-weight="bold" text-anchor="middle" fill="#493b2c">'+
+    '<text x="40" y="12">N</text><text x="72" y="43.5">E</text><text x="40" y="76">S</text><text x="8" y="43.5">W</text></g></svg>';
+}
+
 export function createWorldViews(ctx) {
   const { esc, pretty, dur, disabled, button, panel, heading,
     isBusy, progress, money } = ctx;
@@ -70,16 +120,28 @@ export function createWorldViews(ctx) {
         'aria-label="Travel to hex (' + x + ',' + y + ')"' : '';
       return '<polygon class="' + (step ? 'hex-step-target' : '') +
         '" points="' + points(x,y) + '" fill="' + (surface ?
-          (faded ? '#46504b' : 'transparent') : fill) + '"' + attrs +
-        (faded ? ' opacity="' +(surface ? '.34' : '.67')+'"' : "") +
+          'transparent' : fill) + '"' + attrs +
+        (!surface && faded ? ' opacity=".67"' : "") +
         '><title>' + esc(caption) + '</title></polygon>';
     }).join("");
+    // Feather the remembered/in-sight boundary as a single composited layer,
+    // not individual translucent cell outlines. Hit targets remain exact.
+    const remembered = surface ? atlas.tiles.filter(t=>!t.visible).map(t=>
+      '<polygon points="'+points(t.i%atlas.width,Math.floor(t.i/atlas.width))+'"/>').join("") : "";
     const point = i => hexCenter(i % atlas.width, Math.floor(i / atlas.width));
     const paved = new Set((atlas.paved_edges || []).map(e=>e.join(",")));
     const roadlines = roadPaths(atlas.roads.filter(e=>!paved.has(e.join(","))),point);
     const pavedlines = roadPaths(atlas.paved_edges || [],point);
     const rivers = riverPaths(atlas.rivers || [],point);
     const decor = terrainDecoration(atlas,hexCenter);
+    const approaches = new Map();
+    for(const [a,b,kind] of atlas.crossings || []) {
+      if(kind !== "bridge") continue;
+      const [x,y]=point(a),[u,v]=point(b);
+      const angles=approaches.get(b)||[];
+      angles.push(Math.atan2(v-y,u-x)*180/Math.PI);
+      approaches.set(b,angles);
+    }
     const sites = atlas.tiles.filter(t=>t.sites && t.sites.length).map(tile => {
       const x = tile.i % atlas.width, y = Math.floor(tile.i / atlas.width);
       const [cx,cy] = hexCenter(x, y);
@@ -87,10 +149,12 @@ export function createWorldViews(ctx) {
       const attrs = active ? ' data-ui="explore-hex" data-x="' + x +
         '" data-y="' + y + '" role="button" tabindex="0" aria-label="Travel to ' +
         esc(tile.sites[0].name) + '"' : ' pointer-events="none"';
-      const isLandmark = tile.sites.every(s=>["bridge","ford","mountain_pass","harbor","lake_landing"].includes(s.kind));
-      const symbol = isLandmark ? '<circle cx="'+cx.toFixed(1)+'" cy="'+cy.toFixed(1)+'" r="2.7" fill="#cbbf99" stroke="#4b5547" stroke-width="1"/>' :
-        '<path d="M' + cx.toFixed(1) + ',' + (cy-4.5).toFixed(1) +
-        ' l4.5,4.5 l-4.5,4.5 l-4.5,-4.5 z" fill="#292c2a" stroke="#e7cf9d" stroke-width="1.1"/>';
+      const kinds=[...new Set(tile.sites.map(s=>s.kind))];
+      const isLandmark=k=>k==="bridge"||k==="ford"||k in landmarkColors;
+      const symbols=kinds.filter(isLandmark).flatMap(k=>k==="bridge"?
+        (approaches.get(tile.i)||[0]).map(angle=>mapSymbol(k,angle)):[mapSymbol(k)]);
+      if(kinds.some(k=>!isLandmark(k))) symbols.push(mapSymbol("ruin"));
+      const symbol='<g transform="translate('+cx.toFixed(1)+' '+cy.toFixed(1)+')">'+symbols.join("")+'</g>';
       return '<g class="survey-site-marker'  + (active ? ' map-destination' : '') +
         '"' + attrs + '><circle cx="' + cx.toFixed(1) + '" cy="' +
         cy.toFixed(1) + '" r="10" fill="transparent" pointer-events="' +
@@ -105,10 +169,8 @@ export function createWorldViews(ctx) {
         '" data-y="' + city.y + '" role="button" tabindex="0" aria-label="Travel to ' +
         esc(city.name) + '"' : ' pointer-events="none"';
       return '<g class="survey-city-marker' + (active ? ' map-destination' : '') +
-        '"' + attrs + '><circle cx="' + x.toFixed(1) +
-        '" cy="' + y.toFixed(1) + '" r="8.5" fill="#d6b26c" ' +
-        'stroke="#483a2d" stroke-width="1.5" pointer-events="' +
-        (active ? 'all' : 'none') + '"/>' +
+        '"'+attrs+'><g transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+')" pointer-events="'+
+        (active?'all':'none')+'">'+mapSymbol("city")+'</g>'+
         '<text x="' + (x+7).toFixed(1) + '" y="' + (y-6).toFixed(1) +
         '" fill="#2d382d" stroke="#e7debb" stroke-width="2" paint-order="stroke"' +
         ' font-family="Georgia,serif" font-size="11">' +
@@ -120,18 +182,17 @@ export function createWorldViews(ctx) {
       '" width="' + Math.round(width * zoom) + '" height="' +
       Math.round(height * zoom) +
       '" aria-label="Exploration map with unknown terrain shown in gray">' +
+      '<defs><filter id="map-remembered-soft-edge" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.7"/></filter></defs>' +
       (surface ? '<image href="' + surface + '" width="' + width + '" height="' + height + '" preserveAspectRatio="none" pointer-events="none"/>' : '') +
       '<g class="survey-details" pointer-events="none">' + decor + '</g>' +
+      (remembered ? '<g class="survey-remembered" fill="#46504b" opacity=".34" filter="url(#map-remembered-soft-edge)" pointer-events="none">'+remembered+'</g>' : '') +
       '<g class="survey-hexes">' + hexes + '</g>' +
       '<g fill="none" stroke="#347d94" stroke-linecap="round" pointer-events="none">' + rivers + '</g>' +
-      '<g class="survey-roads" fill="none" stroke="#67503a" stroke-width="1.9" ' +
-      'stroke-linecap="round" pointer-events="none">' + roadlines + '</g>' +
-      '<g fill="none" stroke="#a17d4b" stroke-width="2.5" stroke-linecap="round" pointer-events="none">' + pavedlines + '</g>' +
+      '<g class="survey-roads">' + roadInk(roadlines,false) + roadInk(pavedlines,true) + '</g>' +
       '<g class="survey-sites">' + sites + '</g>' +
       '<g class="survey-towns">' + towns + '</g>' +
       '<g class="survey-player" transform="translate('+px.toFixed(1)+' '+py.toFixed(1)+')">'+
-      '<path d="M0 5 L-4 -2 Q-6 -8 0 -9 Q6 -8 4 -2 Z" fill="#f6d77e" stroke="#374b39" stroke-width="1.2"/>'+
-      '<circle cy="-5" r="1.6" fill="#374b39"/><title>Your current position</title></g></svg>';
+      mapSymbol("player")+'<title>Your current position</title></g></svg>';
     return '<section class="terrain-atlas" aria-label="Oathmere exploration map">' +
       '<div class="terrain-map-toolbar">' +
       '<span>Map zoom</span>' +
@@ -141,15 +202,8 @@ export function createWorldViews(ctx) {
       button("+", 'data-ui="map-zoom-in" aria-label="Zoom in"'
         + disabled(zoom >= 4), "secondary") +
       button("Center", 'data-ui="map-center"', "secondary") +
-      '</div><div class="terrain-map-scroll">' + svg + '</div>' +
-      '<div class="terrain-atlas-legend"><span>■ Full color: in sight</span>' +
-      '<span>■ Muted color: explored</span><span>■ Gray: uncharted</span>' +
-      '<span><span class="map-key-city" aria-hidden="true">●</span> City</span>' +
-      '<span><span class="map-key-poi" aria-hidden="true">◆</span> Ruins / dungeons</span><span>━ Dirt road</span><span>━ Paved road</span>' +
-      '<span>Vision radius: ' + atlas.sight_radius + ' hexes</span>' +
-      '<span>Explored: ' + Number(atlas.explored_percent).toFixed(1) +
-      '%</span><span>' + (atlas.in_wilderness ? 'Exploring wilderness' :
-        'In a settlement') + '</span></div>' +
+      '</div><div class="terrain-map-viewport"><div class="terrain-map-scroll">' + svg +
+      '</div>'+compassRose()+'</div>'+cartographicLegend(atlas)+
       '</section>';
   }
   function renderHexConfirmation() {
@@ -167,7 +221,7 @@ export function createWorldViews(ctx) {
       esc(travelTime(step.minutes)) + '</strong></p>' +
       '<div class="travel-confirm-actions">' +
       button("Cancel", 'data-ui="hex-travel-cancel"', "secondary") +
-      button("Begin journey", 'data-ui="hex-travel-confirm"', "gold") +
+      button("Travel", 'data-ui="hex-travel-confirm"', "gold") +
       '</div></section></div>';
   }
   function renderTravelConfirmation() {

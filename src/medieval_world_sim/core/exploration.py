@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from . import entities
 from ..worldgen.hexgrid import hex_distance
+from ..worldgen.society import _crossing_kind
 
 BASE_SIGHT = 2
 MAX_SIGHT = 7
@@ -111,6 +112,7 @@ def map_projection(world, actor: entities.Actor) -> dict:
     roads = set()
     edges = set()
     paved = set()
+    crossings = set()
     for road in geography.roads:
         for a, b in zip(road.path, road.path[1:]):
             ia = a[1] * geography.width + a[0]
@@ -121,6 +123,11 @@ def map_projection(world, actor: entities.Actor) -> dict:
                 if road.surface == "cobblestone":
                     paved.add(edge)
                 roads.update((ia, ib))
+                # Preserve the surveyed approach direction for bridge rails.
+                # The direction is disclosed only when both cells are known.
+                kind = _crossing_kind(geography.tiles[ia], geography.tiles[ib])
+                if kind:
+                    crossings.add((ia, ib, kind))
     landmarks = {}
     for site in geography.sites:
         index = site.y * geography.width + site.x
@@ -163,6 +170,7 @@ def map_projection(world, actor: entities.Actor) -> dict:
         "roads": [list(edge) for edge in sorted(edges)],
         "paved_edges": [list(edge) for edge in sorted(paved)],
         "rivers": rivers,
+        "crossings": [list(edge) for edge in sorted(crossings)],
         "towns": towns, "position": list(pos),
         "in_wilderness": actor.wilderness_hex is not None,
         "sight_radius": sight_radius(world, actor),

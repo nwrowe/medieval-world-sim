@@ -2378,7 +2378,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           break;
         }
         hexIntent = null;
-        action("explore_hex", destination, "Hex journey started");
+        action("explore_hex", destination, null);
         break;
       }
       case "map-zoom-in":

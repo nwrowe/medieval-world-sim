@@ -62,8 +62,8 @@ export function terrainPixels(atlas,r=14) {
       detail[j]=h+(15+45*smooth(clamp((h-450)/900)))*((.5-Math.abs(a))*1.25+.48*b+.20*c);
     }
   }
-  // Interpolate palette colors only across known cells. Unknown cells use
-  // public gray relief, even at the discovery boundary.
+  // Interpolate only discovered colors and public gray relief. A continuous
+  // discovery weight feathers the charted edge without introducing hidden data.
   const rowColors=new Float32Array(H*width*12);
   const nodes=Array.from(atlas.relief,(tier,i)=>{
     const t=known.get(i), color=t?(palette[t.biome]||palette.grassland):[0,0,0];
@@ -81,16 +81,13 @@ export function terrainPixels(atlas,r=14) {
   for(let y=0;y<height;y++) {
     const p=(y+.5-r)/(r*1.5),a=clamp(Math.floor(p),0,H-1),b=Math.min(H-1,a+1),f=smooth(clamp(p-a));
     for(let x=0;x<width;x++) {
-      // Nearest actual centre identifies the owning hex (fog boundary).
-      const ax=clamp(Math.round((x+.5)/spacing-.5-(a&1)*.5),0,W-1);
-      const bx=clamp(Math.round((x+.5)/spacing-.5-(b&1)*.5),0,W-1);
-      const da=(x+.5-spacing*(ax+.5+(a&1)*.5))**2+(y+.5-r*(1+a*1.5))**2;
-      const db=(x+.5-spacing*(bx+.5+(b&1)*.5))**2+(y+.5-r*(1+b*1.5))**2;
-      const nearest=da<=db?a*W+ax:b*W+bx, discovered=known.has(nearest);
       const j=y*width+x, k=j*4, u=(a*width+x)*12,v=(b*width+x)*12;
       const c0=mix(rowColors[u],rowColors[v],f);
       const waterWeight=mix(rowColors[u+4],rowColors[v+4],f);
       const land=mix(rowColors[u+11],rowColors[v+11],f);
+      // A soft transition across the charted fringe rounds and feathers the
+      // former nearest-hex boundary. Colors come only from known nodes.
+      const coverage=smooth(clamp((c0+waterWeight-.18)/.64));
       const h=macro[j],high=smooth(clamp((h-500)/750));
       const nx=-(detail[y*width+Math.min(width-1,x+1)]-detail[y*width+Math.max(0,x-1)])*4.75/ground;
       const ny=-(detail[Math.min(height-1,y+1)*width+x]-detail[Math.max(0,y-1)*width+x])*4.75/ground;
@@ -101,16 +98,21 @@ export function terrainPixels(atlas,r=14) {
       const cut=.5+shift, alpha=smooth(clamp((land-cut+.035)/.07));
       const shallows=smooth(clamp((land-cut+.27)/.27))*.64;
       const green=c0>.001?mix(rowColors[u+2],rowColors[v+2],f)/c0:153;
-      const dark=discovered?smooth(clamp((170-green)/40))*(1-high):0;
+      const dark=smooth(clamp((170-green)/40))*(1-high);
       const localShade=1+(shade-1)*(1+1.05*dark);
       const variation=(detail[j]-h)*(.30-.24*high)*(1+dark);
       for(let c=0;c<3;c++) {
         const grayColor=mix(rowColors[u+8+c],rowColors[v+8+c],f);
-        let dry=discovered?(c0>.001?mix(rowColors[u+1+c],rowColors[v+1+c],f)/c0:(palette[known.get(nearest)?.biome]||palette.grassland)[c]):grayColor;
-        if(discovered) dry=mix(dry,[227,228,216][c],snow);
-        dry=dry*localShade+variation;
-        let wet=discovered?(waterWeight>.001?mix(rowColors[u+5+c],rowColors[v+5+c],f)/waterWeight:[66,128,147][c]):grayColor;
-        if(discovered) wet=mix(wet,[120,181,170][c],shallows);
+        const grayDry=grayColor*shade+(detail[j]-h)*(.30-.24*high);
+        let dry=grayDry, wet=grayColor;
+        if(coverage>0 && c0>.001) {
+          const knownDry=mix(mix(rowColors[u+1+c],rowColors[v+1+c],f)/c0,[227,228,216][c],snow)*localShade+variation;
+          dry=mix(grayDry,knownDry,coverage);
+        }
+        if(coverage>0 && waterWeight>.001) {
+          const knownWet=mix(mix(rowColors[u+5+c],rowColors[v+5+c],f)/waterWeight,[120,181,170][c],shallows);
+          wet=mix(grayColor,knownWet,coverage);
+        }
         rgba[k+c]=mix(wet,dry,alpha);
       }
       rgba[k+3]=255;
