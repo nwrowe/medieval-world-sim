@@ -1,4 +1,17 @@
-import {playerVisual,characterMarkup,appearanceForm} from "./character-renderer/adapter.mjs";
+import {playerVisual,characterMarkup} from "./character-renderer/adapter.mjs";
+const EQUIPMENT_ICONS = {
+  all: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  weapon: '<path d="M5 19 19 5l1-3-3 1L3 17m1-4 7 7m-6-1-2 2"/>',
+  secondary: '<path d="m6 18 5-5 6-9 3-1-1 3-9 10-5 5m-1-7 6 6"/>',
+  offhand: '<path d="M12 2 21 6v6c0 5-9 10-9 10S3 17 3 12V6zM12 6v11"/>',
+  helm: '<path d="M4 18V10a8 8 0 0 1 16 0v8h-5v-5H9v5zM4 10h16"/>',
+  body: '<path d="m8 3-5 3-1 5 5 2v8h10v-8l5-2-1-5-5-3-4 4zM7 14h10"/>',
+  gloves: '<path d="M7 19 4 13V8a1.5 1.5 0 0 1 3 0v3V4a1.5 1.5 0 0 1 3 0v5-6a1.5 1.5 0 0 1 3 0v6-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v7l-3 5v3H7z"/>',
+  greaves: '<path d="M5 3h14l-1 8 2 10h-6l-2-12-2 12H4l2-10z"/>',
+  boots: '<path d="M7 3h9v11l5 3v4H3v-4l4-3zM7 7h9M3 18h18"/>',
+  tool: '<path d="M3 6q9-8 18 0l-3 3-6-3-6 3zM12 6v15"/>'
+};
+const equipmentIcon = slot => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + EQUIPMENT_ICONS[slot] + '</svg>';
 /* Private player's character, inventory, equipment and capital armory pages.
  * All mutations remain in the authenticated server and app.js action handlers.
  */
@@ -86,8 +99,7 @@ export function createCharacterViews(ctx) {
     const lineage = (state.lineage_options || []).find(x => x.id === p.lineage);
     return '<div class="profile-grid home-grid">' +
       panel("Character State", "",
-        characterMarkup(playerVisual(state), state.actor_id || 'hero', esc, '<div class="immersive-character-crest" aria-hidden="true"></div>') +
-        appearanceForm(playerVisual(state),esc) +
+        '<div class="immersive-character-crest" aria-hidden="true"></div>' +
         characterRow("Name", state.name) +
         characterRow("Level", p.level) +
         characterRow("Experience toward next level", p.level_xp + " / " + xpNext) +
@@ -165,16 +177,25 @@ export function createCharacterViews(ctx) {
     const equipped = state.equipped || {};
     const slots = ["weapon", "secondary", "offhand", "helm", "body",
       "gloves", "greaves", "boots", "tool"];
-    const slotRows = slots.map(slot => {
-      const id = equipped[slot];
-      const gear = owned.find(g => g.id === id);
-      return '<div class="equipment-slot"><div><small>' + esc(pretty(slot)) +
-        '</small><strong>' + (gear ? esc(pretty(gear.kind)) + " #" + gear.id :
-          "Empty") + '</strong></div>' +
-        (gear ? button("Unequip", 'data-ui="unequip" data-slot="' + esc(slot) + '"' +
-          disabled(isBusy()), "s ghost") : '') + '</div>';
-    }).join('');
-    const gearRows = owned.map(gear => {
+    const category = ctx.getEquipmentCategory?.() || "all";
+    const filters = '<div class="equipment-filters" role="group" aria-label="Filter owned equipment">' +
+      ["all", ...slots].map(slot => {
+        const label = slot === "all" ? "All equipment" : pretty(slot);
+        return '<button type="button" class="equipment-filter' + (category === slot ? ' active' : '') +
+          '" data-ui="equipment-category" data-category="' + slot + '" title="' + esc(label) +
+          '" aria-label="' + esc(label) + '" aria-pressed="' + (category === slot) + '">' +
+          equipmentIcon(slot) + '</button>';
+      }).join('') + '</div>';
+    const slotRows = '<div class="equipped-grid" aria-label="Currently equipped">' + slots.map(slot => {
+      const gear = owned.find(g => g.id === equipped[slot]);
+      const label = pretty(slot);
+      const name = gear ? pretty(gear.kind) : "Empty";
+      return '<div class="equipped-chip' + (gear ? ' filled' : '') + '" title="' +
+        esc(label + ': ' + name) + '" aria-label="' + esc(label + ': ' + name) + '">' +
+        equipmentIcon(slot) + '<span>' + esc(label) + '</span><strong>' +
+        (gear ? esc(name) : '—') + '</strong></div>';
+    }).join('') + '</div>';
+    const gearRows = owned.filter(gear => category === "all" || gear.slot === category).map(gear => {
       const inUse = equipped[gear.slot] === gear.id;
       return '<div class="equipment-item"><div><h3>' + esc(pretty(gear.kind)) +
         ' · #' + gear.id + '</h3><p>Slot: ' + esc(pretty(gear.slot)) +
@@ -183,14 +204,14 @@ export function createCharacterViews(ctx) {
         ' · Attack +' + gear.attack + ' · Defense +' + gear.defense +
         '</p></div>' +
         '<div class="button-group">' +
-        button(inUse ? "Equipped" : "Equip", 'data-ui="equip" data-gear-id="' +
-          gear.id + '"' + disabled(inUse || isBusy()), "s secondary") +
+        (inUse ? button("Unequip", 'data-ui="unequip" data-slot="' + esc(gear.slot) + '"' + disabled(isBusy()), "s secondary") :
+          button("Equip", 'data-ui="equip" data-gear-id="' + gear.id + '"' + disabled(isBusy()), "s secondary")) +
         button("Store", 'data-ui="store-gear" data-gear-id="' +
           gear.id + '"' + disabled(inUse || isBusy()), "s ghost") +
         button("Discard", 'data-ui="discard-gear" data-gear-id="' +
           gear.id + '"' + disabled(isBusy() || !!p.destination), "s ghost") +
         '</div></div>';
-    }).join('') || '<p class="empty">You own no equipment yet. Starter gear is sold at Crownreach.</p>';
+    }).join('') || (owned.length ? '<p class="empty">No items in this category.</p>' : '<p class="empty">You own no equipment yet. Starter gear is sold at Crownreach.</p>');
     const storedGear = (state.stored_gear_here || []).map(gear =>
       '<div class="equipment-item"><div><h3>' +
       esc(pretty(gear.kind)) + ' · #' + gear.id + '</h3><p>Quality ' +
@@ -205,7 +226,7 @@ export function createCharacterViews(ctx) {
     return heading("", "Equipment", "") +
       '<div class="profile-grid">' +
       panel("Equipped Gear", "", characterMarkup(playerVisual(state), state.actor_id || "hero", esc, equipmentMannequin(owned, equipped)) + slotRows) +
-      panel("Owned Equipment", "Only carried equipment counts against your road cargo limit.", gearRows) +
+      panel("Owned Equipment", "", filters + gearRows) +
       '</div><div class="equipment-storage-panel">' +
       panel("Stored Equipment", "Unlimited in Crownreach and other settlements; retrieve it in the same city.", storedGear +
         (otherStores ? '<p class="small">Other city armories: ' + otherStores + '</p>' : '')) +

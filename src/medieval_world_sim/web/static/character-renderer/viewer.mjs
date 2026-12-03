@@ -32,7 +32,7 @@ export async function createViewer(stage){
  canvas.addEventListener("pointerdown",e=>{if(pointer!==null||e.button!==0)return;pointer=e.pointerId;x=e.clientX;canvas.setPointerCapture(pointer)});
  canvas.addEventListener("pointermove",e=>{if(e.pointerId!==pointer)return;setYaw(yaw+(e.clientX-x)*.45);x=e.clientX});
  for(const event of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(event,e=>{if(e.pointerId===pointer)pointer=null});
- canvas.addEventListener("contextmenu",e=>e.preventDefault());canvas.addEventListener("wheel",e=>e.preventDefault(),{passive:false});
+ canvas.addEventListener("contextmenu",e=>e.preventDefault());
  const keydown=e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();setYaw(yaw+(e.key==="ArrowLeft"?-5:5))}};
  stage.addEventListener("keydown",keydown);
  const disposeGroup=group=>{const all=new Set();group.traverse(o=>{if(!o.isMesh)return;all.add(o.geometry);for(const m of [o.material].flat()){if(!m)continue;all.add(m);for(const v of Object.values(m))if(v?.isTexture)all.add(v)}});for(const o of all)o.dispose?.()};
@@ -66,6 +66,7 @@ export async function createViewer(stage){
   if(disposed||t!==revision)return null;
   const cloth=initialCloth();
   const requested=ARMOR_SLOTS.flatMap(slot=>gear[slot]==="none"?[]:[["models/"+(gear[slot]==="steel"?lin:gear[slot])+"/"+slot+".glb",gear[slot]]]);
+  if(gear.body==="oath")for(const [part,enabled] of Object.entries(cloth))if(enabled)requested.push(["models/oath/"+part+".glb","oath"]);
   const pieces=await Promise.all(requested.map(async ([path,set])=>[path,await load(path,set)]));
   if(disposed||t!==revision)return null;
   // Derive actual head visibility from the approved base anatomy masks,

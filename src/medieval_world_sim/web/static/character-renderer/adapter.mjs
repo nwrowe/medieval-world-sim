@@ -2,6 +2,7 @@
 export const ART_VERSION = "phase8c-v1";
 export const ARMOR_SLOTS = ["helm","body","gloves","greaves","boots"];
 const STEEL = {helm:"iron_helm",body:"plate_armor",gloves:"iron_gauntlets",greaves:"iron_greaves",boots:"iron_boots"};
+const OATH = {helm:"oathbound_helm",body:"oathbound_armor",gloves:"oathbound_gauntlets",greaves:"oathbound_greaves",boots:"oathbound_boots"};
 const LEATHER = {helm:"leather_cap",body:"leather_armor",gloves:"leather_gloves",greaves:"leather_greaves",boots:"leather_boots"};
 export const APPEARANCE = {
  hair:{short02:"Short, swept",short04:"Short, cropped",bob02:"Bob",bald:"Bald"},
@@ -21,6 +22,7 @@ export function visualGear(data) {
  const gear=Object.fromEntries(ARMOR_SLOTS.map(slot=>{
   const kind=worn[slot];
   if(kind===STEEL[slot])return [slot,"steel"];
+  if(kind===OATH[slot]&&lineage==="human")return [slot,"oath"];
   if(kind===LEATHER[slot]&&lineage==="human")return [slot,"leather"];
   if(kind)unavailable.push(kind);
   return [slot,"none"];
@@ -90,7 +92,7 @@ export function registerCharacterElement() {
     const result=await this.#viewer.update(normalizeVisual(JSON.parse(next)));
     if(!this.isConnected||next!==this.#last||!result)return;
     stage.hidden=false;this.querySelector(".character-art-fallback").hidden=true;
-    status.textContent="Drag to turn · fixed lighting"+(result.unavailable.length?" · Art not fitted: "+result.unavailable.map(x=>x.replaceAll("_"," ")).join(", "):"");
+    status.textContent=(result.unavailable.length?"Art not fitted: "+result.unavailable.map(x=>x.replaceAll("_"," ")).join(", "):"");
    }catch(e){
     if(this.isConnected&&next===this.#last){stage.hidden=true;this.querySelector(".character-art-fallback").hidden=false;status.textContent="Character preview could not load."}
    }

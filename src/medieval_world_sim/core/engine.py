@@ -10,6 +10,7 @@ from __future__ import annotations
 from ..catalog import CAPITAL, CITIES, GOODS, GEOGRAPHY
 from ..errors import ActionError
 from ..equipment import GEAR, GearItem
+from ..content.equipment_specs import STEEL_ARMOR, OATHBOUND_ARMOR
 from ..combat import MAX_STAMINA
 from .entities import Actor, Company, Offer, Wage, WorldEvent, MagicState, HousingState
 from .cities import CityState
@@ -250,7 +251,7 @@ class WorldEngine:
         return True
 
     def _mint_gear(self, holder: Actor | Company, kind: str, quality: int, origin: str) -> GearItem:
-        """Only called after authorized crafting or a paid capital starter purchase."""
+        """Mint gear with an auditable origin after an authorized acquisition."""
         spec = GEAR[kind]
         maximum = spec.max_durability if origin == "crafted" else max(5, spec.max_durability // 2)
         item = GearItem(self.next_gear_id, kind, quality, maximum, maximum, origin)
@@ -672,6 +673,17 @@ class WorldEngine:
     @atomic_action
     def complete_city_contract(self, actor_id: str, contract_id: str) -> CityContractResult:
         return self.city_contracts.complete(actor_id, contract_id)
+
+    @atomic_action
+    def grant_test_armor(self, actor_id: str) -> list[int]:
+        """Trusted operator-only playtest grant, journaled like other gear creation."""
+        actor = self._actor(actor_id)
+        if actor.kind != "human":
+            raise ActionError("Test gear requires a player account")
+        ids = [self._mint_gear(actor, kind, 10, "operator_armor_test").id
+               for kind in (*STEEL_ARMOR, *OATHBOUND_ARMOR)]
+        self.assert_invariants()
+        return ids
 
     @atomic_action
     def buy_starter_gear(self, actor_id: str, kind: str) -> int:

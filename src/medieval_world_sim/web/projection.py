@@ -14,7 +14,7 @@ from ..core.engine import WorldEngine
 from ..core.exploration import map_projection
 from ..content.housing import HOMES, HOME_ORDER, FACILITIES, VEHICLES
 from ..content.magic_tree import SCHOOLS
-from ..equipment import GEAR, suggested_value, effective_attack, effective_defense
+from ..equipment import GEAR, STARTER_PRICES, suggested_value, effective_attack, effective_defense
 from ..systems.cooldowns import MAX_COOLDOWN_MINUTES, FOOD_MINUTES, POTION_MINUTES, remaining
 from ..systems.track import HORSES, RACE_STAMINA_COST, RACE_ENTRY, RACE_COOLDOWN
 from .chronicle import TRADE_EVENTS, COMBAT_EVENTS, _friendly_event
@@ -308,7 +308,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
          "defense": round(spec.defense * 0.85),
          "durability": max(5, spec.max_durability // 2),
          "quality": 10}
-        for kind, spec in GEAR.items()
+        for kind, spec in GEAR.items() if kind in STARTER_PRICES
     ]
     # Display all catalogued goods, not only currently stocked market items.
     # Unlisted crafted/consumable products have no merchant price; do not

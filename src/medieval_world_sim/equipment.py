@@ -2,12 +2,12 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from hashlib import sha256
-from .content.equipment_specs import GearSpec, GEAR
+from .content.equipment_specs import GearSpec, GEAR, OATHBOUND_ARMOR
 
-# Every durable gear type is always purchasable as a weak quality-10 version
+# Each starter gear type is always purchasable as a weak quality-10 version
 # in the capital. Gold goes to an explicit sink; gear creation is logged.
 STARTER_QUALITY = 10
-STARTER_PRICES = {kind: spec.base_value for kind, spec in GEAR.items()}
+STARTER_PRICES = {kind: spec.base_value for kind, spec in GEAR.items() if kind not in OATHBOUND_ARMOR}
 
 
 @dataclass

@@ -1,4 +1,4 @@
-import {registerCharacterElement,restoreCharacterElement} from "/character-renderer/adapter.mjs";
+import {registerCharacterElement,restoreCharacterElement,playerVisual,characterMarkup,appearanceForm} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
@@ -146,6 +146,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let selectedCharacterId = null;
   let searchScope = "players";
   let armoryCategory = "weapons";
+  let equipmentCategory = "all";
   let chronicleCategory = "all";
   let chronicleQuery = "";
   let chronicleVisibleCount = 50;
@@ -1097,6 +1098,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     createCharacterViews({
       getState: () => state,
       getArmoryCategory: () => armoryCategory,
+      getEquipmentCategory: () => equipmentCategory,
       esc, pretty, clock, money, button, disabled, isBusy, heading, panel,
       characterRow,
     });
@@ -1116,7 +1118,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       "Normal world clock";
     return heading("", "Settings", "") +
       '<div class="settings-grid">' +
-      panel("Appearance", "Saved locally in this browser",
+      panel("Character appearance", "Lineage is fixed at registration.",
+        characterMarkup(playerVisual(state), state.actor_id || "hero", esc) +
+        appearanceForm(playerVisual(state), esc)) +
+      panel("Color theme", "Saved locally in this browser",
         '<div class="settings-choices" role="group" aria-label="Color theme">' +
         appearance + '</div>') +
       panel("Email & notifications", "Not yet connected",
@@ -2265,6 +2270,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         peopleQuery = document.getElementById("people-query").value.trim();
         searchScope = element.dataset.scope === "market" ? "market" : "players";
         render(); break;
+      case "equipment-category":
+        if (["all", "weapon", "secondary", "offhand", "helm", "body", "gloves", "greaves", "boots", "tool"].includes(element.dataset.category)) {
+          equipmentCategory = element.dataset.category;
+          render();
+        }
+        break;
       case "armory-tab":
         if (["weapons", "armor", "tools"].includes(element.dataset.category)) {
           armoryCategory = element.dataset.category;

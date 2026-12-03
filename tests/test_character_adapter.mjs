@@ -9,3 +9,7 @@ assert.equal(normalizeVisual({lineage:"orc"}).appearance.skinTone,"orcGreen");
 assert.equal(normalizeVisual({lineage:"x",appearance:{hair:"evil"}}).appearance.hair,"short02");
 assert.match(characterMarkup(visual,"hero",s=>String(s).replaceAll('"',"&quot;")),/data-character-key="hero"/);
 console.log("Character appearance/gear adapter checks passed.");
+const oath={lineage:"human",worn:{body:"oathbound_armor",gloves:"oathbound_gauntlets"}};
+assert.equal(visualGear(oath).gear.body,"oath");
+assert.equal(visualGear(oath).gear.gloves,"oath");
+assert.deepEqual(visualGear({...oath,lineage:"orc"}).unavailable,["oathbound_armor","oathbound_gauntlets"]);

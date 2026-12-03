@@ -373,9 +373,10 @@ class MultiplayerGame:
                 raise ActionError("Daily chat limit reached")
 
     def _run(self, actor_id: str, kind: str, name: str | None,
-             params: dict, request_id: str):
+             params: dict, request_id: str, *, offline_grant=False):
         if (not isinstance(request_id, str) or not 1 <= len(request_id) <= 80
                 or request_id.startswith("__clock__:")
+                or (request_id.startswith("__operator__:") and not offline_grant)
                 or not isinstance(params, dict)):
             raise ActionError("Invalid command")
         self._tick_world_clock()
@@ -411,7 +412,7 @@ class MultiplayerGame:
             recorded_at = datetime.now(timezone.utc).isoformat()
             flee_success = None
             if kind == "action":
-                if name not in MULTI_ACTIONS:
+                if name not in MULTI_ACTIONS and not (offline_grant and name == "grant_test_armor"):
                     raise ActionError("Unavailable multiplayer action")
                 if name == "flee_duel":
                     flee_success = secrets.randbits(1)
@@ -452,6 +453,16 @@ class MultiplayerGame:
                 self.event_times[event.event_id] = recorded_at
             return json.loads(encoded_result)
         return self._tx(perform)
+
+    def grant_test_armor(self, username: str) -> list[int]:
+        """Offline operator utility; never exposed by the HTTP action allowlist."""
+        with self._lock:
+            row = self.db.execute("SELECT actor_id FROM accounts WHERE username=?",
+                                  (username,)).fetchone()
+            if row is None:
+                raise ActionError("No existing account with that username")
+            return self._run(row[0], "action", "grant_test_armor", {},
+                             "__operator__:armor-test-v1", offline_grant=True)
 
     def action(self, actor_id: str, name: str, params: dict, request_id: str):
         return self._run(actor_id, "action", name, params, request_id)

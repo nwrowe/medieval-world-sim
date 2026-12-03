@@ -1482,15 +1482,28 @@ h1, h2, h3, .brand, .hero-title { font-family: Georgia, "Times New Roman", serif
 /* Locked 3D character turntable. No layout impact outside character views. */
 oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 .character-art-stage {
-  width:100%; height:clamp(320px, 52vh, 460px); overflow:hidden;
+  width:100%; max-width:340px; margin:0 auto; height:clamp(320px, 52vh, 460px); overflow:hidden;
   background:radial-gradient(ellipse at 50% 38%, #48515c 0%, #292f36 58%, #1c2026 100%);
-  border:1px solid var(--line); border-radius:8px; cursor:grab; touch-action:none;
+  border:1px solid var(--line); border-radius:8px; cursor:grab; touch-action:pan-y;
 }
 .character-art-stage:active { cursor:grabbing; }
-.character-art-stage canvas { display:block; width:100%; height:100%; touch-action:none }
+.character-art-stage canvas { display:block; width:100%; height:100%; touch-action:pan-y }
 .character-art-status { font-size:12px; line-height:1.4; text-align:center; color:var(--muted); margin:6px 0 }
 .character-appearance-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:10px 0 16px }
 .character-appearance-form label { font-size:12px; display:grid; gap:4px; min-width:0 }
-.character-appearance-form select { width:100%; color:var(--text); background:var(--panel); border:1px solid var(--line); padding:6px; border-radius:5px }
+.character-appearance-form select { width:100%; color:var(--ink); background:var(--paper); border:1px solid var(--line); padding:6px; border-radius:5px }
 .character-appearance-form button { grid-column:1/-1; justify-self:start }
 .character-art-fallback[hidden], .character-art-stage[hidden] { display:none }
+
+
+.character-art-status:empty { display:none; }
+.equipment-filters { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 14px; }
+.equipment-filter { display:grid; place-items:center; width:37px; height:37px; padding:0; border:1px solid var(--line); border-radius:5px; background:var(--paper); color:var(--muted); cursor:pointer; }
+.equipment-filter:hover, .equipment-filter:focus-visible { color:var(--ink); border-color:currentColor; }
+.equipment-filter.active { background:#926a3e; border-color:#926a3e; color:#fff; }
+.equipped-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; max-width:340px; margin:0 auto; }
+.equipped-chip { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; min-width:0; gap:2px; padding:5px 3px; border:1px solid var(--line); border-radius:5px; color:var(--muted); }
+.equipped-chip span { font-size:10px; line-height:1.1; }
+.equipped-chip strong { font-size:11px; line-height:1.15; overflow-wrap:anywhere; }
+.equipped-chip.filled { color:var(--ink); }
+.equipped-chip.filled svg { color:#a47b48; }
