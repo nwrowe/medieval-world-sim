@@ -90,8 +90,10 @@ class SpellSystem:
                 position = current_hex(self.world, actor)
                 nearby = [a for a in self.world.actors.values() if a.id != actor.id
                           and a.kind == "npc" and a.hp > 0
-                          and hex_distance(position, current_hex(self.world, a))
-                              <= sight_radius(self.world, actor)]
+                          and (hex_distance(position, current_hex(self.world, a))
+                               <= sight_radius(self.world, actor)
+                               if actor.destination is not None or actor.wilderness_hex is not None
+                               else a.city == actor.city)]
                 amount = len(nearby)
                 message = (f"Foresee {amount} nearby adventurers; richest purse: "
                            f"{max((a.gold for a in nearby), default=0)} gold")

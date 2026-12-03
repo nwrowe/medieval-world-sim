@@ -69,9 +69,14 @@ class TravelSystem:
     def available_destinations(self, actor) -> set[str]:
         if actor.kind == "npc":
             return set(CITIES) - {actor.city}
-        return {town.id for town in self.world.geography.settlements
-                if (town.x, town.y) != current_hex(self.world, actor)
-                and town.y * self.world.geography.width + town.x in actor.explored_hexes}
+        start = current_hex(self.world, actor)
+        towns = {town.id: (town.x, town.y) for town in self.world.geography.settlements
+                 if (town.x, town.y) != start
+                 and town.y * self.world.geography.width + town.x in actor.explored_hexes}
+        if not towns:
+            return set()
+        costs, _ = self.terrain_routes(actor, set(towns.values()), known_only=True)
+        return {key for key, point in towns.items() if point in costs}
 
     def hex_minutes(self, actor, x: int, y: int) -> int:
         """A one-hex hike costs terrain-dependent simulated minutes.
@@ -270,7 +275,9 @@ class TravelSystem:
         if not 0 <= x < self.world.geography.width or not 0 <= y < self.world.geography.height:
             raise ActionError("Target hex is outside the world")
         actor = self.world._actor(actor_id)
-        time = self._start(actor, (x, y))
+        city = next((town.id for town in self.world.geography.settlements
+                     if (town.x, town.y) == (x, y)), None)
+        time = self._start(actor, (x, y), city)
         return {"x": x, "y": y, "minutes": time, "arrival_minute": actor.arrival_minute}
 
     def start_travel(self, actor_id: str, destination: str) -> int:
