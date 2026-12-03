@@ -2,7 +2,7 @@
  * The page module accepts data and formatting callbacks, not DOM or game actions.
  */
 import assert from "node:assert/strict";
-import { createWorldViews } from "../src/medieval_world_sim/web/static/world-views.mjs";
+import { createWorldViews, pinchMapZoom, zoomAnchorScroll } from "../src/medieval_world_sim/web/static/world-views.mjs";
 import { travelJustArrived, activeCourseEnded } from
   "../src/medieval_world_sim/web/static/live-transitions.mjs";
 import { readFileSync } from "node:fs";
@@ -156,3 +156,16 @@ assert.match(appSource,/await action\("change_appearance", \{appearance: next\},
 assert.match(appSource,/refreshOnboardingAppearance\(current, playerVisual\(state\)/);
 assert.doesNotMatch(appSource,/Appearance updated/);
 assert.doesNotMatch(appSource,/Lineage is fixed at registration\.|Saved locally in this browser|panel\("Account & security", "Local development"/);
+
+
+// Trackpad zoom stays within the existing controls' bounds and preserves the
+// world coordinate under the pointer instead of recentering every wheel event.
+assert.ok(pinchMapZoom(2.5, -25) > 2.5);
+assert.ok(pinchMapZoom(2.5, 25) < 2.5);
+assert.equal(pinchMapZoom(2.5, -10000), 4);
+assert.equal(pinchMapZoom(2.5, 10000), 1);
+assert.equal(pinchMapZoom(2.5, 1, 1), pinchMapZoom(2.5, 16));
+assert.equal(zoomAnchorScroll(100, 250, 1000, 2000), 350);
+assert.equal(zoomAnchorScroll(350, 500, 2000, 1000), 100);
+assert.match(appSource,/!event.ctrlKey/);
+assert.match(appSource,/\{passive: false\}/);
