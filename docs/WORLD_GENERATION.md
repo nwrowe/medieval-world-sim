@@ -1,6 +1,6 @@
 # Oathmere: geography-first world generation (prototype v8 regional economy)
 
-This system produces a deterministic *candidate atlas* from a numerical seed. It is **not yet wired into live game worlds or saved journals**. The current five-city catalog, travel rules, city inventories, player discovery and existing saved worlds remain unchanged. This separation is deliberate: a map must be reviewed and versioned before it becomes the game's authoritative world.
+This system produces a deterministic atlas from a numerical seed. The reviewed default seed 7 atlas is the authoritative geography for new game realms. Designer-only preview rendering stays separate from the live discovery projection.
 
 ## Generate and inspect
 
@@ -11,6 +11,27 @@ python -m medieval_world_sim.worldgen --seed 7 --width 80 --height 64 --cities 1
 ```
 
 Open `generated-world/atlas.html` for a **clickable, zoomable hex inspector**, or open the static `atlas.svg`; all geographic metadata is also exported in `world.json`. Each tile represents 3 km by default. The JSON contains the generator version and seed, elevation (m), temperature (°C), annual rainfall (mm), biome, geology, soil quality, hydrological flow and downstream drainage references, resource potential, settlement populations, inferred local production, road geometries, dirt/cobbled surfaces and travel times, and candidate wilderness sites.
+
+### Phase 9A.2: continuous terrain comparison studio
+
+Generate the optional visual prototype from the same survey:
+
+```bash
+python -m medieval_world_sim.worldgen --seed 7 --continuous-preview --output generated-world
+```
+
+Open `atlas-studio.html` directly in a browser (offline; no server needed).
+Choose **Continuous landscape**, **Illustrated terrain** (early draft), or
+**Original hex survey**. Toggle the underlying grid and original survey
+symbols independently; click a tile to inspect its original data, or select
+a settlement to inspect its resource profile. Pinch or Ctrl-scroll to zoom
+around the cursor. The additional `atlas-continuous.svg` is a static export.
+
+The shaded surface interpolates biome colors and terrain elevation; water,
+coasts, road corners, and vegetation are presentation only. Survey cell centers,
+adjacency, geographic records, crossings and travel rules are unchanged.
+No live client, saved world or generator data is migrated by this preview.
+The studio is intentionally a full designer survey, without player fog of war.
 
 ### Reading the hex atlas
 
@@ -247,6 +268,58 @@ demand or guaranteed exportable surplus.** See
 [Regional Resource Economy](REGIONAL_RESOURCES.md) for details.
 
 The standalone geography generator is version **8**; old saved generated v7
-manifests should be retained. This is **not yet integrated** with the five-city
-playable economy, and it does not change accounts, markets, companies or
-player inventories.
+manifests should be retained. The reviewed version is integrated with the playable economy and does not modify existing accounts, markets, companies or player inventories.
+
+### Phase 9A.3: authored road alignment and organic landscape preview
+
+```bash
+python -m medieval_world_sim.worldgen --seed 7 --road-overrides src/medieval_world_sim/worldgen/seed7-overrides.json --output generated-world-refined
+```
+
+This opt-in candidate uses explicit, editable road coordinate paths,
+validated against the seed, dimensions and generator version. Keep the same
+settlement endpoints and list consecutive adjacent dry-land hexes. The
+original generator remains unchanged. The override recomputes distance,
+crossings, travel difficulty, travel time, road-dependent landmarks, history
+and regional economic forecasts; permanent terrain and drainage, settlement
+IDs and retained exploration site identities are preserved, with validated site relocations and removals. Do not apply candidate
+overrides to an existing live save. Review before combining with content
+authoring, which is deliberately separate.
+
+The studio shows revised roads and optional dashed purple original paths.
+Switch to the older river curves for comparison; the new river curves retain
+the exact downstream links, confluences, outlets and road crossings, with
+sub-tile meanders that increase in low-relief regions. Illustrated terrain
+includes clustered deciduous and evergreen trees, grass, scrub and rock marks
+plus subtle multiscale ground texture. A development-only fog toggle previews
+a radius of two hexes around the selected tile; it is off by default and
+does not implement or bypass server-side discovery. Outside the visible area
+is darkened, not blurred.
+
+
+Revision 2 restores the original southern pass corridor, inserting one
+intermediate hex to divide its steepest climb. Goldenhaven's northern
+pass approach exits directly east. Accepted Crownreach and Ashwatch–
+Ashbrook routes are unchanged.
+
+The refined visual surface now reconstructs elevation before lighting
+instead of interpolating already-shaded tile colours. Deterministic
+sub-tile micro-relief, a narrow irregular snow transition, directional
+lighting and a 1.5× raster resolution provide more definition for
+mountains and eastern plains. All of these details are illustrative;
+the exact authoritative elevation, biome, coastline class, and travel
+tile coordinates are unchanged.
+
+
+Revision 3 restores the southern pass exactly to its original alignment.
+Two existing southeastern cavern sites are relocated to accessible shores
+of the southeastern and northeastern lakes using the optional `sites`
+coordinate map in the same seed-specific override file. Their identities,
+names and danger ratings are unchanged. The dark-pigment relief gain
+improves western forest definition under the same lighting algorithm used
+everywhere. Illustrated vegetation and survey symbols are mutually exclusive
+in the studio, and the legend identifies freshwater landings, harbors and
+passes and uses the correct ruin diamond and paved/dirt road strokes.
+
+### Approved seed 7 atlas
+The reviewed road and site overrides now apply at runtime for the default seed 7 without custom content. Nine clustered sites were removed and one was relocated near Elderbrook. The revised geography fingerprint requires a fresh realm database; existing saved realms are not modified. Custom seeds and authored content are unaffected. The live terrain illustration uses only public relief and explored cells.

@@ -23,10 +23,21 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("world-atlas"))
     parser.add_argument("--content", type=Path,
                         help="Optional editable world-content JSON (names, sites, events)")
+    parser.add_argument("--continuous-preview", action="store_true",
+                        help="Also export a continuous terrain SVG and interactive comparison studio")
+    parser.add_argument("--road-overrides", type=Path,
+                        help="Explicit candidate road paths; also enables the organic comparison studio")
     args = parser.parse_args()
+    if args.road_overrides and args.content:
+        parser.error("Review road overrides before applying authored content")
     authored = load_content(args.content) if args.content else None
     world = generate_world(args.seed, args.width, args.height, args.cities,
                            args.sites, args.cell_km, content=authored)
+    original = None
+    if args.road_overrides:
+        from .refine import apply_road_overrides
+        original = world
+        world = apply_road_overrides(world, json.loads(args.road_overrides.read_text(encoding="utf-8")))
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "world.json").write_text(json.dumps(world.to_dict(), indent=2), encoding="utf-8")
     template = authored if authored is not None else export_content_template(world)
@@ -35,6 +46,16 @@ def main():
     svg = render_svg(world)
     (args.output / "atlas.svg").write_text(svg, encoding="utf-8")
     (args.output / "atlas.html").write_text(render_inspector_html(world, svg), encoding="utf-8")
+    if args.continuous_preview or original is not None:
+        # Use a single comparison SVG, with the legacy terrain and grid
+        # underneath switchable layers. The underlying atlas is unchanged.
+        comparison = render_svg(world, compare=True, organic=original is not None, original=original)
+        (args.output / "atlas-studio.html").write_text(
+            render_inspector_html(world, comparison, comparison=True, refined=original is not None), encoding="utf-8")
+        # Export a raster-sharing standalone SVG with hidden comparison groups
+        # intact so the default view matches the studio exactly.
+        (args.output / "atlas-continuous.svg").write_text(comparison, encoding="utf-8")
+        print(f"Saved {args.output / 'atlas-studio.html'} and {args.output / 'atlas-continuous.svg'}")
     (args.output / "history.html").write_text(render_history_html(world, svg),
                                                encoding="utf-8")
     (args.output / "chronicle.md").write_text(render_chronicle(world),

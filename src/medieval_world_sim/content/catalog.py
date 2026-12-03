@@ -8,6 +8,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+from importlib.resources import files
 
 from .industry import (RAW_RESOURCES, PROCESSED_RESOURCES, EQUIPMENT,
                        CONSUMABLES, GOODS, RECIPES, Recipe)
@@ -23,6 +24,11 @@ except ValueError as exc:
 _CONTENT_FILE = os.environ.get("OATHMERE_WORLD_CONTENT", "").strip()
 _AUTHORED = load_content(Path(_CONTENT_FILE)) if _CONTENT_FILE else None
 GEOGRAPHY = generate_world(seed=WORLD_SEED, content=_AUTHORED)
+if WORLD_SEED == 7 and _AUTHORED is None:
+    from ..worldgen.refine import apply_road_overrides
+    GEOGRAPHY = apply_road_overrides(GEOGRAPHY, json.loads(
+        files("medieval_world_sim.worldgen").joinpath("seed7-overrides.json").read_text(encoding="utf-8")
+    ))
 GEOGRAPHY_FINGERPRINT = sha256(json.dumps({
     "version": GEOGRAPHY.version,
     "seed": WORLD_SEED,

@@ -32,6 +32,7 @@ jobs:
           node --check src/medieval_world_sim/web/static/activity-state.mjs
           node tests/test_activity_state.mjs
           node tests/test_browser_views.mjs
+          node tests/test_map_terrain.mjs
           node --check src/medieval_world_sim/web/static/community-views.mjs
           node --check src/medieval_world_sim/web/static/city-views.mjs
           node --check src/medieval_world_sim/web/static/character-views.mjs

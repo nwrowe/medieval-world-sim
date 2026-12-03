@@ -30,6 +30,9 @@ class PlayableAtlasTests(unittest.TestCase):
         self.assertEqual({key: dict(value.deposits) for key, value in CITIES.items()},
                          {town.id: town.production for town in GEOGRAPHY.settlements})
         self.assertEqual(GEOGRAPHY.seed, 7)
+        self.assertEqual(len(GEOGRAPHY.sites), 36)
+        elderbrook_site = next(s for s in GEOGRAPHY.sites if s.id == "site-012")
+        self.assertEqual((elderbrook_site.x, elderbrook_site.y), (10, 8))
         for town in GEOGRAPHY.settlements:
             self.assertEqual(world.cities[town.id].population, town.population)
 
@@ -60,12 +63,25 @@ class PlayableAtlasTests(unittest.TestCase):
             self.assertIn(town["id"], actor.discovered_cities)
         for tile in public["tiles"]:
             self.assertIn(tile["i"], actor.explored_hexes)
-        for edge in public["roads"]:
+        for edge in public["roads"] + public["paved_edges"] + public["rivers"] + public["crossings"]:
             self.assertIn(edge[0], actor.explored_hexes)
             self.assertIn(edge[1], actor.explored_hexes)
         self.assertEqual(public_relief(world.geography), public["relief"])
         self.assertNotIn("iron_ore", public["relief"])
         self.assertNotIn("crownreach", public["relief"])
+
+    def test_crossing_orientation_is_projected_only_for_known_approaches(self):
+        from medieval_world_sim.worldgen.society import _crossing_kind
+        world, actor = self.world, self.actor
+        g = world.geography
+        a, b, kind = next((a, b, _crossing_kind(g.tile(*a), g.tile(*b)))
+                          for r in g.roads for a, b in zip(r.path, r.path[1:])
+                          if _crossing_kind(g.tile(*a), g.tile(*b)) == "bridge")
+        ia, ib = a[1] * g.width + a[0], b[1] * g.width + b[0]
+        actor.explored_hexes = {ib}
+        self.assertNotIn([ia, ib, kind], map_projection(world, actor)["crossings"])
+        actor.explored_hexes.add(ia)
+        self.assertIn([ia, ib, kind], map_projection(world, actor)["crossings"])
 
     def test_awareness_merits_are_ordered_and_reveal_more_tiles(self):
         world, actor = self.world, self.actor

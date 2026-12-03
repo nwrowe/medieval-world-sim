@@ -10,15 +10,15 @@ from html import escape
 from dataclasses import asdict
 import json
 
-from .hexgrid import vertices
+from .hexgrid import vertices, map_size
 from .render import MARGIN, TILE_PX, TOP, render_svg
 from .access import minutes_per_hex
 
 
-def render_inspector_html(world, svg: str | None = None) -> str:
+def render_inspector_html(world, svg: str | None = None, *, comparison: bool = False, refined: bool = False) -> str:
     """Return a self-contained clickable survey atlas (no live-game side effects)."""
     if svg is None:
-        svg = render_svg(world)
+        svg = render_svg(world, compare=comparison)
     polygons = []
     for index, tile in enumerate(world.tiles):
         points = " ".join(f"{x:.1f},{y:.1f}" for x, y in
@@ -30,7 +30,16 @@ def render_inspector_html(world, svg: str | None = None) -> str:
         + "".join(polygons) + '</g>')
     if not svg.rstrip().endswith("</svg>"):
         raise ValueError("Atlas SVG is missing closing root element")
-    svg = svg.rstrip()[:-6] + hit_layer + "</svg>"
+    fog_layer = ""
+    if comparison:
+        width,height=map_size(world.width,world.height,TILE_PX)
+        fog_layer = (
+            f'<g id="preview-fog" transform="translate({MARGIN},{TOP})" style="display:none" pointer-events="none">'
+            f'<defs><mask id="fog-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="{width}" height="{height}">'
+            f'<rect width="{width}" height="{height}" fill="white"/><g id="fog-revealed" fill="black"/></mask></defs>'
+            f'<rect width="{width}" height="{height}" fill="#121b22" opacity=".93" mask="url(#fog-mask)"/>'
+            '<circle id="fog-position" r="4" fill="#f3d180" stroke="#302c22" stroke-width="1.5"/></g>')
+    svg = svg.rstrip()[:-6] + fog_layer + hit_layer + "</svg>"
 
     settlements = {(s.x, s.y): s.name for s in world.settlements}
     by_id = {p.settlement_id: asdict(p) for p in world.resource_profiles}
@@ -102,12 +111,19 @@ padding:7px;border-radius:5px;max-width:100%;width:100%}
 .resource-note p{font-size:12px;margin:4px 0 8px}
 #economy-block h3{font-size:13px;color:#e9c992;margin:12px 0 5px}
 small{color:#abb6ae}
+.compare-panel{display:grid;gap:9px;padding:12px;background:#172628;border:1px solid #53655c;border-radius:8px;margin:12px 0 16px;font-size:13px}
+.compare-panel label{display:flex;align-items:center;gap:7px}
+.compare-panel select{margin-top:3px}
+.compare-panel p{margin:3px 0;font-size:12px;color:#afbbb3}
+.compare-panel input{accent-color:#d5b57a}
+
 @media(max-width:860px){main{grid-template-columns:1fr}#map-view{height:56vh}aside{max-height:none}}
 </style></head>
 <body><main>
 <div id="map-view">__SVG__</div>
 <aside aria-live="polite">
-<h1>The Royal Survey</h1><p>Seed __SEED__ · Click any hex for elevation, terrain difficulty, estimated walking time, climate, resources and authored locations.</p>
+<h1>__HEADING__</h1><p>Seed __SEED__ · Click any location on the map for elevation, terrain difficulty, estimated walking time, climate, resources and authored locations.</p>
+__COMPARE__
 <div class="toolbar"><button id="zoom-in" type="button">Zoom +</button>
 <button id="zoom-out" type="button">Zoom −</button>
 <button id="reset" type="button">Reset</button>
@@ -119,7 +135,7 @@ small{color:#abb6ae}
 <h2>Local natural resources</h2><div id="resources"><p>Select a tile to inspect its potential.</p></div>
 <h2>Places and infrastructure</h2><div id="places"><p>Roads, settlements, and landmarks appear here.</p></div>
 <h2>Town resource economy</h2>
-<p><small>For a town-by-town regional comparison, open <a href="town-resources.md">the resource report</a> in the same folder.</small></p>
+__REPORT_NOTE__
 <div id="economy-block"><p>Select a town hex to see its primary and secondary resources, geographic justification, local shortages and potential trading partners.</p></div>
 <p><small>This is a designer's survey. Land difficulty is 1 (easy) to 100 (very hard); sea and lake hexes have no foot route. Watercraft suitability is a separate, provisional survey. Road times are estimates, not yet connected to live travel. Potential resources are not player inventories.</small></p>
 </aside></main>
@@ -132,6 +148,66 @@ var map=document.getElementById("map-view");
 var svg=map.querySelector("svg");
 var selected=null;
 var scale=1;
+var mode=document.getElementById("atlas-style");
+if(mode){
+ var fogToggle=document.getElementById("fog-toggle");
+ var fog=svg.querySelector("#preview-fog"), revealed=svg.querySelector("#fog-revealed");
+ var position=svg.querySelector("#fog-position");
+ var focus=records.findIndex(t=>t.town==="Crownreach");
+ if(focus<0)focus=0;
+ var oldRoadToggle=document.getElementById("old-roads-toggle");
+ var oldRiverToggle=document.getElementById("old-rivers-toggle");
+ function updateFog(){
+  fog.style.display=fogToggle.checked?"":"none";
+  if(!fogToggle.checked)return;
+  var r=records[focus], q=r.x-(r.y-(r.y&1))/2;
+  revealed.replaceChildren();
+  for(var i=0;i<records.length;i++){
+   var t=records[i],dq=t.x-(t.y-(t.y&1))/2-q,dy=t.y-r.y;
+   if((Math.abs(dq)+Math.abs(dy)+Math.abs(dq+dy))/2>2)continue;
+   var poly=document.createElementNS("http://www.w3.org/2000/svg","polygon");
+   poly.setAttribute("points",svg.querySelector("#atlas-inspector-hit").children[i].getAttribute("points"));
+   revealed.append(poly);
+  }
+  position.setAttribute("cx",Math.sqrt(3)*__RADIUS__*(r.x+(r.y&1)*.5+.5));
+  position.setAttribute("cy",__RADIUS__*(1+r.y*1.5));
+ }
+ fogToggle.onchange=updateFog;
+ var legacy=svg.querySelector("#survey-surface"),
+     continuous=svg.querySelector("#continuous-surface"),
+     grid=svg.querySelector("#debug-grid"),
+     symbols=svg.querySelector("#terrain-symbols"),
+     illustrated=svg.querySelector("#illustrated-terrain"),
+     surveyRoads=svg.querySelector("#survey-roads"),
+     smoothRoads=svg.querySelector("#continuous-roads"),
+     gridToggle=document.getElementById("grid-toggle"),
+     symbolToggle=document.getElementById("symbols-toggle");
+ function updateLayers(){
+  var survey=mode.value==="survey";
+  legacy.style.display=survey?"":"none";
+  continuous.style.display=survey?"none":"";
+  grid.style.display=gridToggle.checked?"":"none";
+  symbols.style.display=symbolToggle.checked?"":"none";
+  illustrated.style.display=mode.value==="illustrated"&&!symbolToggle.checked?"":"none";
+  surveyRoads.style.display=survey?"":"none";
+  smoothRoads.style.display=survey?"none":"";
+  if(oldRoadToggle)svg.querySelector("#original-roads").style.display=oldRoadToggle.checked?"":"none";
+  if(oldRiverToggle){
+   svg.querySelector("#original-rivers").style.display=oldRiverToggle.checked?"":"none";
+   svg.querySelector("#river-network").style.display=oldRiverToggle.checked?"none":"";
+  }
+ }
+ mode.onchange=function(){
+  gridToggle.checked=mode.value==="survey";
+  symbolToggle.checked=mode.value==="survey";
+  updateLayers();
+ };
+ gridToggle.onchange=symbolToggle.onchange=updateLayers;
+ if(oldRoadToggle)oldRoadToggle.onchange=updateLayers;
+ if(oldRiverToggle)oldRiverToggle.onchange=updateLayers;
+ if(oldRoadToggle)mode.value="illustrated";
+ updateLayers();
+}
 function info(label,value){var node=document.createElement("div"),a=document.createElement("strong"),b=document.createElement("span");a.textContent=label;b.textContent=String(value);node.append(a,b);return node}
 function tags(id,values){var target=document.getElementById(id);target.replaceChildren();if(!values.length){var p=document.createElement("p");p.textContent="None mapped";target.append(p);return}values.forEach(function(value){var span=document.createElement("span");span.className="tag";span.textContent=value;target.append(span)})}
 function heading(target,label){
@@ -175,6 +251,7 @@ function townEconomy(profile){
 }
 function choose(index){
  var t=records[index];if(!t)return;
+ if(mode){focus=index;updateFog();}
  if(selected)selected.classList.remove("is-selected");
  selected=svg.querySelector('#atlas-inspector-hit polygon[data-index="'+index+'"]');
  if(selected)selected.classList.add("is-selected");
@@ -216,14 +293,52 @@ picker.onchange=function(){
  }
 };
 svg.addEventListener("click",function(e){var p=e.target.closest("polygon[data-index]");if(p&&svg.contains(p))choose(Number(p.dataset.index))});
-function zoom(next){scale=Math.max(1,Math.min(3.5,next));svg.style.width=Math.round(scale*100)+"%";document.getElementById("zoom-label").textContent=Math.round(scale*100)+"%"}
+function zoom(next,x,y){
+ var before=svg.getBoundingClientRect(),left=map.scrollLeft,top=map.scrollTop;
+ scale=Math.max(1,Math.min(4,next));
+ svg.style.width=Math.round(scale*100)+"%";
+ var after=svg.getBoundingClientRect();
+ if(x!==undefined&&before.width&&before.height){
+  map.scrollLeft=left+(x-before.left)*(after.width/before.width-1);
+  map.scrollTop=top+(y-before.top)*(after.height/before.height-1);
+ }
+ document.getElementById("zoom-label").textContent=Math.round(scale*100)+"%";
+}
 document.getElementById("zoom-in").onclick=function(){zoom(scale*1.3)};
 document.getElementById("zoom-out").onclick=function(){zoom(scale/1.3)};
 document.getElementById("reset").onclick=function(){zoom(1);map.scrollTop=0;map.scrollLeft=0};
-map.addEventListener("wheel",function(e){if(e.ctrlKey){e.preventDefault();zoom(scale * (e.deltaY > 0 ? 0.9 : 1.1))}},{passive:false});
+map.addEventListener("wheel",function(e){
+ if(e.ctrlKey&&e.cancelable){
+  e.preventDefault();
+  var pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?map.clientHeight:1);
+  zoom(scale*Math.exp(-pixels*.008),e.clientX,e.clientY);
+ }
+},{passive:false});
 })();
 </script></body></html>"""
+    comparison_controls = (
+        '<section class="compare-panel" aria-label="Cartography comparison">'
+        + ('<strong>Phase 9A.3 r3 · Defined relief</strong>' if refined else '<strong>Phase 9A.2 · Continuous terrain</strong>')
+        + '<label for="atlas-style">Map style</label>'
+        '<select id="atlas-style"><option value="continuous">Continuous landscape</option>'
+        + ('<option value="illustrated">Illustrated terrain · refined</option>' if refined else '<option value="illustrated">Illustrated terrain · early draft</option>')
+        + ('<option value="survey">Hex survey · revised roads</option></select>' if refined else '<option value="survey">Original hex survey</option></select>')
+        +
+        '<label><input id="grid-toggle" type="checkbox"> Show underlying hex grid</label>'
+        '<label><input id="symbols-toggle" type="checkbox"> Show survey terrain symbols</label><small>Replaces illustrated terrain symbols while enabled.</small>'
+        '<label><input id="fog-toggle" type="checkbox"> Preview fog of war (2 hex radius)</label>'
+        '<p>Fog is off by default. Click any tile to move the sample visibility area. Fog is a dark overlay, never blur.</p>'
+        + ('<label><input id="old-roads-toggle" type="checkbox"> Overlay previous roads (purple dashed)</label>'
+           '<label><input id="old-rivers-toggle" type="checkbox"> Show previous river curves</label>'
+           '<p>Inspector and landmarks describe the revised roads, regardless of comparison overlays.</p>' if refined else '')
+        + '<p>Same tile coordinates and terrain in all map styles. '
+        'Pinch or Ctrl + scroll to zoom. Hover or click to inspect the original tile.</p>'
+        '</section>' if comparison else "")
     return (page.replace("__TITLE__", escape(title))
+            .replace("__HEADING__", "Oathmere Map Studio" if comparison else "The Royal Survey")
+            .replace("__COMPARE__", comparison_controls)
+            .replace("__REPORT_NOTE__", '<p><small>Choose a town to inspect its full regional resource profile.</small></p>' if comparison else '<p><small>For a town-by-town regional comparison, open <a href="town-resources.md">the resource report</a> in the same folder.</small></p>')
             .replace("__SEED__", str(world.seed))
             .replace("__SVG__", svg)
+            .replace("__RADIUS__", str(TILE_PX))
             .replace("__DATA__", payload))
