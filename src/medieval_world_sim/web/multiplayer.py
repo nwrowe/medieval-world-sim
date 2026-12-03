@@ -379,7 +379,10 @@ class MultiplayerGame:
                 or (request_id.startswith("__operator__:") and not offline_grant)
                 or not isinstance(params, dict)):
             raise ActionError("Invalid command")
-        self._tick_world_clock()
+        # Offline grants must not advance the clock while the normal server
+        # (and its NPC loop) is stopped, or alter its saved clock anchor.
+        if not offline_grant:
+            self._tick_world_clock()
         if kind == "advance" and not self.dev_fast_forward:
             raise ActionError("World time advances automatically; manual fast-forward is disabled")
         payload = _canonical(params)

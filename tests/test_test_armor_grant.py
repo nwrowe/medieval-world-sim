@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest import TestCase
@@ -45,3 +48,35 @@ class TestArmorGrant(TestCase):
                 game.create_checkpoint()
             finally:
                 game.close()
+
+
+    def test_cli_respects_saved_travel_mode_without_advancing_clock(self):
+        repo = Path(__file__).resolve().parents[1]
+        script = repo / "tools" / "grant_test_armor.py"
+        for accelerated in (False, True):
+            with self.subTest(accelerated=accelerated), TemporaryDirectory() as temp:
+                path = Path(temp) / "test realm.sqlite3"
+                game = MultiplayerGame(path, require_invites=False,
+                                        dev_fast_forward=True,
+                                        dev_travel_seconds=accelerated)
+                try:
+                    actor = game.register("tadersaladd", "secure test password", "Test Knight")
+                    minute = game.world.minute
+                    # Simulate a realm stopped for some time.
+                    game.db.execute("UPDATE world_meta SET value=? WHERE name='clock_anchor'", (b"100",))
+                finally:
+                    game.close()
+                env = {**os.environ, "PYTHONPATH": str(repo / "src")}
+                for _ in range(2):
+                    result = subprocess.run([sys.executable, str(script), "--db", str(path),
+                                             "--username", "tadersaladd"],
+                                            capture_output=True, text=True, env=env)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                game = MultiplayerGame(path, dev_travel_seconds=accelerated)
+                try:
+                    self.assertEqual(game.world.minute, minute)
+                    self.assertEqual(game._clock_anchor, 100)
+                    self.assertEqual(len(game.world.actors[actor].gear_ids), 10)
+                    ledger.verify(game)
+                finally:
+                    game.close()
