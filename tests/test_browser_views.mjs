@@ -152,4 +152,7 @@ console.log("Browser page module smoke tests passed");
 
 assert.match(appSource,/event\.target\.closest\("#characterAppearanceForm"\)/);
 assert.match(appSource,/if \(!pending\) action\("change_appearance"/);
+assert.match(appSource,/await action\("change_appearance", \{appearance: next\}, null\)/);
+assert.match(appSource,/refreshOnboardingAppearance\(current, playerVisual\(state\)/);
+assert.doesNotMatch(appSource,/Appearance updated/);
 assert.doesNotMatch(appSource,/Lineage is fixed at registration\.|Saved locally in this browser|panel\("Account & security", "Local development"/);

@@ -1,4 +1,4 @@
-import {registerCharacterElement,restoreCharacterElement,playerVisual,characterMarkup,appearanceForm} from "/character-renderer/adapter.mjs";
+import {registerCharacterElement,restoreCharacterElement,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
@@ -83,7 +83,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   const THEME_KEY = "oathmere.appearance.theme";
   // Both palettes use the same medieval interface. Preserve saved choices;
   // migrate the previous opt-in dark appearance once, without touching game data.
-  let themePreference = "light";
+  let themePreference = "dark";
   try {
     const saved = localStorage.getItem(THEME_KEY);
     if (["light", "dark"].includes(saved)) themePreference = saved;
@@ -172,6 +172,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let authDraft = {};
   let authMessage = "";
   let appearanceDone = false;
+  let queuedOnboardingAppearance = null;
   function readEmailLink() {
     const fragment = new URLSearchParams(location.hash.slice(1));
     return fragment.has("verify") ? {purpose:"verify",token:fragment.get("verify")} :
@@ -554,7 +555,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
        if (path === "/api/new") tab = "character";
       if (body && body.action === "race_horse") tab = "track";
-      notify(body && body.action === "cast_spell" && result.result ?
+      if (success !== null) notify(body && body.action === "cast_spell" && result.result ?
         result.result.message : success);
     } catch (error) {
       notify(error.message, true);
@@ -618,9 +619,21 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<div class="eyebrow">Step 2 of 3 · Appearance</div><h1>Make it your own</h1>' +
       '<p>Choose the features of your adventurer.</p>' +
       characterMarkup(playerVisual(state), state.actor_id || "hero", esc) +
-      appearanceForm(playerVisual(state), esc, pending) +
-      button("Continue", 'data-ui="onboarding-appearance-done"' + disabled(pending), "full gold") +
+      appearanceForm(playerVisual(state), esc) +
+      button("Continue", 'data-ui="onboarding-appearance-done"' + disabled(pending || queuedOnboardingAppearance), "full gold") +
       '</div></div>';
+  }
+  async function saveOnboardingAppearance(appearance) {
+    // Coalesce rapid edits while the previous save is in flight. Keep the
+    // form mounted and interactive, but wait for all saves before continuing.
+    queuedOnboardingAppearance = appearance;
+    if (pending) return;
+    while (queuedOnboardingAppearance) {
+      const next = queuedOnboardingAppearance;
+      queuedOnboardingAppearance = null;
+      if (offline || authNeeded || !onboardingAppearancePending()) break;
+      await action("change_appearance", {appearance: next}, null);
+    }
   }
   function lineagePromptPage() {
     return '<div class="entry"><div class="entry-card lineage-entry">' +
@@ -1724,6 +1737,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   registerCharacterElement();
   function render() {
+    // Appearance saves update only the preview and existing controls. Avoid
+    // detaching native dropdowns (which loses focus and flashes the layout).
+    if (!offline && !authNeeded && state && state.started &&
+        state.player.lineage_selected && onboardingAppearancePending()) {
+      const current = root.querySelector(".onboarding-appearance");
+      if (current && refreshOnboardingAppearance(current, playerVisual(state),
+          state.actor_id || "hero", Boolean(pending || queuedOnboardingAppearance))) return;
+    }
     const priorCharacter = root.querySelector("oathmere-character");
     // Preserve native <details> expansion before a full shell replacement.
     rememberChronicleExpansion(root);
@@ -1925,8 +1946,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   root.addEventListener("change", event => {
     const appearance = event.target.closest("#characterAppearanceForm");
     if (appearance && event.target.matches("select")) {
-      if (!pending) action("change_appearance",
-        {appearance: Object.fromEntries(new FormData(appearance))}, "Appearance updated");
+      const values = Object.fromEntries(new FormData(appearance));
+      if (appearance.closest(".onboarding-appearance")) {
+        void saveOnboardingAppearance(values);
+      } else if (!pending) action("change_appearance", {appearance: values}, null);
       return;
     }
     if (event.target.id === "chronicle-category") {

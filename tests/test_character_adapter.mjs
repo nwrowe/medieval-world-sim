@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {playerVisual,visualGear,normalizeVisual,characterMarkup,appearanceForm} from "../src/medieval_world_sim/web/static/character-renderer/adapter.mjs";
+import {playerVisual,visualGear,normalizeVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "../src/medieval_world_sim/web/static/character-renderer/adapter.mjs";
 const state={player:{lineage:"human"},gear:[{id:1,kind:"plate_armor"},{id:2,kind:"leather_cap"},{id:3,kind:"iron_boots"}],equipped:{body:1,helm:2}};
 const visual=playerVisual(state);
 assert.deepEqual(visualGear(visual).gear,{helm:"leather",body:"steel",gloves:"none",greaves:"none",boots:"none"});
@@ -19,3 +19,27 @@ assert.equal((form.match(/<select /g)||[]).length,4);
 assert.doesNotMatch(form,/<button|Save appearance/i);
 assert.equal((appearanceForm(visual,String,true).match(/ disabled>/g)||[]).length,4);
 assert.doesNotMatch(characterMarkup(visual,"hero",String),/character-art-fallback|equipment-figure/);
+
+// A cosmetic update keeps the original viewer and form controls mounted;
+// a queued selection isn't overwritten by an earlier server response.
+const fields=[{name:"hair",value:"bob02"},{name:"hairColor",value:"silver"},{name:"eyeColor",value:"green"},{name:"skinTone",value:"purple"}];
+let serialized=JSON.stringify(visual),updates=0;
+const viewer={dataset:{characterKey:"hero"},getAttribute:()=>serialized,setAttribute:(attr,value)=>{assert.equal(attr,"data-visual");serialized=value;updates++;}};
+const continueButton={disabled:false};
+const formNode={querySelectorAll:()=>fields};
+const nodes={"oathmere-character":viewer,"#characterAppearanceForm":formNode,'[data-ui="onboarding-appearance-done"]':continueButton};
+const container={querySelector:key=>nodes[key]};
+assert.equal(refreshOnboardingAppearance(container,visual,"hero",true),true);
+assert.equal(fields[0].value,"bob02");
+assert.equal(continueButton.disabled,true);
+assert.equal(updates,0);
+const saved={...visual,appearance:{hair:"bob02",hairColor:"silver",eyeColor:"blue",skinTone:"purple"}};
+assert.equal(refreshOnboardingAppearance(container,saved,"hero",true),true);
+assert.equal(fields[2].value,"green");
+assert.equal(updates,1);
+assert.equal(refreshOnboardingAppearance(container,saved,"hero",false),true);
+assert.equal(fields[2].value,"blue");
+assert.equal(continueButton.disabled,false);
+assert.equal(updates,1);
+assert.equal(refreshOnboardingAppearance(container,saved,"other",false),false);
+console.log("Onboarding controls preserve drafts and viewer identity while saving.");

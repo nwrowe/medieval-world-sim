@@ -1528,3 +1528,32 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 .lineage-option input:checked+.lineage-option-body {border-color:var(--gold-dark);box-shadow:inset 0 0 0 1px var(--gold-dark);}
 .onboarding-appearance {max-width:480px;}
 .onboarding-appearance .character-art-stage {height:clamp(280px,45vh,400px);}
+
+/* Give native autofill and ordinary input the same explicit typography,
+   including Chromium's focused/unfocused autofill rendering states. */
+.entry-card input.field {
+  font:400 16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  letter-spacing:normal;
+}
+.entry-card input.field:-webkit-autofill,
+.entry-card input.field:-webkit-autofill:focus,
+.entry-card input.field:-webkit-autofill:hover {
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif !important;
+  font-size:16px !important;
+  font-weight:400 !important;
+  line-height:1.4 !important;
+  letter-spacing:normal !important;
+}
+.entry-card input.field:autofill {
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif !important;
+  font-size:16px !important;
+  font-weight:400 !important;
+  line-height:1.4 !important;
+  letter-spacing:normal !important;
+}
+/* Reserve a constant status line even when the turntable is fully loaded,
+   so changing cosmetics does not move the dropdowns or Continue button. */
+.onboarding-appearance .character-art-status {
+  display:block; min-height:1.7em; line-height:1.7; margin:6px 0;
+}
+.onboarding-appearance .character-art-status:empty {visibility:hidden;}
