@@ -74,8 +74,8 @@ def validate_registration(username: str, password: str, display_name: str) -> tu
         # Older development clients still use short internal login names.
         raise ActionError("Enter a valid email address or development username")
     if (not isinstance(display_name, str) or not re.fullmatch(
-            r"[A-Za-z][A-Za-z '’-]{1,27}", display_name.strip())):
-        raise ActionError("Character name must be 2–28 letters or spaces")
+            r"[A-Za-z0-9_][A-Za-z0-9_ '’-]{1,27}", display_name.strip())):
+        raise ActionError("Character name must be 2–28 letters, numbers, spaces, underscores, apostrophes or hyphens")
     if (not isinstance(password, str) or not 12 <= len(password) <= 128
             or "\x00" in password):
         raise ActionError("Password must contain 12–128 characters")
@@ -105,13 +105,20 @@ def register(game: MultiplayerGame, username: str, password: str, display_name: 
         raise ActionError("Choose a valid lineage")
     salt = secrets.token_bytes(16)
     hashed = _password_hash(password, salt)
+    return register_hashed(game, username, display_name, salt, hashed, invite,
+                           encode_json, lineage)
+
+
+def register_hashed(game, username, display_name, salt, hashed, invite,
+                    encode_json, lineage=None, *, verified_digest=None):
+    """Internal trusted signup; email proof is consumed in the join transaction."""
     actor_id = "player:" + uuid.uuid4().hex
     def perform():
         if game.db.execute(
             "SELECT COUNT(*) FROM accounts WHERE created_at>=?",
             (int(time.time()) - 86400,)).fetchone()[0] >= MAX_NEW_ACCOUNTS_PER_DAY:
             raise ActionError("Daily registration capacity reached")
-        if game.require_invites:
+        if game.require_invites and verified_digest is None:
             if not isinstance(invite, str) or not 20 <= len(invite) <= 128:
                 raise ActionError("Valid invitation required")
             row = game.db.execute(
@@ -129,9 +136,16 @@ def register(game: MultiplayerGame, username: str, password: str, display_name: 
                  int(time.time()), game.world.minute))
         except sqlite3.IntegrityError:
             raise ActionError("Email address or character name is already taken") from None
+        if verified_digest is not None:
+            consumed = game.db.execute(
+                "DELETE FROM email_challenges WHERE digest=? AND purpose='verify' AND email=? AND expires>?",
+                (verified_digest, username, int(time.time())))
+            if consumed.rowcount != 1:
+                raise ActionError("Invalid or expired email link")
+            game.db.execute("INSERT INTO verified_emails(actor_id) VALUES(?)", (actor_id,))
         game._join_actor(actor_id, START_CITY, lineage)
         game.names[actor_id] = display_name
-        if game.require_invites:
+        if game.require_invites and verified_digest is None:
             game.db.execute(
                 "UPDATE registration_invites SET redeemed_by=? "
                 "WHERE digest=? AND redeemed_by IS NULL",

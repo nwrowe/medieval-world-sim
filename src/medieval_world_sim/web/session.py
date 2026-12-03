@@ -99,8 +99,8 @@ class GameSession:
             if not isinstance(name, str):
                 raise ActionError("Character name must be text")
             name = name.strip()
-            if not re.fullmatch(r"[A-Za-z][A-Za-z '’-]{1,27}", name):
-                raise ActionError("Use 2–28 letters, spaces, hyphens or apostrophes")
+            if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_ '’-]{1,27}", name):
+                raise ActionError("Use 2–28 letters, numbers, spaces, underscores, hyphens or apostrophes")
             if not isinstance(lineage, str) or lineage not in LINEAGES:
                 raise ActionError("Choose a valid lineage")
             self.name = name

@@ -15,6 +15,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie
 from importlib.resources import files
 import json
+import os
+import smtplib
+import ssl
+import tempfile
+from email.message import EmailMessage
 from pathlib import Path
 import secrets
 import sqlite3
@@ -25,6 +30,7 @@ from ..content.lineages import LINEAGES
 from .session import GameSession, SaveError
 from .multiplayer import MultiplayerGame, AuthError, SESSION_SECONDS
 from .rate_limit import RateLimiter
+from .email_auth import EmailAuth
 from .live_delta import activity_delta
 from .character_art import PREFIX as ART_PREFIX, resolve_art
 
@@ -72,7 +78,8 @@ class GameHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
     def __init__(self, address, game: GameSession | None, token: str | None = None,
-                 colab_preview: bool = False, multiplayer: MultiplayerGame | None = None):
+                 colab_preview: bool = False, multiplayer: MultiplayerGame | None = None,
+                 email_delivery=None, onboarding_preview=False):
         if multiplayer is not None and address[0] not in ("127.0.0.1", "localhost"):
             raise ValueError("Multi-account development mode is localhost-only")
         if multiplayer is not None and (token is not None or colab_preview):
@@ -82,7 +89,11 @@ class GameHTTPServer(ThreadingHTTPServer):
         self.rate_limiter = RateLimiter()
         self.token = token
         self.colab_preview = colab_preview
+        self.session_cookie_name = "oathmere_preview_session" if onboarding_preview else "oathmere_session"
         super().__init__(address, GameHandler)
+        self.email_auth = (EmailAuth(multiplayer, email_delivery,
+                                     f"http://127.0.0.1:{self.server_port}")
+                           if multiplayer is not None and email_delivery is not None else None)
         if multiplayer is not None:
             multiplayer.start_npc_loop()
 
@@ -185,7 +196,8 @@ class GameHandler(BaseHTTPRequestHandler):
         try:
             cookie = SimpleCookie()
             cookie.load(raw)
-            return cookie["oathmere_session"].value if "oathmere_session" in cookie else None
+            name = self.server.session_cookie_name
+            return cookie[name].value if name in cookie else None
         except Exception:
             return None
 
@@ -206,11 +218,10 @@ class GameHandler(BaseHTTPRequestHandler):
             return None
         return identity
 
-    @staticmethod
-    def _session_cookie(token: str | None) -> str:
+    def _session_cookie(self, token: str | None) -> str:
         # HTTP is allowed ONLY on loopback. Do not deploy this cookie on a LAN.
         value = token or ""
-        return (f"oathmere_session={value}; Path=/; HttpOnly; SameSite=Strict; "
+        return (f"{self.server.session_cookie_name}={value}; Path=/; HttpOnly; SameSite=Strict; "
                 f"Max-Age={SESSION_SECONDS if token else 0}")
 
     def _multi_events(self):
@@ -275,7 +286,8 @@ class GameHandler(BaseHTTPRequestHandler):
                 return
         if route == "/api/health":
             self._json(200, {"ok": True, "mode": "multi-account-local",
-                             "invite_required": self.server.multiplayer.require_invites,
+                             "invite_required": self.server.multiplayer.require_invites and self.server.email_auth is None,
+                             "email_auth": self.server.email_auth is not None,
                              "dev_fast_forward": self.server.multiplayer.dev_fast_forward,
                              "lineages": LINEAGE_CATALOG})
         elif route == "/api/auth/session":
@@ -319,7 +331,7 @@ class GameHandler(BaseHTTPRequestHandler):
         distributed anti-abuse controls in a future public deployment.
         """
         remote = self.client_address[0]
-        if route in ("/api/auth/login", "/api/auth/register"):
+        if route in ("/api/auth/login", "/api/auth/register", "/api/auth/verify", "/api/auth/forgot", "/api/auth/reset"):
             key = ("auth", route, remote)
             capacity = 10 if route.endswith("login") else 8
             period = 60.0
@@ -352,6 +364,10 @@ class GameHandler(BaseHTTPRequestHandler):
                 if (set(data) - {"username", "password", "display_name", "invite"}
                         or not {"username", "password", "display_name"} <= set(data)):
                     raise ActionError("Invalid registration fields")
+                if self.server.email_auth is not None:
+                    self.server.email_auth.register(data["username"], data["password"], data["display_name"])
+                    self._json(200, {"email_pending": True})
+                    return
                 token, csrf = self.server.multiplayer.register_and_login(
                     data["username"], data["password"], data["display_name"],
                     data.get("invite"))
@@ -359,6 +375,20 @@ class GameHandler(BaseHTTPRequestHandler):
                 self._json(200, {"result": {"registered": True}, "csrf": csrf,
                                  "state": self.server.multiplayer.snapshot(identity.actor_id)},
                            {"Set-Cookie": self._session_cookie(token)})
+                return
+            if route in ("/api/auth/verify", "/api/auth/forgot", "/api/auth/reset"):
+                email_auth = self.server.email_auth
+                if email_auth is None:
+                    raise ActionError("Email authentication is not configured")
+                if route.endswith("/verify") and set(data) == {"token", "password"}:
+                    email_auth.verify(data["token"], data["password"])
+                elif route.endswith("/forgot") and set(data) == {"username"}:
+                    email_auth.request_reset(data["username"])
+                elif route.endswith("/reset") and set(data) == {"token", "password"}:
+                    email_auth.reset(data["token"], data["password"])
+                else:
+                    raise ActionError("Invalid email authentication fields")
+                self._json(200, {"ok": True})
                 return
             if route == "/api/auth/login":
                 if set(data) != {"username", "password"}:
@@ -498,7 +528,37 @@ def main(argv=None):
                         help="Optional access code; auto-generated for LAN binds")
     parser.add_argument("--colab-preview", action="store_true",
                         help="Permit Colab notebook iframe preview; localhost only")
+    parser.add_argument("--onboarding-preview", action="store_true",
+                        help="Disposable localhost registration rehearsal; email links go to terminal")
+    parser.add_argument("--email-auth", action="store_true",
+                        help="Enable verified email signup/recovery with configured SMTP (localhost)")
     args = parser.parse_args(argv)
+    preview_dir = None
+    delivery = None
+    if args.onboarding_preview:
+        if args.multiplayer_db or args.email_auth or args.host not in ("127.0.0.1", "localhost"):
+            parser.error("Preview uses its own disposable database and localhost")
+        preview_dir = tempfile.TemporaryDirectory(prefix="oathmere-onboarding-")
+        args.multiplayer_db = str(Path(preview_dir.name) / "preview.sqlite3")
+        args.no_npcs = True
+        def delivery(address, purpose, link):
+            print(f"PREVIEW MAIL to {address} ({purpose}): {link}", flush=True)
+    elif args.email_auth:
+        if not args.multiplayer_db:
+            parser.error("--email-auth requires --multiplayer-db")
+        host, sender = os.getenv("OATHMERE_SMTP_HOST"), os.getenv("OATHMERE_SMTP_FROM")
+        if not host or not sender:
+            parser.error("Set OATHMERE_SMTP_HOST and OATHMERE_SMTP_FROM before enabling email auth")
+        def delivery(address, purpose, link):
+            msg = EmailMessage()
+            msg["From"], msg["To"] = sender, address
+            msg["Subject"] = "Oathmere: verify your email" if purpose == "verify" else "Oathmere: reset your password"
+            msg.set_content("Open this single-use link on your Oathmere computer:\n" + link)
+            with smtplib.SMTP_SSL(host, int(os.getenv("OATHMERE_SMTP_PORT", "465")),
+                                  timeout=10, context=ssl.create_default_context()) as smtp:
+                if os.getenv("OATHMERE_SMTP_USER"):
+                    smtp.login(os.environ["OATHMERE_SMTP_USER"], os.environ["OATHMERE_SMTP_PASSWORD"])
+                smtp.send_message(msg)
     # Deliberately no public TLS, hosting, or multiplayer support.
     if args.host not in ("127.0.0.1", "localhost", "0.0.0.0"):
         parser.error("Only localhost or explicitly trusted LAN binding is supported")
@@ -522,7 +582,8 @@ def main(argv=None):
                     print(code, flush=True)
                 return
             with GameHTTPServer((args.host, args.port), None,
-                                multiplayer=multi) as server:
+                                multiplayer=multi, email_delivery=delivery,
+                                onboarding_preview=args.onboarding_preview) as server:
                 print(f"Oathmere multi-account local server: http://127.0.0.1:{server.server_port}", flush=True)
                 print(f"Database: {Path(args.multiplayer_db).expanduser()}", flush=True)
                 print("Autonomous NPCs: " + ("paused" if args.no_npcs else "enabled"),
@@ -536,6 +597,8 @@ def main(argv=None):
                     pass
         finally:
             multi.close()
+            if preview_dir is not None:
+                preview_dir.cleanup()
         return
     if (args.issue_invites or args.dev_open_registration
             or args.dev_fast_forward or args.dev_seconds_travel or args.no_npcs):
