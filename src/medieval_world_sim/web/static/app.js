@@ -178,11 +178,45 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       fragment.has("reset") ? {purpose:"reset",token:fragment.get("reset")} : null;
   }
   let emailLink = readEmailLink();
+  let firstLoginProof = null;
+  try { firstLoginProof = JSON.parse(sessionStorage.getItem("oathmere-first-login") || "null"); } catch {}
+  if (firstLoginProof) {
+    authDraft.loginUsername = firstLoginProof.username;
+    authMessage = "Your email has been verified. Please sign in to continue.";
+  }
+  function clearFirstLoginProof() {
+    firstLoginProof = null;
+    try { sessionStorage.removeItem("oathmere-first-login"); } catch {}
+  }
+  async function confirmEmailLink() {
+    if (!emailLink || emailLink.purpose !== "verify" || pending) return;
+    pending = true;
+    authNeeded = true;
+    render();
+    try {
+      const verified = await request("/api/auth/verify", {token: emailLink.token});
+      firstLoginProof = verified;
+      try { sessionStorage.setItem("oathmere-first-login", JSON.stringify(verified)); } catch {}
+      authDraft.loginUsername = verified.username;
+      authMessage = "Your email has been verified. Please sign in to continue.";
+    } catch (error) {
+      authMessage = error.message + ". If necessary, register again to receive a new link.";
+    } finally {
+      history.replaceState(null, "", location.pathname + location.search);
+      emailLink = null;
+      authMode = "login";
+      pending = false;
+      authNeeded = true;
+      render();
+      document.getElementById("loginPassword")?.focus();
+    }
+  }
   window.addEventListener("hashchange", () => {
     const next = readEmailLink();
     if (emailAuth && next) {
       emailLink = next; authMessage = ""; authNeeded = true;
       stopLiveEvents(); stopPresence(); render();
+      if (next.purpose === "verify") void confirmEmailLink();
     }
   });
 
@@ -406,7 +440,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       lineageCatalog = Array.isArray(health.lineages) ? health.lineages : [];
       secureWorldClock = multiMode && !Boolean(health.dev_fast_forward);
       if (multiMode) {
-        if (emailAuth && emailLink) { authNeeded = true; offline = false; state = null; render(); return; }
+        if (emailAuth && emailLink) {
+          authNeeded = true; offline = false; state = null;
+          if (emailLink.purpose === "verify") await confirmEmailLink(); else render();
+          return;
+        }
+        if (emailAuth && firstLoginProof) {
+          authNeeded = true; offline = false; state = null; render(); return;
+        }
         const account = await request("/api/auth/session");
         csrfToken = account.csrf || "";
         if (!account.authenticated) {
@@ -619,13 +660,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       const intro = '<div class="entry-seal">✦</div><h1>Welcome to Oathmere</h1>';
       const back = button("Back to sign in", 'type="button" data-ui="auth-mode" data-mode="login"', "ghost full");
       if (emailAuth && emailLink) {
-        const verifying = emailLink.purpose === "verify";
+        if (emailLink.purpose === "verify")
+          return '<div class="entry"><div class="entry-card">' + intro +
+            '<p role="status">Confirming your email…</p></div></div>';
         return '<div class="entry"><div class="entry-card">' + intro + message +
-          '<h2>' + (verifying ? "Verify your email" : "Choose a new password") + '</h2>' +
+          '<h2>Choose a new password</h2>' +
           '<form id="emailLinkForm" class="stack">' +
-          (verifying ? '<p>Confirm your email to create your character.</p><label for="verifyPassword">Confirm your registration password</label><input id="verifyPassword" class="field" type="password" autocomplete="current-password" required>' :
-            '<label for="resetPassword">New password (12 characters minimum)</label><input id="resetPassword" class="field" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>') +
-          '<button class="button full gold" type="submit">' + (verifying ? "Verify email" : "Reset password") + '</button></form>' + back + '</div></div>';
+          '<label for="resetPassword">New password (15 characters minimum)</label><input id="resetPassword" class="field" type="password" autocomplete="new-password" minlength="15" maxlength="128" required>' +
+          '<button class="button full gold" type="submit">Reset password</button></form>' + back + '</div></div>';
       }
       if (emailAuth && authMode === "forgot") return '<div class="entry"><div class="entry-card">' + intro +
         '<h2>Recover your account</h2>' + message +
@@ -633,6 +675,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         '<input id="forgotUsername" class="field" type="email" autocomplete="email" required' + val("forgotUsername") + '>' +
         '<button class="button full gold" type="submit">Send recovery link</button></form>' + back + '</div></div>';
       const expanded = authMode === "register";
+      const passwordMin = emailAuth ? 15 : 12;
       return '<div class="entry"><div class="entry-card auth-entry">' + intro + message +
       (expanded ? '<button class="auth-switch" type="button" data-ui="auth-mode" data-mode="login">▸ Sign in</button>' :
       '<form id="accountLoginForm" class="stack">' +
@@ -653,8 +696,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<input id="registerCharacter" class="field" minlength="2" maxlength="28" required' + val("registerCharacter") + '>' +
       (inviteRequired ? '<label for="registerInvite">Invitation code</label>' +
       '<input id="registerInvite" class="field" autocomplete="off" placeholder="One-time code from game operator" required' + val("registerInvite") + '>' : "") +
-      '<label for="registerPassword">Password (12 characters minimum)</label>' +
-      '<div class="password-input-wrap"><input id="registerPassword" class="field" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>' +
+      '<label for="registerPassword">Password (' + passwordMin + ' characters minimum)</label>' +
+      '<div class="password-input-wrap"><input id="registerPassword" class="field" type="password" autocomplete="new-password" minlength="' + passwordMin + '" maxlength="128" required>' +
       passwordToggle("registerPassword") + '</div>' +
       '<button class="button full gold" type="submit">Register account</button>' +
       '</form></details>' +
@@ -684,6 +727,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     pending = true;
     try {
       await request(url, body);
+      if (url.endsWith("/reset")) clearFirstLoginProof();
       authMessage = success;
       if (emailLink) history.replaceState(null, "", location.pathname + location.search);
       emailLink = null;
@@ -699,11 +743,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     try {
       const outcome = await request(url, body);
       if (outcome.email_pending) {
+        clearFirstLoginProof();
         authDraft.loginUsername = body.username;
         authMessage = "Check your email. If this is a new account, confirm the verification link; if you already registered, look for recovery instructions.";
         authMode = "login"; authNeeded = true;
         return;
       }
+      clearFirstLoginProof();
       authMessage = ""; authDraft = {}; authMode = "login";
       csrfToken = outcome.csrf || "";
       state = outcome.state;
@@ -1720,6 +1766,17 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
   }
 
+  // Override the browser's awkward "part following @" error without
+  // losing its native validation UI or clearing the form.
+  root.addEventListener("invalid", event => {
+    const field = event.target;
+    if (["registerUsername", "forgotUsername"].includes(field.id) && field.validity.typeMismatch)
+      field.setCustomValidity("Please enter a properly formatted email address to continue");
+  }, true);
+  root.addEventListener("input", event => {
+    if (["registerUsername", "forgotUsername"].includes(event.target.id))
+      event.target.setCustomValidity("");
+  });
   root.addEventListener("submit", async event => {
     if (event.target.id === "characterAppearanceForm") {
       event.preventDefault();
@@ -1743,15 +1800,18 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         "If this address belongs to a verified account, a recovery link will arrive shortly.");
     } else if (event.target.id === "emailLinkForm") {
       event.preventDefault();
-      const verifying = emailLink.purpose === "verify";
-      await emailSubmit("/api/auth/" + emailLink.purpose,
-        {token:emailLink.token, password:document.getElementById(verifying ? "verifyPassword" : "resetPassword").value},
-        verifying ? "Email verified. Sign in to choose your lineage." : "Password updated. Sign in with your new password.");
+      await emailSubmit("/api/auth/reset",
+        {token:emailLink.token, password:document.getElementById("resetPassword").value},
+        "Password updated. Sign in with your new password.");
     } else if (event.target.id === "accountLoginForm") {
       event.preventDefault();
+      const username = document.getElementById("loginUsername").value.trim();
+      const activation = firstLoginProof && username.toLowerCase() === firstLoginProof.username
+        ? firstLoginProof.activation : null;
       await accountSubmit("/api/auth/login", {
-        username: document.getElementById("loginUsername").value.trim(),
-        password: document.getElementById("loginPassword").value
+        username,
+        password: document.getElementById("loginPassword").value,
+        ...(activation ? {activation} : {})
       });
     } else if (event.target.id === "accountRegisterForm") {
       event.preventDefault();
@@ -1961,6 +2021,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         rememberAuthFields();
         if (element.dataset.mode === "forgot") authDraft.forgotUsername = authDraft.loginUsername || authDraft.registerUsername || "";
         authMode = element.dataset.mode;
+        if (authMode === "forgot") clearFirstLoginProof();
         if (emailLink) history.replaceState(null, "", location.pathname + location.search);
         emailLink = null; authMessage = ""; render(); break;
       case "onboarding-appearance-done":

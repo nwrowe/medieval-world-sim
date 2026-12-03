@@ -50,9 +50,16 @@ def _digest(token: str) -> bytes:
     return hashlib.sha256(token.encode("utf-8")).digest()
 
 
+# A versioned salt preserves compatibility with existing 16-byte salts.
+# Email-auth accounts use the stronger OWASP scrypt profile (32 MiB, p=3).
+def new_email_password_salt() -> bytes:
+    return b"\x02" + secrets.token_bytes(16)
+
+
 def _password_hash(password: str, salt: bytes) -> bytes:
+    parallelism = 3 if len(salt) == 17 and salt[:1] == b"\x02" else PASSWORD_P
     return hashlib.scrypt(password.encode("utf-8"), salt=salt,
-                          n=PASSWORD_N, r=PASSWORD_R, p=PASSWORD_P, dklen=32,
+                          n=PASSWORD_N, r=PASSWORD_R, p=parallelism, dklen=32,
                           maxmem=64 * 1024 * 1024)
 
 
@@ -138,7 +145,7 @@ def register_hashed(game, username, display_name, salt, hashed, invite,
             raise ActionError("Email address or character name is already taken") from None
         if verified_digest is not None:
             consumed = game.db.execute(
-                "DELETE FROM email_challenges WHERE digest=? AND purpose='verify' AND email=? AND expires>?",
+                "DELETE FROM email_challenges WHERE digest=? AND purpose='activate' AND email=? AND expires>?",
                 (verified_digest, username, int(time.time())))
             if consumed.rowcount != 1:
                 raise ActionError("Invalid or expired email link")

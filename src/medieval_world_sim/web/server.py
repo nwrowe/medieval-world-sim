@@ -380,8 +380,9 @@ class GameHandler(BaseHTTPRequestHandler):
                 email_auth = self.server.email_auth
                 if email_auth is None:
                     raise ActionError("Email authentication is not configured")
-                if route.endswith("/verify") and set(data) == {"token", "password"}:
-                    email_auth.verify(data["token"], data["password"])
+                if route.endswith("/verify") and set(data) == {"token"}:
+                    self._json(200, email_auth.verify(data["token"]))
+                    return
                 elif route.endswith("/forgot") and set(data) == {"username"}:
                     email_auth.request_reset(data["username"])
                 elif route.endswith("/reset") and set(data) == {"token", "password"}:
@@ -391,10 +392,13 @@ class GameHandler(BaseHTTPRequestHandler):
                 self._json(200, {"ok": True})
                 return
             if route == "/api/auth/login":
-                if set(data) != {"username", "password"}:
+                if set(data) == {"username", "password", "activation"} and self.server.email_auth:
+                    token, csrf = self.server.email_auth.first_login(
+                        data["activation"], data["username"], data["password"])
+                elif set(data) == {"username", "password"}:
+                    token, csrf = self.server.multiplayer.login(data["username"], data["password"])
+                else:
                     raise ActionError("Invalid sign-in fields")
-                token, csrf = self.server.multiplayer.login(
-                    data["username"], data["password"])
                 identity = self.server.multiplayer.identity(token)
                 self._json(200, {"result": {"logged_in": True}, "csrf": csrf,
                                  "state": self.server.multiplayer.snapshot(identity.actor_id)},

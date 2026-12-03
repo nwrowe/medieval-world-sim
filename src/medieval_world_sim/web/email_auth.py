@@ -8,6 +8,7 @@ from __future__ import annotations
 import secrets
 import hmac
 import time
+import json
 from urllib.parse import quote
 from . import accounts
 from ..errors import ActionError
@@ -55,10 +56,17 @@ class EmailAuth:
             raise ActionError("Email service unavailable. Please try again later") from None
 
     def register(self, email, password, name):
-        email, name = accounts.validate_registration(email, password, name)
+        self._validate_password(password)
+        # Translate legacy address validation into friendly email-mode text.
+        try:
+            email, name = accounts.validate_registration(email, password, name)
+        except ActionError as error:
+            if "email address" in str(error).lower():
+                raise ActionError("Please enter a properly formatted email address to continue") from None
+            raise
         if "@" not in email:
-            raise ActionError("Enter a valid email address")
-        salt = secrets.token_bytes(16)
+            raise ActionError("Please enter a properly formatted email address to continue")
+        salt = accounts.new_email_password_salt()
         hashed = accounts._password_hash(password, salt)
         with self.game._lock:
             exists = self.game.db.execute("SELECT actor_id FROM accounts WHERE username=?", (email,)).fetchone()
@@ -92,21 +100,51 @@ class EmailAuth:
             raise ActionError("Invalid or expired email link")
         return digest, row
 
-    def verify(self, token, password):
-        import json
+    @staticmethod
+    def _validate_password(password):
+        # Email-auth is password-only after the initial verification.
+        if not isinstance(password, str) or not 15 <= len(password) <= 128 or "\x00" in password:
+            raise ActionError("Password must contain 15–128 characters")
+
+    def verify(self, token):
+        """Exchange a single-use email link for a short-lived first-login proof.
+
+        Do not create an account here: an unsolicited registration sent by
+        an attacker must not become usable simply because the recipient clicks.
+        """
+        activation = secrets.token_urlsafe(32)
         with self.game._lock:
             digest, (email, name, salt, hashed) = self._challenge(token, "verify")
-            if not isinstance(password, str) or len(password)>128 or not hmac.compare_digest(
-                    accounts._password_hash(password, salt), hashed):
-                raise ActionError("Incorrect registration password")
-            return accounts.register_hashed(
+            db = self.game.db
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute("DELETE FROM email_challenges WHERE digest=?", (digest,))
+                db.execute("INSERT OR REPLACE INTO email_challenges VALUES(?,?,?,?,?,?,?)",
+                           (accounts._digest(activation), "activate", email,
+                            int(time.time()) + 1800, name, salt, hashed))
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        return {"username": email, "activation": activation}
+
+    def first_login(self, token, username, password):
+        with self.game._lock:
+            digest, (email, name, salt, hashed) = self._challenge(token, "activate")
+            if (not isinstance(username, str) or username.lower() != email
+                    or not isinstance(password, str) or len(password) > 128
+                    or not hmac.compare_digest(accounts._password_hash(password, salt), hashed)):
+                raise accounts.AuthError("Invalid email address or password")
+            actor = accounts.register_hashed(
                 self.game, email, name, salt, hashed, None,
                 lambda obj: json.dumps(obj, sort_keys=True, separators=(",", ":")),
                 verified_digest=digest)
+            self.game.db.execute("DELETE FROM email_challenges WHERE email=? AND purpose='verify'", (email,))
+            return self.game._issue_session(actor)
 
     def reset(self, token, password):
-        accounts.validate_registration("placeholder@example.com", password, "Placeholder")
-        salt = secrets.token_bytes(16)
+        self._validate_password(password)
+        salt = accounts.new_email_password_salt()
         hashed = accounts._password_hash(password, salt)
         with self.game._lock:
             digest, (email, _, _, _) = self._challenge(token, "reset")
