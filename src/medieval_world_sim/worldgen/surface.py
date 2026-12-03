@@ -30,7 +30,7 @@ def _mix(a, b, t):
     return tuple(u+(v-u)*t for u,v in zip(a,b))
 
 
-def _node(world, tile, radius):
+def _node(world, tile, radius, *, unlit=False):
     """Premultiplied land and water channels + land coverage at a cell centre."""
     if tile.waterbody in ("sea", "lake"):
         if tile.waterbody == "lake":
@@ -40,6 +40,11 @@ def _node(world, tile, radius):
             rgb = _mix((90, 159, 163), (48, 99, 130), depth)
         return (0.0, 0.0, 0.0, 0.0, *rgb)
 
+    if unlit:
+        # Snow is painted separately on the continuous height field; using
+        # already-white cell colours here would recreate the old blurry halo.
+        biome="mountain" if tile.biome=="alpine" else tile.biome
+        return (1.0, *LAND_PALETTE.get(biome, LAND_PALETTE["grassland"]), 0.0,0.0,0.0)
     cx, cy = center(tile.x, tile.y, radius)
     # Sum the directional differences to obtain a smooth directional
     # gradient on the actual hex-centre mesh, not square-array positions.
@@ -71,7 +76,7 @@ def _sample_axis(coord, length):
     return lo, hi, t
 
 
-def continuous_pixels(world, radius, *, organic=False):
+def continuous_pixels(world, radius, *, organic=False, crisp=False):
     """Return RGB pixels with continuous colours and curved coasts.
 
     Stagger-aware separable interpolation is bounded to adjacent rows and
@@ -86,7 +91,7 @@ def continuous_pixels(world, radius, *, organic=False):
                   for px in range(width)] for offset in (0.0,.5)]
     rows = []
     for y in range(world.height):
-        nodes = [_node(world,world.tile(x,y),radius) for x in range(world.width)]
+        nodes = [_node(world,world.tile(x,y),radius,unlit=crisp) for x in range(world.width)]
         rows.append([_mix(nodes[a],nodes[b],f) for a,b,f in x_weights[y&1]])
     pixels = bytearray(width*height*3)
     phase = (world.seed % 997)*.071
@@ -96,7 +101,11 @@ def continuous_pixels(world, radius, *, organic=False):
     xs2 = [sin(px*.14+phase*2) for px in range(width)]
     fine_x=[sin(px*.32+phase) for px in range(width)]
     broad_x=[sin(px*.021+phase) for px in range(width)]
+    if crisp:
+        from .relief import relief_shades
+        relief=iter(relief_shades(world,radius,width,height))
     for py in range(height):
+        shades=next(relief) if crisp else None
         y0,y1,v = _sample_axis((py+.5-radius)/(radius*1.5),world.height)
         row0,row1 = rows[y0],rows[y1]
         ay = 1-v
@@ -108,7 +117,7 @@ def continuous_pixels(world, radius, *, organic=False):
             a,b = row0[px],row1[px]
             land = a[0]*ay+b[0]*v
             texture = 1.3*xs[px]*wave + .85*xs2[px]*wave2
-            if organic:
+            if organic and not crisp:
                 # Layered non-grid-aligned microrelief and broad colour
                 # variation. Subtle enough to keep biome colours readable.
                 texture += 4.4*broad_x[px]*broad_y + 2.8*xs2[px]*wave + 1.8*fine_x[px]*fine_y
@@ -121,6 +130,12 @@ def continuous_pixels(world, radius, *, organic=False):
                 edge = _clamp((cut+.16-land)/.16)*.24
                 for k in range(3):
                     rgb = (a[k+1]*ay+b[k+1]*v)/land
+                    if crisp:
+                        shade,snow,high,variation=shades[px]
+                        # Contrast comes from local relief, not blur or
+                        # generic image sharpening. Warm light, cool shadows.
+                        rgb=rgb*(1-snow)+(227,228,216)[k]*snow
+                        rgb=rgb*shade+(shade-.90)*(8,2,-12)[k]*high+variation
                     color[k] = (rgb*(1-edge)+(198,186,139)[k]*edge
                                 + texture+grain)*land_alpha
             if land_alpha < 1:

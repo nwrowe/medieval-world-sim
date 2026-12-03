@@ -634,7 +634,10 @@ def render_svg(world, *, continuous: bool = False, compare: bool = False, organi
     ]
     if continuous:
         from .surface import continuous_pixels
-        cw,ch,pixels = continuous_pixels(world,s, organic=organic)
+        # Render the refined surface at 1.5x atlas resolution so zooming
+        # retains the new landform detail. Geometry stays at survey scale.
+        raster_scale = round(s*1.5) if organic else s
+        cw,ch,pixels = continuous_pixels(world,raster_scale, organic=organic, crisp=organic)
         parts.append('<g id="continuous-surface">')
         parts.append(f'<image id="continuous-relief" x="0" y="0" width="{map_w}" height="{map_h}" '
                      f'href="data:image/png;base64,{_png_rgb(cw,ch,pixels)}"/>')

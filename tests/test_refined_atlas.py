@@ -47,6 +47,16 @@ class RefinedAtlasTests(unittest.TestCase):
         for key in changed-{b}:
             self.assertLess(steepest(new[key]),steepest(old[key]))
 
+    def test_reviewed_passes_keep_their_intended_corridors(self):
+        before={(r.a,r.b):r for r in self.world.roads}
+        after={(r.a,r.b):r for r in self.revised.roads}
+        north=after["settlement-06","settlement-07"].path
+        self.assertEqual(north[:3],((29,29),(30,29),(31,29)))
+        key="settlement-07","settlement-09"
+        south=after[key].path
+        self.assertEqual(tuple(p for p in south if p!=(38,44)),before[key].path)
+        self.assertEqual(len(south),len(before[key].path)+1)
+
     def test_invalid_overrides_rejected(self):
         for fault in ("seed","gap","end"):
             spec=deepcopy(self.spec)

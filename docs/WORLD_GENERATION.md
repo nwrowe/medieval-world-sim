@@ -297,3 +297,17 @@ plus subtle multiscale ground texture. A development-only fog toggle previews
 a radius of two hexes around the selected tile; it is off by default and
 does not implement or bypass server-side discovery. Outside the visible area
 is darkened, not blurred.
+
+
+Revision 2 restores the original southern pass corridor, inserting one
+intermediate hex to divide its steepest climb. Goldenhaven's northern
+pass approach exits directly east. Accepted Crownreach and Ashwatch–
+Ashbrook routes are unchanged.
+
+The refined visual surface now reconstructs elevation before lighting
+instead of interpolating already-shaded tile colours. Deterministic
+sub-tile micro-relief, a narrow irregular snow transition, directional
+lighting and a 1.5× raster resolution provide more definition for
+mountains and eastern plains. All of these details are illustrative;
+the exact authoritative elevation, biome, coastline class, and travel
+tile coordinates are unchanged.

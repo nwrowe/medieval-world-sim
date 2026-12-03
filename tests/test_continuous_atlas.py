@@ -44,6 +44,19 @@ class ContinuousAtlasTests(unittest.TestCase):
                 land=rgb(x,y)
                 self.assertGreater(land[1],land[2])
 
+    def test_defined_relief_preserves_land_water_and_is_deterministic(self):
+        survey=SmallSurvey()
+        radius=12
+        w,h,raw=continuous_pixels(survey,radius,organic=True,crisp=True)
+        self.assertEqual((w,h,raw),continuous_pixels(survey,radius,organic=True,crisp=True))
+        self.assertNotEqual(raw,continuous_pixels(survey,radius,organic=True)[2])
+        for y in range(survey.height):
+            for x in range(survey.width):
+                cx,cy=center(x,y,radius)
+                i=(int(cy)*w+int(cx))*3
+                r,g,b=raw[i:i+3]
+                self.assertGreater(b,r) if x==0 else self.assertGreater(g,b)
+
     def test_comparison_is_read_only_and_preserves_shared_geometry(self):
         w=generate_world(seed=7,width=32,height=24,cities=5,sites=8)
         original=w.to_dict()

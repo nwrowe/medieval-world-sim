@@ -318,7 +318,7 @@ map.addEventListener("wheel",function(e){
 </script></body></html>"""
     comparison_controls = (
         '<section class="compare-panel" aria-label="Cartography comparison">'
-        + ('<strong>Phase 9A.3 · Organic landscape</strong>' if refined else '<strong>Phase 9A.2 · Continuous terrain</strong>')
+        + ('<strong>Phase 9A.3 r2 · Defined relief</strong>' if refined else '<strong>Phase 9A.2 · Continuous terrain</strong>')
         + '<label for="atlas-style">Map style</label>'
         '<select id="atlas-style"><option value="continuous">Continuous landscape</option>'
         + ('<option value="illustrated">Illustrated terrain · refined</option>' if refined else '<option value="illustrated">Illustrated terrain · early draft</option>')
