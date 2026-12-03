@@ -34,18 +34,17 @@ export function playerVisual(state) {
  return normalizeVisual({lineage:state.player?.lineage,appearance:state.player?.appearance,
   worn:Object.fromEntries(ARMOR_SLOTS.map(slot=>[slot,ids.get(state.equipped?.[slot])||""]))});
 }
-export function characterMarkup(visual,key,esc,fallback="") {
+export function characterMarkup(visual,key,esc) {
  const data=normalizeVisual(visual);
- return '<oathmere-character data-character-key="'+esc(key)+'" data-visual="'+esc(JSON.stringify(data))+'">'+
- '<div class="character-art-fallback">'+(fallback||'<p class="small">Character preview is unavailable.</p>')+'</div></oathmere-character>';
+ return '<oathmere-character data-character-key="'+esc(key)+'" data-visual="'+esc(JSON.stringify(data))+'"></oathmere-character>';
 }
-export function appearanceForm(visual,esc) {
+export function appearanceForm(visual,esc,pending=false) {
  const {appearance}=normalizeVisual(visual);
  const labels={hair:"Hair style",hairColor:"Hair color",eyeColor:"Eye color",skinTone:"Skin tone"};
- return '<form id="characterAppearanceForm" class="character-appearance-form" data-saved="'+esc(JSON.stringify(appearance))+'">'+Object.keys(APPEARANCE).map(k=>
-  '<label>'+labels[k]+'<select name="'+k+'">'+Object.entries(APPEARANCE[k]).map(([v,label])=>
+ return '<form id="characterAppearanceForm" class="character-appearance-form">'+Object.keys(APPEARANCE).map(k=>
+  '<label>'+labels[k]+'<select name="'+k+'"'+(pending?' disabled':'')+'>'+Object.entries(APPEARANCE[k]).map(([v,label])=>
    '<option value="'+esc(v)+'"'+(v===appearance[k]?' selected':'')+'>'+esc(label)+'</option>').join('')+'</select></label>').join('')+
-  '<button class="button secondary" type="submit">Save appearance</button></form>';
+  '</form>';
 }
 // Custom element remains mounted across shell re-renders. Generation guards
 // prevent older async equipment loads from replacing newer player state.
@@ -70,7 +69,7 @@ export function registerCharacterElement() {
    this.#stage?.remove();this.#status?.remove();
    const stage=document.createElement("div");stage.className="character-art-stage";stage.tabIndex=0;stage.setAttribute("aria-label","3D character view. Drag horizontally or use left and right arrows to turn.");
    const status=document.createElement("p");status.className="character-art-status";status.setAttribute("aria-live","polite");status.textContent="Loading character…";
-   this.#stage=stage;this.#status=status;this.append(stage,status);stage.hidden=true;
+   this.#stage=stage;this.#status=status;this.append(stage,status);
    this.#loading=(async()=>{
     try{
      const {createViewer}=await import("./viewer.mjs");
@@ -91,10 +90,10 @@ export function registerCharacterElement() {
    try{
     const result=await this.#viewer.update(normalizeVisual(JSON.parse(next)));
     if(!this.isConnected||next!==this.#last||!result)return;
-    stage.hidden=false;this.querySelector(".character-art-fallback").hidden=true;
+    stage.hidden=false;
     status.textContent=(result.unavailable.length?"Art not fitted: "+result.unavailable.map(x=>x.replaceAll("_"," ")).join(", "):"");
    }catch(e){
-    if(this.isConnected&&next===this.#last){stage.hidden=true;this.querySelector(".character-art-fallback").hidden=false;status.textContent="Character preview could not load."}
+    if(this.isConnected&&next===this.#last){stage.hidden=true;status.textContent="Character preview could not load."}
    }
   }
  }
@@ -105,9 +104,6 @@ export function restoreCharacterElement(root, previous) {
  if(!previous)return;
  const next=root.querySelector("oathmere-character");
  if(next&&next.dataset.characterKey===previous.dataset.characterKey){
-  const fallback=previous.querySelector(".character-art-fallback");
-  const freshFallback=next.querySelector(".character-art-fallback");
-  if(fallback&&freshFallback) fallback.replaceChildren(...freshFallback.childNodes);
   previous.setAttribute("data-visual",next.getAttribute("data-visual"));
   next.replaceWith(previous);
  }

@@ -149,3 +149,7 @@ assert.match(characterSource, /characterRow\("Age", p\.age_days/);
 assert.doesNotMatch(characterSource, /World age \(shared\)/);
 assert.doesNotMatch(characterSource, /characterRow\("Birthright"/);
 console.log("Browser page module smoke tests passed");
+
+assert.match(appSource,/event\.target\.closest\("#characterAppearanceForm"\)/);
+assert.match(appSource,/if \(!pending\) action\("change_appearance"/);
+assert.doesNotMatch(appSource,/Lineage is fixed at registration\.|Saved locally in this browser|panel\("Account & security", "Local development"/);

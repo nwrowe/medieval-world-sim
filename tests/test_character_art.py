@@ -2,6 +2,7 @@
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
@@ -50,3 +51,18 @@ class CharacterArtTests(TestCase):
                 self.assertEqual(resolve_art(PREFIX+"models/base.glb"),(b"raw","model/gltf-binary"))
                 for path in ("../secret.txt","models/../secret.txt","secret.txt","%2e%2e/secret.txt","models/unknown.glb"):
                     self.assertIsNone(resolve_art(PREFIX+path))
+
+
+    def test_single_player_age_is_real_time_and_persists(self):
+        with tempfile.TemporaryDirectory() as temp:
+            save = Path(temp) / "save.json"
+            game = GameSession(save)
+            game.create("Age Hero", "human")
+            game.advance(1440)
+            self.assertEqual(game.snapshot()["player"]["age_days"], 0)
+            born = int(time.time()) - 3 * 86400 - 3600
+            game.created_at = born
+            game.advance(1)
+            reopened = GameSession(save)
+            self.assertEqual(reopened.created_at, born)
+            self.assertEqual(reopened.snapshot()["player"]["age_days"], 3)

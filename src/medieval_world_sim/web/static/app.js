@@ -1118,10 +1118,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       "Normal world clock";
     return heading("", "Settings", "") +
       '<div class="settings-grid">' +
-      panel("Character appearance", "Lineage is fixed at registration.",
+      panel("Character appearance", "",
         characterMarkup(playerVisual(state), state.actor_id || "hero", esc) +
-        appearanceForm(playerVisual(state), esc)) +
-      panel("Color theme", "Saved locally in this browser",
+        appearanceForm(playerVisual(state), esc, pending)) +
+      panel("Color theme", "",
         '<div class="settings-choices" role="group" aria-label="Color theme">' +
         appearance + '</div>') +
       panel("Email & notifications", "Not yet connected",
@@ -1129,7 +1129,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         'delivery preferences and opt-out controls. No email is currently sent ' +
         'or collected by these settings.</p>' +
         '<span class="settings-future">Future configuration</span>') +
-      panel("Account & security", "Local development",
+      panel("Account & security", "",
         '<p class="small">' + esc(accountNote) + '</p>' +
         '<p class="small">Future: change password, manage signed-in sessions ' +
         'and review account security. Sign out remains available above.</p>') +
@@ -1600,8 +1600,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   registerCharacterElement();
   function render() {
     const priorCharacter = root.querySelector("oathmere-character");
-    const priorForm = root.querySelector("#characterAppearanceForm");
-    const draft = priorForm ? new FormData(priorForm) : null;
     // Preserve native <details> expansion before a full shell replacement.
     rememberChronicleExpansion(root);
     const previous = root.querySelector(".terrain-map-scroll");
@@ -1620,12 +1618,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     else root.innerHTML = '<main class="startup"><div class="loader-ring"></div>' +
       '<p>Opening the city gates…</p></main>';
     restoreCharacterElement(root, priorCharacter);
-    const nextForm = root.querySelector("#characterAppearanceForm");
-    if (draft && nextForm && priorCharacter?.dataset.characterKey ===
-        root.querySelector("oathmere-character")?.dataset.characterKey &&
-        !pending && priorForm.dataset.saved === nextForm.dataset.saved) {
-      for (const [k, v] of draft) if (nextForm.elements[k]) nextForm.elements[k].value = v;
-    }
     observeImmersiveHeader();
     const map = root.querySelector(".terrain-map-scroll");
     if (map && state && state.world_map) {
@@ -1650,8 +1642,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   root.addEventListener("submit", async event => {
     if (event.target.id === "characterAppearanceForm") {
       event.preventDefault();
-      if (pending) return;
-      await action("change_appearance", {appearance:Object.fromEntries(new FormData(event.target))}, "Appearance saved");
     } else if (event.target.id === "newGameForm") {
       event.preventDefault();
       const name = document.getElementById("heroName").value.trim();
@@ -1782,6 +1772,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   });
 
   root.addEventListener("change", event => {
+    const appearance = event.target.closest("#characterAppearanceForm");
+    if (appearance && event.target.matches("select")) {
+      if (!pending) action("change_appearance",
+        {appearance: Object.fromEntries(new FormData(appearance))}, "Appearance updated");
+      return;
+    }
     if (event.target.id === "chronicle-category") {
       chronicleCategory = event.target.value;
       chronicleVisibleCount = 50;

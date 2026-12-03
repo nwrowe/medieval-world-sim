@@ -131,45 +131,6 @@ export function createCharacterViews(ctx) {
         characterRow("Insight", p.insight)) +
       homeMagicPanel(state) + '</div>';
   }
-  function equipmentMannequin(owned, equipped) {
-    const kind = slot => {
-      const item = owned.find(x => x.id === equipped[slot]);
-      return item ? item.kind : "";
-    };
-    // Original SVG mannequin: equipment is placed over a neutral silhouette.
-    const armor = kind("body"), weapon = kind("weapon"), shield = kind("offhand");
-    const dagger = kind("secondary"), helm = kind("helm"), boots = kind("boots");
-    const greaves = kind("greaves"), gloves = kind("gloves");
-    return '<div class="equipment-figure" role="img" aria-label="' +
-      esc('Character wearing ' +
-        [armor, weapon, shield, dagger, helm, boots, greaves, gloves].filter(Boolean).join(', ')) + '">' +
-      '<svg viewBox="0 0 240 270" aria-hidden="true">' +
-      '<ellipse cx="120" cy="259" rx="66" ry="8" fill="#d7d0bf"/>' +
-      '<path d="M93 165 L147 165 L144 240 L122 240 L119 198 L115 240 L95 240 Z" fill="#636c60"/>' +
-      '<path d="M83 84 L157 84 L151 174 L89 174 Z" fill="' +
-      (armor === 'plate_armor' ? '#87939a' : armor === 'leather_armor' ? '#8e613e' : '#9a8c6f') + '"/>' +
-      '<rect x="56" y="92" width="24" height="86" rx="11" fill="#a58b6b"/>' +
-      '<rect x="160" y="92" width="24" height="86" rx="11" fill="#a58b6b"/>' +
-      '<circle cx="120" cy="52" r="29" fill="#c3a17a"/>' +
-      '<path d="M92 46 Q120 0 148 46 L142 35 L98 35 Z" fill="#574639"/>' +
-      (armor ? '<path d="M83 86 L157 86 L151 166 L89 166Z" fill="none" stroke="#dcc59d" stroke-width="5"/>' : '') +
-      (shield ? '<path d="M173 119 L211 129 L204 193 L182 213 L162 193 L158 130Z" fill="#637e79" stroke="#d5bd83" stroke-width="5"/>' : '') +
-      (weapon ? '<path d="M49 76 L45 205" stroke="#707c83" stroke-width="8"/>' +
-        '<path d="M27 176 L67 176" stroke="#9c7d42" stroke-width="8"/>' : '') +
-      (helm ? '<path d="M91 43 Q120 4 149 43 L150 58 L139 47 L101 47 L90 58Z" fill="#8e9796" stroke="#d9c99e" stroke-width="3"/>' : '') +
-      (gloves ? '<rect x="54" y="157" width="28" height="22" rx="5" fill="#8a9696"/>' +
-        '<rect x="158" y="157" width="28" height="22" rx="5" fill="#8a9696"/>' : '') +
-      (greaves ? '<path d="M96 189 L112 189 L110 232 L95 232Z" fill="#8a9696"/>' +
-        '<path d="M126 189 L142 189 L144 232 L129 232Z" fill="#8a9696"/>' : '') +
-      (boots ? '<path d="M94 229 L112 229 L110 246 L78 246Z" fill="#5c5b52"/>' +
-        '<path d="M129 229 L144 229 L163 246 L128 246Z" fill="#5c5b52"/>' : '') +
-      (dagger ? '<path d="M192 112 L189 179" stroke="#8d9ea5" stroke-width="5"/>' +
-        '<path d="M176 165 L202 165" stroke="#91683d" stroke-width="5"/>' : '') +
-      '</svg><p>' + esc([armor, weapon, shield, dagger, helm, boots, greaves, gloves]
-        .filter(Boolean).map(pretty).join(' · ') ||
-        'Unarmored adventurer') + '</p></div>';
-  }
-
   function renderEquipment() {
     const state = ctx.getState();
     const p = state.player;
@@ -197,7 +158,7 @@ export function createCharacterViews(ctx) {
     }).join('') + '</div>';
     const gearRows = owned.filter(gear => category === "all" || gear.slot === category).map(gear => {
       const inUse = equipped[gear.slot] === gear.id;
-      return '<div class="equipment-item"><div><h3>' + esc(pretty(gear.kind)) +
+      return '<div class="equipment-item owned-equipment-item' + (inUse ? ' is-equipped' : '') + '"><div><h3>' + esc(pretty(gear.kind)) +
         ' · #' + gear.id + '</h3><p>Slot: ' + esc(pretty(gear.slot)) +
         ' · Quality ' + gear.quality + ' · Durability ' + gear.durability +
         '/' + gear.max_durability +
@@ -206,10 +167,10 @@ export function createCharacterViews(ctx) {
         '<div class="button-group">' +
         (inUse ? button("Unequip", 'data-ui="unequip" data-slot="' + esc(gear.slot) + '"' + disabled(isBusy()), "s secondary") :
           button("Equip", 'data-ui="equip" data-gear-id="' + gear.id + '"' + disabled(isBusy()), "s secondary")) +
-        button("Store", 'data-ui="store-gear" data-gear-id="' +
-          gear.id + '"' + disabled(inUse || isBusy()), "s ghost") +
-        button("Discard", 'data-ui="discard-gear" data-gear-id="' +
-          gear.id + '"' + disabled(isBusy() || !!p.destination), "s ghost") +
+        '<button type="button" class="button s ghost equipment-trash" data-ui="discard-gear" data-gear-id="' +
+          gear.id + '" title="Discard equipment" aria-label="Discard ' +
+          esc(pretty(gear.kind)) + '"' + disabled(isBusy() || !!p.destination) +
+          '><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button>' +
         '</div></div>';
     }).join('') || (owned.length ? '<p class="empty">No items in this category.</p>' : '<p class="empty">You own no equipment yet. Starter gear is sold at Crownreach.</p>');
     const storedGear = (state.stored_gear_here || []).map(gear =>
@@ -225,7 +186,7 @@ export function createCharacterViews(ctx) {
       .map(([city, count]) => esc(pretty(city)) + ': ' + count).join(' · ');
     return heading("", "Equipment", "") +
       '<div class="profile-grid">' +
-      panel("Equipped Gear", "", characterMarkup(playerVisual(state), state.actor_id || "hero", esc, equipmentMannequin(owned, equipped)) + slotRows) +
+      panel("Equipped Gear", "", characterMarkup(playerVisual(state), state.actor_id || "hero", esc) + slotRows) +
       panel("Owned Equipment", "", filters + gearRows) +
       '</div><div class="equipment-storage-panel">' +
       panel("Stored Equipment", "Unlimited in Crownreach and other settlements; retrieve it in the same city.", storedGear +

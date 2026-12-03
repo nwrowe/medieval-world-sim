@@ -277,6 +277,8 @@ const claimedFixture = state.merits.achievements[0];
 state.merits.achievements[0] = { ...claimedFixture, claimed: false, eligible: true };
 assert.match(city.renderMerits(), />Claim<\/button>/);
 assert.match(meritPage, /class="button ghost merit-claimed">Claimed<\/span>/);
+state.merits.achievements[0] = {...claimedFixture, claimed: false, eligible: false};
+assert.doesNotMatch(city.renderMerits(), />Locked<|data-ui="merit-claim" data-achievement="first_steps"/);
 state.merits.achievements[0] = claimedFixture;
 assert.doesNotMatch(meritPage, /Your merit ledger|Claim merit|Buy · \d+ merits/);
 assert.match(meritPage, /class="merits-layout"/);
@@ -366,6 +368,9 @@ assert.match(equipment, /data-category="helm" title="helm" aria-label="helm" ari
 assert.match(equipment, /data-ui="unequip" data-slot="helm"/);
 assert.doesNotMatch(equipment, /data-gear-id="13"/);
 assert.match(equipment, /equipped-grid/);
+assert.match(equipment, /owned-equipment-item is-equipped/);
+assert.match(equipment, /equipment-trash.*data-ui="discard-gear".*aria-label="Discard iron_helm"/);
+assert.doesNotMatch(equipment, /data-ui="store-gear"|equipment-figure|Unarmored adventurer/);
 equipmentCategory = "body";
 equipment = character.renderEquipment();
 assert.match(equipment, /data-ui="equip" data-gear-id="13"/);

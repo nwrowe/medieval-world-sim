@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
 
 from medieval_world_sim.errors import ActionError
@@ -85,21 +86,27 @@ class MultiAccountPersistenceTests(unittest.TestCase):
                             for row in self.game.snapshot(bob)["events"]))
         self.assertEqual(self.game.world.total_gold, self.game.world.initial_gold)
 
-    def test_player_age_uses_own_registration_minute_and_survives_restart(self):
+    def test_player_age_uses_real_registration_time_and_survives_restart(self):
         _, _, alice = self.register("alice", "Alice River")
         self.assertEqual(self.game.snapshot(alice)["player"]["age_days"], 0)
         self.game.advance(alice, 1440, "age-first")
         self.game.advance(alice, 1440, "age-second")
         _, _, bob = self.register("bob", "Bryn Stone")
-        self.assertEqual(self.game.snapshot(alice)["player"]["age_days"], 2)
+        # Simulated world days don't age characters.
+        self.assertEqual(self.game.snapshot(alice)["player"]["age_days"], 0)
         self.assertEqual(self.game.snapshot(bob)["player"]["age_days"], 0)
+        now = int(time.time())
+        self.game.db.execute("UPDATE accounts SET created_at=? WHERE actor_id=?",
+                             (now - 3 * 86400 - 3600, alice))
+        self.game.db.execute("UPDATE accounts SET created_at=? WHERE actor_id=?",
+                             (now - 12 * 3600, bob))
         self.game.advance(alice, 1440, "age-third")
         self.assertEqual(self.game.snapshot(alice)["player"]["age_days"], 3)
-        self.assertEqual(self.game.snapshot(bob)["player"]["age_days"], 1)
+        self.assertEqual(self.game.snapshot(bob)["player"]["age_days"], 0)
         self.game.close()
         self.game = MultiplayerGame(self.path, require_invites=False, dev_fast_forward=True)
         self.assertEqual(self.game.snapshot(alice)["player"]["age_days"], 3)
-        self.assertEqual(self.game.snapshot(bob)["player"]["age_days"], 1)
+        self.assertEqual(self.game.snapshot(bob)["player"]["age_days"], 0)
 
     def test_login_passwords_expiry_logout_and_duplicate_account_rejected(self):
         token, csrf, alice = self.register("Alice", "Alice River")

@@ -315,7 +315,6 @@
 :root[data-appearance="immersive"][data-theme="dark"] .heading-row h2 {color:#f1d398;}
 :root[data-appearance="immersive"][data-theme="dark"] .button.gold {background:#b08b47;border-color:#b08b47;color:#fff;}
 :root[data-appearance="immersive"][data-theme="dark"] .button.gold:hover:not(:disabled) {background:#c39b55;}
-:root[data-appearance="immersive"][data-theme="dark"] .equipment-figure {background:#24262a;border-color:var(--line);}
 :root[data-appearance="immersive"][data-theme="dark"] .mobile-nav .nav-button.active {background:#604527;color:#ffe4af;}
 :root[data-appearance="immersive"][data-theme="dark"] .mobile-nav .nav-button:not(.active) {color:var(--ink);}
 :root[data-appearance="immersive"][data-theme="dark"] .mobile-nav summary {color:var(--ink);}
@@ -405,7 +404,6 @@
 :root[data-appearance="immersive"][data-theme="light"] .chat-dock {background:#f6ecda;border-color:#a38250;color:#463522;}
 :root[data-appearance="immersive"][data-theme="light"] .chat-dock-actions,
 :root[data-appearance="immersive"][data-theme="light"] .chat-dock :is(.chat-toggle,.chat-game-refresh) {background:#e0cba5;color:#533b21;border-color:#b79a6d;}
-:root[data-appearance="immersive"][data-theme="light"] .equipment-figure {background:#e8dbc2;border-color:#bcaa89;}
 :root[data-appearance="immersive"][data-theme="light"] .pill {background:#f3e7d0;color:#665030;border-color:#d1bb93;}
 :root[data-appearance="immersive"][data-theme="light"] .resource-chip {background:#fff8e9;}
 @media(max-width:960px) {:root[data-appearance="immersive"][data-theme="light"] .workspace {background:none;}}

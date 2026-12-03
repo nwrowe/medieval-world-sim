@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {playerVisual,visualGear,normalizeVisual,characterMarkup} from "../src/medieval_world_sim/web/static/character-renderer/adapter.mjs";
+import {playerVisual,visualGear,normalizeVisual,characterMarkup,appearanceForm} from "../src/medieval_world_sim/web/static/character-renderer/adapter.mjs";
 const state={player:{lineage:"human"},gear:[{id:1,kind:"plate_armor"},{id:2,kind:"leather_cap"},{id:3,kind:"iron_boots"}],equipped:{body:1,helm:2}};
 const visual=playerVisual(state);
 assert.deepEqual(visualGear(visual).gear,{helm:"leather",body:"steel",gloves:"none",greaves:"none",boots:"none"});
@@ -13,3 +13,9 @@ const oath={lineage:"human",worn:{body:"oathbound_armor",gloves:"oathbound_gaunt
 assert.equal(visualGear(oath).gear.body,"oath");
 assert.equal(visualGear(oath).gear.gloves,"oath");
 assert.deepEqual(visualGear({...oath,lineage:"orc"}).unavailable,["oathbound_armor","oathbound_gauntlets"]);
+
+const form=appearanceForm(visual,String);
+assert.equal((form.match(/<select /g)||[]).length,4);
+assert.doesNotMatch(form,/<button|Save appearance/i);
+assert.equal((appearanceForm(visual,String,true).match(/ disabled>/g)||[]).length,4);
+assert.doesNotMatch(characterMarkup(visual,"hero",String),/character-art-fallback|equipment-figure/);

@@ -392,9 +392,9 @@ export function createCityViews(ctx) {
       '<div class="equipment-item"><div><h3>' + esc(f.name) +
       '</h3><p>' + esc(f.description) + '</p></div>' +
       (f.claimed ? '<span class="button ghost merit-claimed">Claimed</span>' :
-        button(f.eligible ? 'Claim' : 'Locked',
+        f.eligible ? button('Claim',
           'data-ui="merit-claim" data-achievement="' + esc(f.id) + '"' +
-          disabled(!f.eligible || isBusy()), f.eligible ? 'gold' : 'ghost')) +
+          disabled(isBusy()), 'gold') : '') +
       '</div>').join('');
     const upgrades = (info.upgrades || []).map(perk => {
       const level = perk.level || 0, max = perk.max_level || 5;
