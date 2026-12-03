@@ -18,10 +18,14 @@ class EquipmentCombatTests(unittest.TestCase):
     def test_starter_gear_always_available_and_audited_gold_sink(self):
         w = self.world()
         starting_gold = w.total_gold
-        for kind in GEAR:
+        for kind in STARTER_PRICES:
             item_id = w.buy_starter_gear("hero", kind)
             self.assertEqual(w.gear[item_id].quality, 10)
             self.assertEqual(w.gear[item_id].origin, "capital_starter_vendor")
+        # Premium gear remains intentionally separate from the starter vendor.
+        for kind in GEAR.keys() - STARTER_PRICES.keys():
+            with self.assertRaisesRegex(ActionError, "Not a starter equipment item"):
+                w.buy_starter_gear("hero", kind)
         self.assertEqual(w.crown_gold, sum(STARTER_PRICES.values()))
         self.assertEqual(w.total_gold, starting_gold)
         w.assert_invariants()
