@@ -51,6 +51,7 @@ from .commands import COMMAND_SPECS
 from .exploration import reveal
 
 from ..content.lineages import LINEAGES, select_lineage
+from ..content.appearance import change_appearance, valid_appearance
 from ..systems.tavern import TavernSystem
 
 
@@ -71,6 +72,7 @@ class WorldEngine:
             if not a.id:
                 raise ValueError("Empty actor ID")
             if (a.lineage not in LINEAGES or type(a.lineage_selected) is not bool
+                    or (a.appearance != {} and not valid_appearance(a.appearance))
                     or not isinstance(a.discovered_cities, set)
                     or not a.discovered_cities.issubset(CITIES.keys())):
                 raise ValueError("Invalid lineage or discovered cities")
@@ -284,6 +286,12 @@ class WorldEngine:
             raise ActionError("Finish combat before selecting a lineage")
         select_lineage(actor, lineage)
         self._emit("lineage_chosen", actor_id, lineage)
+
+    @atomic_action
+    def change_appearance(self, actor_id: str, appearance: dict) -> None:
+        actor = self._actor(actor_id)
+        change_appearance(actor, appearance)
+        self._emit("appearance_changed", actor_id)
 
     @atomic_action
     def explore_hex(self, actor_id: str, x: int, y: int) -> dict:

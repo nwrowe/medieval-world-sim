@@ -11,6 +11,7 @@ EVENT_FIELDS = {
         "origin"
     ],
     "lineage_chosen": ["actor_id", "lineage"],
+    "appearance_changed": ["actor_id"],
     "travel_started": [
         "actor_id",
         "origin",

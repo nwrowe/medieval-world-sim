@@ -1,3 +1,4 @@
+import {characterMarkup} from "./character-renderer/adapter.mjs";
 /* Character search, profiles, person-to-person trade, and duel presentation.
  * All views are projections of caller-provided state. No credentials,
  * network traffic, trading decisions or authoritative mutations live here.
@@ -119,6 +120,7 @@ export function createCommunityViews(ctx) {
       '</div>' +
       '<h3>' + esc(person.name) +
       (multiMode && !isNpc ? presenceBadge(person.presence) : "") + '</h3>' +
+      (person.visual ? characterMarkup(person.visual, person.id, esc) : "") +
       characterRow("Level", person.level) +
       characterRow("Health", person.hp + " / " + person.max_hp) +
       characterRow("Location", pretty(person.city)) +

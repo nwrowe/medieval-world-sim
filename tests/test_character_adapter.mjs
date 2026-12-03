@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import {playerVisual,visualGear,normalizeVisual,characterMarkup} from "../src/medieval_world_sim/web/static/character-renderer/adapter.mjs";
+const state={player:{lineage:"human"},gear:[{id:1,kind:"plate_armor"},{id:2,kind:"leather_cap"},{id:3,kind:"iron_boots"}],equipped:{body:1,helm:2}};
+const visual=playerVisual(state);
+assert.deepEqual(visualGear(visual).gear,{helm:"leather",body:"steel",gloves:"none",greaves:"none",boots:"none"});
+assert.deepEqual(visualGear({...visual,lineage:"elf"}).unavailable,["leather_cap"]);
+assert.equal(visualGear({...visual,lineage:"elf"}).gear.helm,"none");
+assert.equal(normalizeVisual({lineage:"orc"}).appearance.skinTone,"orcGreen");
+assert.equal(normalizeVisual({lineage:"x",appearance:{hair:"evil"}}).appearance.hair,"short02");
+assert.match(characterMarkup(visual,"hero",s=>String(s).replaceAll('"',"&quot;")),/data-character-key="hero"/);
+console.log("Character appearance/gear adapter checks passed.");

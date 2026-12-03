@@ -179,7 +179,12 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             "role": duel_role,
             "max_rounds": 10 if w.actors[duel.defender_id].kind == "human" else None,
         }
+    def visual_profile(character):
+        return {"lineage": character.lineage, "appearance": appearance_for(character),
+                "worn": {slot: w.gear[gid].kind for slot, gid in character.equipped.items()
+                         if slot in ("helm", "body", "gloves", "greaves", "boots") and gid in w.gear}}
     characters = [{
+        "visual": visual_profile(actor),
         "id": actor_id, "name": name, "city": actor.city,
         "destination": actor.destination, "level": actor.level,
         "kind": "human", "hp": actor.hp, "max_hp": actor.max_hp,
@@ -188,6 +193,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
     for npc_id, npc_name in npc_names.items():
         npc = w.actors[npc_id]
         characters.append({
+            "visual": visual_profile(npc),
             "id": npc.id, "name": npc_name, "city": npc.city,
             "destination": npc.destination,
             "level": npc.level, "kind": "npc", "hp": npc.hp, "max_hp": npc.max_hp,
@@ -208,6 +214,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                 continue
             other = w.actors[human_id]
             characters.append({
+                "visual": visual_profile(other),
                 "id": other.id, "name": human_name, "city": other.city,
                 "destination": other.destination,
                 "level": other.level, "kind": "human",
@@ -227,6 +234,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
 
 
 from ..content.lineages import LINEAGES, active_trait
+from ..content.appearance import appearance_for
 
 
 def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
@@ -387,6 +395,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
         "equipped": dict(actor.equipped),
         "player": {
             "lineage": actor.lineage, "lineage_selected": actor.lineage_selected,
+            "appearance": appearance_for(actor),
             "lineage_trait_unlocked": active_trait(actor),
             "discovered_cities": sorted(actor.discovered_cities),
             "city": actor.city, "destination": actor.destination,

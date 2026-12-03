@@ -93,6 +93,10 @@ def _decode(value, depth=0):
             raise ValueError("Unknown checkpoint class")
         expected = {f.name for f in fields(cls)}
         present = set(value["values"])
+        if cls is Actor and present == expected - {"appearance"}:
+            # Cosmetic-only addition; older verified checkpoints use lineage defaults.
+            value = {**value, "values": {**value["values"], "appearance": {"tag": "dict", "items": []}}}
+            present = expected
         if present != expected:
             raise ValueError("Checkpoint class schema has changed; "
                              "start a fresh world with a new --multiplayer-db path")

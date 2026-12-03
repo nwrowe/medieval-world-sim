@@ -1,3 +1,4 @@
+import {playerVisual,characterMarkup,appearanceForm} from "./character-renderer/adapter.mjs";
 /* Private player's character, inventory, equipment and capital armory pages.
  * All mutations remain in the authenticated server and app.js action handlers.
  */
@@ -85,7 +86,8 @@ export function createCharacterViews(ctx) {
     const lineage = (state.lineage_options || []).find(x => x.id === p.lineage);
     return '<div class="profile-grid home-grid">' +
       panel("Character State", "",
-        '<div class="immersive-character-crest" aria-hidden="true"></div>' +
+        characterMarkup(playerVisual(state), state.actor_id || 'hero', esc, '<div class="immersive-character-crest" aria-hidden="true"></div>') +
+        appearanceForm(playerVisual(state),esc) +
         characterRow("Name", state.name) +
         characterRow("Level", p.level) +
         characterRow("Experience toward next level", p.level_xp + " / " + xpNext) +
@@ -202,7 +204,7 @@ export function createCharacterViews(ctx) {
       .map(([city, count]) => esc(pretty(city)) + ': ' + count).join(' · ');
     return heading("", "Equipment", "") +
       '<div class="profile-grid">' +
-      panel("Equipped Gear", "", equipmentMannequin(owned, equipped) + slotRows) +
+      panel("Equipped Gear", "", characterMarkup(playerVisual(state), state.actor_id || "hero", esc, equipmentMannequin(owned, equipped)) + slotRows) +
       panel("Owned Equipment", "Only carried equipment counts against your road cargo limit.", gearRows) +
       '</div><div class="equipment-storage-panel">' +
       panel("Stored Equipment", "Unlimited in Crownreach and other settlements; retrieve it in the same city.", storedGear +

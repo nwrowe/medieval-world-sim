@@ -12,3 +12,6 @@ dist/
 .idea/
 .vscode/
 .DS_Store
+
+# Approved art pack is installed separately; do not publish source art in Git.
+src/medieval_world_sim/web/static/character-art/

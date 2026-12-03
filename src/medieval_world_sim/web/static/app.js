@@ -1,3 +1,4 @@
+import {registerCharacterElement,restoreCharacterElement} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
@@ -1591,7 +1592,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       immersiveHeaderObserver.observe(header);
     }
   }
+  registerCharacterElement();
   function render() {
+    const priorCharacter = root.querySelector("oathmere-character");
+    const priorForm = root.querySelector("#characterAppearanceForm");
+    const draft = priorForm ? new FormData(priorForm) : null;
     // Preserve native <details> expansion before a full shell replacement.
     rememberChronicleExpansion(root);
     const previous = root.querySelector(".terrain-map-scroll");
@@ -1609,6 +1614,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       guildLeaveConfirmation() + gameConfirmation();
     else root.innerHTML = '<main class="startup"><div class="loader-ring"></div>' +
       '<p>Opening the city gates…</p></main>';
+    restoreCharacterElement(root, priorCharacter);
+    const nextForm = root.querySelector("#characterAppearanceForm");
+    if (draft && nextForm && priorCharacter?.dataset.characterKey ===
+        root.querySelector("oathmere-character")?.dataset.characterKey &&
+        !pending && priorForm.dataset.saved === nextForm.dataset.saved) {
+      for (const [k, v] of draft) if (nextForm.elements[k]) nextForm.elements[k].value = v;
+    }
     observeImmersiveHeader();
     const map = root.querySelector(".terrain-map-scroll");
     if (map && state && state.world_map) {
@@ -1631,7 +1643,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
 
   root.addEventListener("submit", async event => {
-    if (event.target.id === "newGameForm") {
+    if (event.target.id === "characterAppearanceForm") {
+      event.preventDefault();
+      if (pending) return;
+      await action("change_appearance", {appearance:Object.fromEntries(new FormData(event.target))}, "Appearance saved");
+    } else if (event.target.id === "newGameForm") {
       event.preventDefault();
       const name = document.getElementById("heroName").value.trim();
       const lineage = new FormData(event.target).get("lineage");

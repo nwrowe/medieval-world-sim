@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ..catalog import CITIES, GOODS
+from ..content.appearance import valid_appearance
 from ..content.lineages import LINEAGES
 from ..combat import MAX_STAMINA
 from ..core.entities import Actor
@@ -35,6 +36,7 @@ def validate_world(world: WorldEngine) -> None:
             raise AssertionError("Negative or invalid asset")
         if isinstance(account, Actor):
             if (account.lineage not in LINEAGES or type(account.lineage_selected) is not bool
+                    or (account.appearance != {} and not valid_appearance(account.appearance))
                     or type(account.discovered_cities) is not set
                     or not account.discovered_cities <= CITIES.keys()
                     or account.city not in account.discovered_cities):
