@@ -1,3 +1,4 @@
+import { terrainImage, terrainDecoration, roadPaths, riverPaths } from "./map-terrain.mjs";
 /* World, market, magic and property pages.
  * Pure markup generation over a read-only, on-demand UI context. No fetch,
  * event listeners or domain mutations live in this module.
@@ -53,6 +54,7 @@ export function createWorldViews(ctx) {
       [step.y * atlas.width + step.x, step]));
     const canStep = !state.player.destination && state.player.hp > 0 &&
       state.player.defeated_until == null && !isBusy();
+    const surface = terrainImage(atlas);
     const hexes = Array.from(atlas.relief, (tier,index) => {
       const x = index % atlas.width, y = Math.floor(index / atlas.width);
       const tile = tiles.get(index);
@@ -62,28 +64,22 @@ export function createWorldViews(ctx) {
       const caption = tile ? "Hex " + x + "," + y + " — " +
         tile.biome + ", " + tile.elevation_m + " m" :
         "Unexplored terrain";
-      const mount = Number(tier) >= 3 ?
-        '<path d="M-5 3 L-1 -5 L2 -1 L4 -4 L7 3" fill="none" stroke="' +
-        (tile ? "#57584b" : "#737674") + '" stroke-width=".85" opacity=".6"/>' : "";
-      const [cx,cy] = hexCenter(x,y);
       const step = canStep && nearbySteps.has(index);
       const attrs = step ? ' data-ui="explore-hex" data-x="' + x +
         '" data-y="' + y + '" tabindex="0" role="button" ' +
         'aria-label="Travel to hex (' + x + ',' + y + ')"' : '';
-      return '<g><polygon class="' + (step ? 'hex-step-target' : '') +
-        '" points="' + points(x,y) + '" fill="' + fill + '"' + attrs +
-        (faded ? ' opacity=".67"' : "") + ' stroke="#e5ddc9" stroke-opacity=".34"' +
-        ' stroke-width=".65"><title>' + esc(caption) + '</title></polygon>' +
-        (mount ? '<g transform="translate(' + cx.toFixed(1) + ' ' + cy.toFixed(1) +
-          ')" pointer-events="none">' + mount + '</g>' : '') + '</g>';
+      return '<polygon class="' + (step ? 'hex-step-target' : '') +
+        '" points="' + points(x,y) + '" fill="' + (surface ?
+          (faded ? '#46504b' : 'transparent') : fill) + '"' + attrs +
+        (faded ? ' opacity="' +(surface ? '.34' : '.67')+'"' : "") +
+        '><title>' + esc(caption) + '</title></polygon>';
     }).join("");
-    const roadlines = atlas.roads.map(pair => {
-      const [a,b] = pair;
-      const ac = hexCenter(a % atlas.width, Math.floor(a / atlas.width));
-      const bc = hexCenter(b % atlas.width, Math.floor(b / atlas.width));
-      return '<path d="M' + ac.map(z=>z.toFixed(1)).join(",") + 'L' +
-        bc.map(z=>z.toFixed(1)).join(",") + '" />';
-    }).join("");
+    const point = i => hexCenter(i % atlas.width, Math.floor(i / atlas.width));
+    const paved = new Set((atlas.paved_edges || []).map(e=>e.join(",")));
+    const roadlines = roadPaths(atlas.roads.filter(e=>!paved.has(e.join(","))),point);
+    const pavedlines = roadPaths(atlas.paved_edges || [],point);
+    const rivers = riverPaths(atlas.rivers || [],point);
+    const decor = terrainDecoration(atlas,hexCenter);
     const sites = atlas.tiles.filter(t=>t.sites && t.sites.length).map(tile => {
       const x = tile.i % atlas.width, y = Math.floor(tile.i / atlas.width);
       const [cx,cy] = hexCenter(x, y);
@@ -91,14 +87,15 @@ export function createWorldViews(ctx) {
       const attrs = active ? ' data-ui="explore-hex" data-x="' + x +
         '" data-y="' + y + '" role="button" tabindex="0" aria-label="Travel to ' +
         esc(tile.sites[0].name) + '"' : ' pointer-events="none"';
-      return '<g class="survey-site-marker' + (active ? ' map-destination' : '') +
+      const isLandmark = tile.sites.every(s=>["bridge","ford","mountain_pass","harbor","lake_landing"].includes(s.kind));
+      const symbol = isLandmark ? '<circle cx="'+cx.toFixed(1)+'" cy="'+cy.toFixed(1)+'" r="2.7" fill="#cbbf99" stroke="#4b5547" stroke-width="1"/>' :
+        '<path d="M' + cx.toFixed(1) + ',' + (cy-4.5).toFixed(1) +
+        ' l4.5,4.5 l-4.5,4.5 l-4.5,-4.5 z" fill="#292c2a" stroke="#e7cf9d" stroke-width="1.1"/>';
+      return '<g class="survey-site-marker'  + (active ? ' map-destination' : '') +
         '"' + attrs + '><circle cx="' + cx.toFixed(1) + '" cy="' +
         cy.toFixed(1) + '" r="10" fill="transparent" pointer-events="' +
         (active ? 'all' : 'none') + '"/>' +
-        '<path d="M' + cx.toFixed(1) + ',' + (cy-4.5).toFixed(1) +
-        ' l4.5,4.5 l-4.5,4.5 l-4.5,-4.5 z" fill="#292c2a" ' +
-        'stroke="#e7cf9d" stroke-width="1.1" pointer-events="' +
-        (active ? 'all' : 'none') + '"/><title>' +
+        symbol + '<title>' +
         esc(tile.sites.map(site=>site.name).join(", ")) + '</title></g>';
     }).join("");
     const towns = atlas.towns.map(city=>{
@@ -122,16 +119,20 @@ export function createWorldViews(ctx) {
     const svg = '<svg class="terrain-atlas-svg" viewBox="0 0 ' + width + ' ' + height +
       '" width="' + Math.round(width * zoom) + '" height="' +
       Math.round(height * zoom) +
-      '" aria-label="Explored hex map with unknown terrain shown in gray">' +
+      '" aria-label="Exploration map with unknown terrain shown in gray">' +
+      (surface ? '<image href="' + surface + '" width="' + width + '" height="' + height + '" preserveAspectRatio="none" pointer-events="none"/>' : '') +
+      '<g class="survey-details" pointer-events="none">' + decor + '</g>' +
       '<g class="survey-hexes">' + hexes + '</g>' +
+      '<g fill="none" stroke="#347d94" stroke-linecap="round" pointer-events="none">' + rivers + '</g>' +
       '<g class="survey-roads" fill="none" stroke="#67503a" stroke-width="1.9" ' +
       'stroke-linecap="round" pointer-events="none">' + roadlines + '</g>' +
+      '<g fill="none" stroke="#a17d4b" stroke-width="2.5" stroke-linecap="round" pointer-events="none">' + pavedlines + '</g>' +
       '<g class="survey-sites">' + sites + '</g>' +
       '<g class="survey-towns">' + towns + '</g>' +
-      '<circle class="survey-player" cx="' + px.toFixed(1) + '" cy="' +
-      py.toFixed(1) + '" r="5.5" fill="#fff1ab" stroke="#384d40" stroke-width="2.4">' +
-      '<title>Your current position</title></circle></svg>';
-    return '<section class="terrain-atlas" aria-label="Oathmere hex exploration map">' +
+      '<g class="survey-player" transform="translate('+px.toFixed(1)+' '+py.toFixed(1)+')">'+
+      '<path d="M0 5 L-4 -2 Q-6 -8 0 -9 Q6 -8 4 -2 Z" fill="#f6d77e" stroke="#374b39" stroke-width="1.2"/>'+
+      '<circle cy="-5" r="1.6" fill="#374b39"/><title>Your current position</title></g></svg>';
+    return '<section class="terrain-atlas" aria-label="Oathmere exploration map">' +
       '<div class="terrain-map-toolbar">' +
       '<span>Map zoom</span>' +
       button("−", 'data-ui="map-zoom-out" aria-label="Zoom out"'
@@ -144,7 +145,7 @@ export function createWorldViews(ctx) {
       '<div class="terrain-atlas-legend"><span>■ Full color: in sight</span>' +
       '<span>■ Muted color: explored</span><span>■ Gray: uncharted</span>' +
       '<span><span class="map-key-city" aria-hidden="true">●</span> City</span>' +
-      '<span><span class="map-key-poi" aria-hidden="true">◆</span> Place of interest</span>' +
+      '<span><span class="map-key-poi" aria-hidden="true">◆</span> Ruins / dungeons</span><span>━ Dirt road</span><span>━ Paved road</span>' +
       '<span>Vision radius: ' + atlas.sight_radius + ' hexes</span>' +
       '<span>Explored: ' + Number(atlas.explored_percent).toFixed(1) +
       '%</span><span>' + (atlas.in_wilderness ? 'Exploring wilderness' :

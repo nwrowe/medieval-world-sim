@@ -30,6 +30,9 @@ class PlayableAtlasTests(unittest.TestCase):
         self.assertEqual({key: dict(value.deposits) for key, value in CITIES.items()},
                          {town.id: town.production for town in GEOGRAPHY.settlements})
         self.assertEqual(GEOGRAPHY.seed, 7)
+        self.assertEqual(len(GEOGRAPHY.sites), 36)
+        elderbrook_site = next(s for s in GEOGRAPHY.sites if s.id == "site-012")
+        self.assertEqual((elderbrook_site.x, elderbrook_site.y), (10, 8))
         for town in GEOGRAPHY.settlements:
             self.assertEqual(world.cities[town.id].population, town.population)
 
@@ -60,7 +63,7 @@ class PlayableAtlasTests(unittest.TestCase):
             self.assertIn(town["id"], actor.discovered_cities)
         for tile in public["tiles"]:
             self.assertIn(tile["i"], actor.explored_hexes)
-        for edge in public["roads"]:
+        for edge in public["roads"] + public["paved_edges"] + public["rivers"]:
             self.assertIn(edge[0], actor.explored_hexes)
             self.assertIn(edge[1], actor.explored_hexes)
         self.assertEqual(public_relief(world.geography), public["relief"])

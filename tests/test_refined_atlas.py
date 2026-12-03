@@ -1,4 +1,4 @@
-"""Candidate route changes are explicit, validated, and isolated from the live realm."""
+"""Reviewed route and site changes are explicit and validated."""
 import json
 import unittest
 from copy import deepcopy
@@ -17,7 +17,7 @@ class RefinedAtlasTests(unittest.TestCase):
     def setUpClass(cls):
         cls.world = generate_world(7)
         cls.spec = json.loads((Path(__file__).resolve().parents[1] /
-                              "data/worldgen/seed7-road-overrides.json").read_text())
+                              "src/medieval_world_sim/worldgen/seed7-overrides.json").read_text())
         cls.revised = apply_road_overrides(cls.world,cls.spec)
 
     def test_only_reviewed_paths_change_and_geography_is_preserved(self):
@@ -25,8 +25,10 @@ class RefinedAtlasTests(unittest.TestCase):
         self.assertEqual(before.settlements,after.settlements)
         old_sites={s.id:s for s in before.sites}
         new_sites={s.id:s for s in after.sites}
-        self.assertEqual(set(old_sites),set(new_sites))
+        self.assertEqual(set(old_sites)-set(self.spec["remove_sites"]),set(new_sites))
         for sid,old_site in old_sites.items():
+            if sid not in new_sites:
+                continue
             new_site=new_sites[sid]
             if sid in self.spec["sites"]:
                 target=self.spec["sites"][sid]
@@ -69,11 +71,13 @@ class RefinedAtlasTests(unittest.TestCase):
         self.assertEqual(south,before[key].path)
 
     def test_invalid_overrides_rejected(self):
-        for fault in ("seed","gap","end"):
+        for fault in ("seed","gap","end","missing-site","duplicate-site"):
             spec=deepcopy(self.spec)
             if fault=="seed": spec["seed"]=8
             elif fault=="gap": spec["roads"][0]["path"].pop(1)
-            else: spec["roads"][0]["path"].pop()
+            elif fault=="end": spec["roads"][0]["path"].pop()
+            elif fault=="missing-site": spec["remove_sites"].append("site-999")
+            else: spec["remove_sites"].append(spec["remove_sites"][0])
             with self.assertRaises(ValueError):
                 apply_road_overrides(self.world,spec)
 

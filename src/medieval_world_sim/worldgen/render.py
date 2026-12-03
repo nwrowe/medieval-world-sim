@@ -358,7 +358,7 @@ def _mountain_symbols(world, scale: int) -> list[str]:
 def _forest_symbols(world, scale: int) -> list[str]:
     parts = ['<g id="forest-symbols" fill="none" stroke="#385642" stroke-width="1.15" opacity=".47">']
     for tile in world.tiles:
-        if tile.biome not in ('forest', 'taiga', 'rainforest'):
+        if tile.biome not in ('forest', 'rainforest'):
             continue
         if ((tile.x * 7 + tile.y * 11 + world.seed * 3) % 19) != 0:
             continue
@@ -443,12 +443,19 @@ def _landscape_details(world, scale, *, organic=False):
             # Continuous coarse density field produces groves and clearings
             # rather than a uniformly distributed tree stamp on every tile.
             field = .5+.24*sin(tile.x*.65+tile.y*.31)+.20*sin(tile.x*.28-tile.y*.91+world.seed)
-            if tile.biome in ("forest","taiga","rainforest") and roll<.42+.45*field:
+            if tile.biome in ("taiga", "wetland"):
+                if roll < .22:
+                    x=cx+rng.uniform(-.38,.38)*scale
+                    y=cy+rng.uniform(-.35,.35)*scale
+                    sym="detail-scrub" if tile.biome=="taiga" else "detail-grass"
+                    out.append(f'<use href="#{sym}" transform="translate({x:.1f},{y:.1f}) scale(.85)" opacity=".48"/>')
+                continue
+            if tile.biome in ("forest","rainforest") and roll<.42+.45*field:
                 n=1+int(field*4)
                 for k in range(n):
                     x=cx+rng.uniform(-.49,.49)*scale
                     y=cy+rng.uniform(-.38,.38)*scale
-                    sym="detail-tree" if tile.biome=="taiga" or rng.random()<.30 else "detail-deciduous"
+                    sym="detail-tree" if rng.random()<.30 else "detail-deciduous"
                     sz=rng.uniform(.66,1.23)
                     out.append(f'<use href="#{sym}" transform="translate({x:.1f},{y:.1f}) scale({sz:.2f})" opacity="{rng.uniform(.72,.96):.2f}"/>')
                 continue

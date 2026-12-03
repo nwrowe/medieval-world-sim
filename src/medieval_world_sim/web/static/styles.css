@@ -1557,3 +1557,7 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
   display:block; min-height:1.7em; line-height:1.7; margin:6px 0;
 }
 .onboarding-appearance .character-art-status:empty {visibility:hidden;}
+
+/* The hex grid remains a travel target, not a permanent cartographic border. */
+.terrain-atlas .hex-step-target { stroke: transparent; }
+.terrain-atlas .hex-step-target:hover, .terrain-atlas .hex-step-target:focus { stroke: #fff6a2; stroke-width: 1.8; fill: #f7e7ad; fill-opacity: .22; }

@@ -1,6 +1,6 @@
 # Oathmere: geography-first world generation (prototype v8 regional economy)
 
-This system produces a deterministic *candidate atlas* from a numerical seed. It is **not yet wired into live game worlds or saved journals**. The current five-city catalog, travel rules, city inventories, player discovery and existing saved worlds remain unchanged. This separation is deliberate: a map must be reviewed and versioned before it becomes the game's authoritative world.
+This system produces a deterministic atlas from a numerical seed. The reviewed default seed 7 atlas is the authoritative geography for new game realms. Designer-only preview rendering stays separate from the live discovery projection.
 
 ## Generate and inspect
 
@@ -268,14 +268,12 @@ demand or guaranteed exportable surplus.** See
 [Regional Resource Economy](REGIONAL_RESOURCES.md) for details.
 
 The standalone geography generator is version **8**; old saved generated v7
-manifests should be retained. This is **not yet integrated** with the five-city
-playable economy, and it does not change accounts, markets, companies or
-player inventories.
+manifests should be retained. The reviewed version is integrated with the playable economy and does not modify existing accounts, markets, companies or player inventories.
 
 ### Phase 9A.3: authored road alignment and organic landscape preview
 
 ```bash
-python -m medieval_world_sim.worldgen --seed 7 --road-overrides data/worldgen/seed7-road-overrides.json --output generated-world-refined
+python -m medieval_world_sim.worldgen --seed 7 --road-overrides src/medieval_world_sim/worldgen/seed7-overrides.json --output generated-world-refined
 ```
 
 This opt-in candidate uses explicit, editable road coordinate paths,
@@ -284,7 +282,7 @@ settlement endpoints and list consecutive adjacent dry-land hexes. The
 original generator remains unchanged. The override recomputes distance,
 crossings, travel difficulty, travel time, road-dependent landmarks, history
 and regional economic forecasts; permanent terrain and drainage, settlement
-IDs and exploration site identities are preserved, with optional validated site relocations. Do not apply candidate
+IDs and retained exploration site identities are preserved, with validated site relocations and removals. Do not apply candidate
 overrides to an existing live save. Review before combining with content
 authoring, which is deliberately separate.
 
@@ -322,3 +320,6 @@ improves western forest definition under the same lighting algorithm used
 everywhere. Illustrated vegetation and survey symbols are mutually exclusive
 in the studio, and the legend identifies freshwater landings, harbors and
 passes and uses the correct ruin diamond and paved/dirt road strokes.
+
+### Approved seed 7 atlas
+The reviewed road and site overrides now apply at runtime for the default seed 7 without custom content. Nine clustered sites were removed and one was relocated near Elderbrook. The revised geography fingerprint requires a fresh realm database; existing saved realms are not modified. Custom seeds and authored content are unaffected. The live terrain illustration uses only public relief and explored cells.

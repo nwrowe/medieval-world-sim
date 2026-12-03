@@ -1,6 +1,6 @@
 """Opt-in, validated cartographer overrides for a reviewed survey.
 
-Overrides are explicit coordinate paths, never applied to live saves. Terrain,
+Overrides are explicit coordinate paths, applied at realm creation. Terrain,
 hydrology and settlement IDs remain intact; optional site relocations retain IDs.
 """
 from dataclasses import replace
@@ -65,6 +65,13 @@ def apply_road_overrides(world, spec):
             used.add(key)
             landmarks.append(replace(l,id=key))
     revised = replace(world,tiles=tiles,roads=roads,landmarks=tuple(landmarks))
+    removed = spec.get("remove_sites", [])
+    if (not isinstance(removed, list) or any(not isinstance(s, str) for s in removed)
+            or len(set(removed)) != len(removed)
+            or not set(removed) <= {s.id for s in revised.sites}
+            or set(removed) & set(spec.get("sites", {}))):
+        raise ValueError("Invalid site removal")
+    revised = replace(revised, sites=tuple(s for s in revised.sites if s.id not in removed))
     if spec.get("sites"):
         from .content import apply_content, CONTENT_SCHEMA_VERSION
         changes=spec["sites"]
