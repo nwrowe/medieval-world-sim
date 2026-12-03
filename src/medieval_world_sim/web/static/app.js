@@ -2,7 +2,7 @@ import {registerCharacterElement,restoreCharacterElement,playerVisual,characterM
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
-import { createWorldViews } from "/world-views.mjs";
+import { createWorldViews, pinchMapZoom, zoomAnchorScroll } from "/world-views.mjs";
 import { createWildernessViews } from "/wilderness-views.mjs";
 import { createEconomyViews } from "/economy-views.mjs";
 import { createEconomyActions } from "/economy-actions.mjs";
@@ -1786,6 +1786,35 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
     }
   }
+
+  // Trackpad pinch maps to ctrl+wheel. Ordinary two-finger wheel scroll
+  // keeps its normal behavior; only intercept zoom over the map itself.
+  root.addEventListener("wheel", event => {
+    const map = event.target.closest?.(".terrain-map-scroll");
+    if (!map || !event.ctrlKey || !event.cancelable) return;
+    const svg = map.querySelector(".terrain-atlas-svg");
+    if (!svg) return;
+    event.preventDefault();
+    if (!event.deltaY) return;
+    const next = pinchMapZoom(mapZoom, event.deltaY, event.deltaMode, map.clientHeight);
+    if (next === mapZoom) return;
+    const before = svg.getBoundingClientRect();
+    const oldLeft = map.scrollLeft, oldTop = map.scrollTop;
+    const dimensions = svg.viewBox.baseVal;
+    mapZoom = next;
+    // Update only the SVG dimensions; no full render or network request.
+    svg.setAttribute("width", Math.round(dimensions.width * next));
+    svg.setAttribute("height", Math.round(dimensions.height * next));
+    const after = svg.getBoundingClientRect();
+    map.scrollLeft = zoomAnchorScroll(oldLeft, event.clientX - before.left, before.width, after.width);
+    map.scrollTop = zoomAnchorScroll(oldTop, event.clientY - before.top, before.height, after.height);
+    const toolbar = map.closest(".terrain-atlas")?.querySelector(".terrain-map-toolbar");
+    if (toolbar) {
+      toolbar.querySelector("[data-map-zoom]").textContent = Math.round(next * 100) + "%";
+      toolbar.querySelector('[data-ui="map-zoom-out"]').disabled = next <= 1;
+      toolbar.querySelector('[data-ui="map-zoom-in"]').disabled = next >= 4;
+    }
+  }, {passive: false});
 
   // Override the browser's awkward "part following @" error without
   // losing its native validation UI or clearing the form.

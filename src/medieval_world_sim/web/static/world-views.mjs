@@ -2,6 +2,17 @@
  * Pure markup generation over a read-only, on-demand UI context. No fetch,
  * event listeners or domain mutations live in this module.
  */
+// Precision touchpads emit ctrl+wheel on Chromium/Firefox. Normalize the
+// input before scaling so conventional Ctrl+wheel also behaves predictably.
+export function pinchMapZoom(current, deltaY, deltaMode = 0, pageHeight = 600) {
+  const pixels = deltaY * (deltaMode === 1 ? 16 : deltaMode === 2 ? pageHeight : 1);
+  return Math.min(4, Math.max(1, current * Math.exp(-pixels * .008)));
+}
+
+export function zoomAnchorScroll(scroll, pointer, before, after) {
+  return before > 0 ? scroll + pointer * (after / before - 1) : scroll;
+}
+
 export function createWorldViews(ctx) {
   const { esc, pretty, dur, disabled, button, panel, heading,
     isBusy, progress, money } = ctx;
@@ -125,7 +136,7 @@ export function createWorldViews(ctx) {
       '<span>Map zoom</span>' +
       button("−", 'data-ui="map-zoom-out" aria-label="Zoom out"'
         + disabled(zoom <= 1), "secondary") +
-      '<strong>' + Math.round(zoom * 100) + '%</strong>' +
+      '<strong data-map-zoom>' + Math.round(zoom * 100) + '%</strong>' +
       button("+", 'data-ui="map-zoom-in" aria-label="Zoom in"'
         + disabled(zoom >= 4), "secondary") +
       button("Center", 'data-ui="map-center"', "secondary") +
