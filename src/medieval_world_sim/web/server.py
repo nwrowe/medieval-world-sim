@@ -49,6 +49,7 @@ ASSETS = {
     "/economy-actions.mjs": ("economy-actions.mjs", "application/javascript; charset=utf-8"),
     "/wilderness-views.mjs": ("wilderness-views.mjs", "application/javascript; charset=utf-8"),
     "/map-terrain.mjs": ("map-terrain.mjs", "application/javascript; charset=utf-8"),
+    "/map-interactions.mjs": ("map-interactions.mjs", "application/javascript; charset=utf-8"),
     "/world-views.mjs": ("world-views.mjs", "application/javascript; charset=utf-8"),
     "/community-views.mjs": ("community-views.mjs", "application/javascript; charset=utf-8"),
     "/city-views.mjs": ("city-views.mjs", "application/javascript; charset=utf-8"),

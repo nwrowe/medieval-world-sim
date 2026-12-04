@@ -78,7 +78,17 @@ assert.match(map, /map-road-dirt.*stroke-dasharray="1.4 3.5"/);
 assert.match(map, /class="map-bridge" transform="rotate\(60.0\)"/);
 assert.match(map, /class="map-ruin"/);
 assert.match(map, /Explored: 3.2%/);
-assert.match(map, /feGaussianBlur/);
+assert.match(map, /feGaussianBlur stdDeviation="1.7"/);
+const remembered = map.match(/<g class="survey-remembered"[^>]*>(.*?)<\/g>/);
+assert.ok(remembered, "remembered fog layer must be present even without browser canvas");
+assert.match(remembered[0], /fill="#263840" opacity="\.64"/);
+assert.match(remembered[0], /pointer-events="none"/);
+// Only the one explored, out-of-sight cell should be shaded, not the
+// visible cell or any of the seven uncharted cells.
+assert.equal((remembered[1].match(/<polygon/g) || []).length, 1);
+assert.ok(map.indexOf('class="survey-towns"') < map.indexOf('class="survey-remembered"'));
+assert.ok(map.indexOf('class="survey-remembered"') < map.indexOf('class="survey-player"'));
+assert.match(map, /Explored · out of sight/);
 assert.match(views.renderHexConfirmation(), /data-ui="hex-travel-confirm">Travel<\/button>/);
 assert.match(map, /Hotlist · 1 discovered destinations/);
 assert.match(map, /Est. 12m/);

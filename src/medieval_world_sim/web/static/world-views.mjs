@@ -55,7 +55,7 @@ function cartographicLegend(atlas) {
     key("Bridge",'<rect x="-11" y="-5" width="22" height="10" rx="2" fill="#9ecbd5"/>'+mapSymbol("bridge"))+
     key("Ford",mapSymbol("ford"))+key("Your location",'<g transform="translate(0 2)">'+mapSymbol("player")+'</g>')+
     '</div><div class="map-key-exploration">'+
-    key("In sight",swatch("#9ebd78"))+key("Explored",swatch("#7b8973"))+key("Uncharted",swatch("#959c96"))+
+    key("In sight",swatch("#9ebd78"))+key("Explored · out of sight",swatch("#4d6158"))+key("Uncharted",swatch("#959c96"))+
     '<span class="map-explored"><strong>Explored: '+Number(atlas.explored_percent).toFixed(1)+'%</strong></span>'+
     '<span>Vision radius: '+atlas.sight_radius+' hexes</span><span>'+(atlas.in_wilderness?'Exploring wilderness':'In a settlement')+'</span></div></div>';
 }
@@ -117,7 +117,6 @@ export function createWorldViews(ctx) {
       const tile = tiles.get(index);
       const fill = tile ? (biomeColors[tile.biome] || "#abb08f") :
         (reliefColors[Number(tier)] || reliefColors[1]);
-      const faded = tile && !tile.visible;
       const caption = tile ? "Hex " + x + "," + y + " — " +
         tile.biome + ", " + tile.elevation_m + " m" :
         "Unexplored terrain";
@@ -128,13 +127,12 @@ export function createWorldViews(ctx) {
       return '<polygon class="' + (step ? 'hex-step-target' : '') +
         '" points="' + points(x,y) + '" fill="' + (surface ?
           'transparent' : fill) + '"' + attrs +
-        (!surface && faded ? ' opacity=".67"' : "") +
         '><title>' + esc(caption) + '</title></polygon>';
     }).join("");
     // Feather the remembered/in-sight boundary as a single composited layer,
     // not individual translucent cell outlines. Hit targets remain exact.
-    const remembered = surface ? atlas.tiles.filter(t=>!t.visible).map(t=>
-      '<polygon points="'+points(t.i%atlas.width,Math.floor(t.i/atlas.width))+'"/>').join("") : "";
+    const remembered = atlas.tiles.filter(t=>!t.visible).map(t=>
+      '<polygon points="'+points(t.i%atlas.width,Math.floor(t.i/atlas.width))+'"/>').join("");
     const point = i => hexCenter(i % atlas.width, Math.floor(i / atlas.width));
     const paved = new Set((atlas.paved_edges || []).map(e=>e.join(",")));
     const roadlines = roadPaths(atlas.roads.filter(e=>!paved.has(e.join(","))),point);
@@ -187,16 +185,18 @@ export function createWorldViews(ctx) {
     const svg = '<svg class="terrain-atlas-svg" viewBox="0 0 ' + width + ' ' + height +
       '" width="' + Math.round(width * zoom) + '" height="' +
       Math.round(height * zoom) +
-      '" aria-label="Exploration map with unknown terrain shown in gray">' +
-      '<defs><filter id="map-remembered-soft-edge" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.7"/></filter></defs>' +
+      '" aria-label="Exploration map. In-sight terrain is bright, remembered terrain is shaded, and uncharted terrain is gray.">' +
+      '<defs><filter id="map-remembered-soft-edge" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="1.7"/></filter></defs>' +
       (surface ? '<image href="' + surface + '" width="' + width + '" height="' + height + '" preserveAspectRatio="none" pointer-events="none"/>' : '') +
       '<g class="survey-details" pointer-events="none">' + decor + '</g>' +
-      (remembered ? '<g class="survey-remembered" fill="#46504b" opacity=".34" filter="url(#map-remembered-soft-edge)" pointer-events="none">'+remembered+'</g>' : '') +
       '<g class="survey-hexes">' + hexes + '</g>' +
       '<g fill="none" stroke="#347d94" stroke-linecap="round" pointer-events="none">' + rivers + '</g>' +
       '<g class="survey-roads">' + roadInk(roadlines,false) + roadInk(pavedlines,true) + '</g>' +
       '<g class="survey-sites">' + sites + '</g>' +
       '<g class="survey-towns">' + towns + '</g>' +
+      // Shade roads, buildings and vegetation together, but keep the player pin
+      // and hit testing clear. The group opacity is composited only once.
+      (remembered ? '<g class="survey-remembered" fill="#263840" opacity=".64" filter="url(#map-remembered-soft-edge)" pointer-events="none">'+remembered+'</g>' : '') +
       '<g class="survey-player" transform="'+mapMarkerTransform(atlas)+'">'+
       mapSymbol("player")+'<title>Your current position</title></g></svg>';
     return '<section class="terrain-atlas" aria-label="Oathmere exploration map">' +

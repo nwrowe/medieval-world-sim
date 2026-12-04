@@ -1645,3 +1645,7 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
   .shell:has(.map-journey-slot) .activity-strip { display:flex; min-height:34px; }
   .shell:has(.map-journey-slot) .activity-strip:empty { border-color:transparent; }
 }
+
+/* Use the grab affordance without changing the normal click targets. */
+.terrain-map-scroll .terrain-atlas-svg { cursor:grab; user-select:none; -webkit-user-select:none; }
+.terrain-map-scroll.is-panning, .terrain-map-scroll.is-panning * { cursor:grabbing!important; }

@@ -3,6 +3,7 @@ import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
 import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform } from "/world-views.mjs";
+import { installMapDrag } from "/map-interactions.mjs";
 import { createWildernessViews } from "/wilderness-views.mjs";
 import { createEconomyViews } from "/economy-views.mjs";
 import { createEconomyActions } from "/economy-actions.mjs";
@@ -135,6 +136,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   let mapZoom = 2.5;
   let forceMapCenter = false;
+  let mapFollowPlayer = true;
+  const mapDrag = installMapDrag(root, window, () => { mapFollowPlayer = false; });
   let mapPollBusy = false;
   let mapMutation = 0;
   let lastMapPollAt = 0;
@@ -1780,7 +1783,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const map = root.querySelector(".terrain-map-scroll");
     if (map && state && state.world_map) {
       const hex = state.world_map.position.join(",");
-      if (!oldScroll || hex !== lastMapHex || forceMapCenter) {
+      if (!oldScroll) mapFollowPlayer = true;
+      if (!oldScroll || (mapFollowPlayer && hex !== lastMapHex) || forceMapCenter) {
         forceMapCenter = false;
         const marker = map.querySelector(".survey-player");
         if (marker) {
@@ -1789,11 +1793,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           map.scrollLeft += point.left + point.width / 2 - frame.left - frame.width / 2;
           map.scrollTop += point.top + point.height / 2 - frame.top - frame.height / 2;
         }
-        lastMapHex = hex;
       } else if (oldScroll) {
         map.scrollLeft = oldScroll[0];
         map.scrollTop = oldScroll[1];
       }
+      lastMapHex = hex;
     }
   }
 
@@ -2410,7 +2414,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       case "map-zoom-out":
         mapZoom = Math.max(1, Math.round((mapZoom - .5) * 10) / 10);
         forceMapCenter = true; render(); break;
-      case "map-center": forceMapCenter = true; render(); break;
+      case "map-center": mapFollowPlayer = true; forceMapCenter = true; render(); break;
       case "travel":
       case "map-travel": {
         const city = state.cities.find(c => c.id === element.dataset.target);
@@ -2629,7 +2633,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   async function refreshTravelMap() {
     if (!state || !state.started ||
         (!state.player.destination && !mapTravelSettlePending) ||
-        (tab !== "world" && !mapTravelSettlePending) || pending || mapPollBusy || offline || authNeeded)
+        (tab !== "world" && !mapTravelSettlePending) || pending || mapPollBusy || offline || authNeeded || mapDrag.isEngaged())
       return;
     const now = Date.now();
     const cadence = state.dev_travel_seconds ? 950 : 2500;
@@ -2640,7 +2644,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const actorId = state.actor_id;
     try {
       const latest = await request("/api/state");
-      if (!state || pending || mutation !== mapMutation || state.actor_id !== actorId ||
+      if (!state || pending || mapDrag.isEngaged() || mutation !== mapMutation || state.actor_id !== actorId ||
           latest.actor_id !== actorId || (tab !== "world" && !mapTravelSettlePending) || !latest.started)
         return;
       const priorAtlas = state.world_map;
@@ -2683,8 +2687,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
             moveMapMarker(marker, atlas, previousTransform);
             const frame = updated.getBoundingClientRect();
             const point = marker.getBoundingClientRect();
-            if (point.left < frame.left + 30 || point.right > frame.right - 30 ||
-                point.top < frame.top + 30 || point.bottom > frame.bottom - 30) {
+            if (mapFollowPlayer && (point.left < frame.left + 30 || point.right > frame.right - 30 ||
+                point.top < frame.top + 30 || point.bottom > frame.bottom - 30)) {
               updated.scrollLeft += point.left + point.width / 2 - frame.left - frame.width / 2;
               updated.scrollTop += point.top + point.height / 2 - frame.top - frame.height / 2;
             }
