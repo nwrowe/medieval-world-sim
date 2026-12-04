@@ -203,6 +203,7 @@ class WorldEngine:
     @property
     def total_gold(self) -> int:
         return (self.crown_gold + self.state.contract_escrow_gold
+                + sum(c.reward for c in self.state.caravan_escorts.values())
                 + sum(a.gold for a in self.actors.values())
                 + sum(c.gold for c in self.companies.values())
                 + sum(city.household_gold for city in self.cities.values())
@@ -315,6 +316,14 @@ class WorldEngine:
     @atomic_action
     def cancel_travel(self, actor_id: str) -> None:
         self.travel.cancel(actor_id)
+
+    @atomic_action
+    def escort_caravan(self, actor_id: str, caravan_id: str) -> dict:
+        return self.caravans.accept(actor_id, caravan_id)
+
+    @atomic_action
+    def abandon_escort(self, actor_id: str) -> None:
+        self.caravans.abandon(actor_id)
 
     @atomic_action
     def advance(self, minutes: int) -> None:

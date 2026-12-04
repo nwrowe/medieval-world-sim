@@ -110,7 +110,7 @@ def player_map_marker(world, actor) -> dict:
     """Presentation only: current marker and the remainder of its known leg.
 
     The server's integer-minute hex, discovery and arrival rules are unchanged.
-    No directions beyond the current leg are exposed to the browser.
+    At most one extra already-known leg bridges a delayed clock event.
     """
     marker = marker_center(current_hex(world, actor))
     motion = None
@@ -127,6 +127,11 @@ def player_map_marker(world, actor) -> dict:
                 marker = [a + (b - a) * fraction for a, b in zip(marker, target)]
                 motion = {"minute": world.minute, "end_minute": leg_start + duration,
                           "target": target}
+                if (index + 2 < len(travel.route_hexes)
+                        and travel.route_hexes[index+2][1] * world.geography.width
+                        + travel.route_hexes[index+2][0] in actor.explored_hexes):
+                    motion["next"] = {"end_minute": leg_start + duration + travel.route_durations[index+1],
+                                      "target": marker_center(travel.route_hexes[index+2])}
     return {"marker_position": marker, "marker_motion": motion}
 
 
@@ -212,6 +217,8 @@ def map_projection(world, actor: entities.Actor) -> dict:
     return {
         "steps": steps, "journey": journey,
         "caravans": world.caravans.visible(actor, visible),
+        "escort": world.caravans.assignment(actor),
+        "departures": world.caravans.upcoming(actor),
         "explored_percent": explored_percent,
         "width": geography.width, "height": geography.height, "cell_km": geography.cell_km,
         "relief": public_relief(geography),

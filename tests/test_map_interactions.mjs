@@ -113,3 +113,12 @@ assert.deepEqual(mapMarkerPosition(contact,null,1000),[0,0]);
 assert.deepEqual(mapMarkerPosition({...contact,marker_motion:null},
   {minute:10,tick_ms:1000,elapsed_ms:0,receivedAt:0},500),[0,0]);
 console.log("Map markers interpolate continuously in accelerated and real-time clocks and stop at server bounds.");
+// A known next leg bridges a delayed server update without pausing at corners.
+const turning={marker_position:[0,0],marker_motion:{minute:10,end_minute:11,
+  target:[1,0],next:{end_minute:13,target:[1,1]}}};
+const turnClock={minute:10,tick_ms:1000,elapsed_ms:0,receivedAt:0};
+assert.deepEqual(mapMarkerPosition(turning,turnClock,1000),[1,0]);
+assert.deepEqual(mapMarkerPosition(turning,turnClock,1500),[1,.25]);
+assert.deepEqual(mapMarkerPosition(turning,turnClock,3000),[1,.5]);
+assert.deepEqual(mapMarkerPosition({...turning,marker_motion:{...turning.marker_motion,next:null}},
+  turnClock,1500),[1,0]);

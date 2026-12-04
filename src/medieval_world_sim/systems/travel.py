@@ -170,7 +170,7 @@ class TravelSystem:
         """Publicly selectable destinations and precise authoritative costs."""
         if actor.destination is not None or actor.hp <= 0 or actor.defeated_until is not None:
             return []
-        if any(actor.id in (d.attacker_id, d.defender_id)
+        if any(actor.id in (d.attacker_id, d.defender_id, *d.assistants)
                for d in self.world.state.duels.values()):
             return []
         destinations = self.selectable_hexes(actor)
@@ -235,20 +235,27 @@ class TravelSystem:
             return 0
         return self.plan_hex_journey(actor, target)[0]
 
-    def _start(self, actor, target, city=None):
+    def ensure_available(self, actor):
         if actor.destination is not None:
             raise ActionError("Stop or finish your current journey first")
         if actor.hp <= 0 or actor.defeated_until is not None:
             raise ActionError("Cannot travel while recovering")
-        if any(actor.id in (d.attacker_id, d.defender_id)
+        if any(actor.id in (d.attacker_id, d.defender_id, *d.assistants)
                for d in self.world.state.duels.values()):
             raise ActionError("Finish your duel before traveling")
         load = sum(actor.inventory.values()) + len(actor.gear_ids)
         capacity = self.world.housing_system.travel_cargo_limit(actor)
         if load > capacity:
             raise ActionError(f"Travel cargo limit is {capacity} units; carrying {load}")
+
+    def _start(self, actor, target, city=None, *, wait=0):
+        self.ensure_available(actor)
         time, path = self.plan_hex_journey(actor, target)
         durations = self.durations(actor, path)
+        if wait:
+            path += (target,)
+            durations += (wait,)
+            time += wait
         if any(actor.id in war.present and war.status == "live"
                for war in self.world.state.wars.values()):
             self.world.war_system.leave(actor.id, walking=True)
@@ -288,6 +295,11 @@ class TravelSystem:
         return self._start(actor, (town.x, town.y), destination)
 
     def stop(self, actor_id):
+        if actor_id in self.world.state.caravan_escorts:
+            return self.world.caravans.abandon(actor_id)
+        return self._stop(actor_id)
+
+    def _stop(self, actor_id):
         actor = self.world._actor(actor_id)
         if actor.destination is None:
             raise ActionError("No journey to stop")
@@ -336,6 +348,7 @@ class TravelSystem:
         )
         boundaries = set(range((self.world.minute // HOUR + 1) * HOUR, end + 1, HOUR))
         boundaries.update(time for time, _ in arrivals)
+        boundaries.update(self.world.caravans.boundaries(start_minute, end))
         boundaries.update(record[2] for record in self.world.state.active_contracts.values()
                           if start_minute < record[2] <= end)
         for moment in sorted(boundaries):
@@ -353,9 +366,8 @@ class TravelSystem:
             for a in self.world.actors.values():
                 if a.destination is not None:
                     reveal_travel_progress(self.world, a)
-            for arrival, actor_id in arrivals:
-                if arrival == moment:
-                    a = self.world.actors[actor_id]
+            for actor_id, a in sorted(self.world.actors.items()):
+                if a.arrival_minute == moment:
                     if a.travel.hex_target is not None:
                         target = a.travel.hex_target
                         a.wilderness_hex = target
@@ -378,6 +390,7 @@ class TravelSystem:
                     a.travel.route_durations = ()
                     a.travel.route_revealed_index = 0
                     a.travel.hex_target = None
+            self.world.caravans.settle(moment)
         # Regeneration is computed from elapsed discrete world-minute boundaries
         # and is independent of whether time is advanced in one or many steps.
         regen_ticks = end // STAMINA_REGEN_MINUTES - start_minute // STAMINA_REGEN_MINUTES

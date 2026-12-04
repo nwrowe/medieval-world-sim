@@ -139,6 +139,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let mapFollowPlayer = true;
   let selectedCaravanId = null;
   let caravanRefreshPending = false;
+  let caravanClickHeld = false;
   const mapDrag = installMapDrag(root, window, () => { mapFollowPlayer = false; });
   let mapPollBusy = false;
   let mapMutation = 0;
@@ -521,10 +522,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     pending = true;
     mapMutation++;
     const journeyCommand = path === "/api/action" &&
-      ["explore_hex", "travel", "stop_travel", "resume_travel", "cancel_travel"].includes(body?.action);
+      ["explore_hex", "travel", "stop_travel", "resume_travel", "cancel_travel", "escort_caravan", "abandon_escort"].includes(body?.action);
     // Do not tear down the map before a journey command returns.
     if (journeyCommand) {
-      for (const el of root.querySelectorAll(".journey button, .map-hotlist button, .travel-route-preview button"))
+      for (const el of root.querySelectorAll(".journey button, .map-hotlist button, .travel-route-preview button, .caravan-inspector button"))
         el.disabled = true;
     } else render();
     try {
@@ -1020,7 +1021,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const location = (state.cities || []).find(c => c.id === p.city);
     const goalCity = (state.cities || []).find(c => c.id === p.destination);
     const inWilderness = Boolean(state.world_map?.in_wilderness);
-    const place = p.destination ?
+    const place = state.world_map?.escort ? (state.world_map.escort.phase === "escorting" ? "Escorting caravan" : "Caravan rendezvous") : p.destination ?
       (p.hex_target ? "Exploring the wilderness" :
         "En route to " + (goalCity ? goalCity.name : pretty(p.destination))) :
       inWilderness ? "Wilderness" :
@@ -1215,7 +1216,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   // View modules receive a narrow interface rather than owning networking,
   // action execution or the mutable simulation state.
   const { renderWorld, renderTravelConfirmation, renderHexConfirmation,
-    renderCaravanMarkers, renderCaravanInspector, renderMarket, renderMagic, renderHome } =
+    renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderJourneyControls, renderMarket, renderMagic, renderHome } =
     createWorldViews({
       getState: () => state,
       getPending: () => pending,
@@ -1456,6 +1457,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         Object.assign(state.world_map, update.player_map_marker);
       if (Array.isArray(update.caravans) && state.world_map) {
         state.world_map.caravans = update.caravans;
+        caravanRefreshPending = true;
+      }
+      if (state.world_map && "caravan_escort" in update) {
+        state.world_map.escort = update.caravan_escort;
+        caravanRefreshPending = true;
+      }
+      if (state.world_map && "caravan_departures" in update) {
+        state.world_map.departures = update.caravan_departures;
         caravanRefreshPending = true;
       }
       if ("next_world_tick_seconds" in update) {
@@ -2396,6 +2405,22 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         caravanRefreshPending = true;
         refreshCaravanMap();
         break;
+      case "caravan-escort":
+        if (!isBusy() && !state.world_map?.escort) {
+          hexIntent = travelIntent = null;
+          selectedCaravanId = element.dataset.caravanId;
+          action("escort_caravan", {caravan_id:element.dataset.caravanId}, null);
+        }
+        break;
+      case "caravan-abandon":
+        if (!pending && state.world_map?.escort) {
+          requestConfirmation({
+            title:"Abandon caravan escort?",
+            description:"You will stop at your current location and forfeit the delivery payment.",
+            button:"Abandon escort",command:"abandon_escort",params:{},success:"Escort abandoned"
+          });
+        }
+        break;
       case "caravan-close":
         selectedCaravanId = null;
         caravanRefreshPending = true;
@@ -2679,7 +2704,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
 
   function refreshCaravanMap() {
-    if (!caravanRefreshPending || tab !== "world" || mapDrag.isEngaged()) return;
+    if (!caravanRefreshPending || tab !== "world" || mapDrag.isEngaged() || caravanClickHeld || pending) return;
     const layer = root.querySelector(".survey-caravans");
     if (!layer || !state?.world_map) return;
     const contacts = state.world_map.caravans || [];
@@ -2709,13 +2734,42 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const slot = root.querySelector(".caravan-inspector-slot");
     const markup = renderCaravanInspector();
     if (slot && slot.innerHTML !== markup) slot.innerHTML = markup;
+    const departures = root.querySelector(".caravan-departures");
+    const rows = departures?.querySelector("[data-caravan-departures]");
+    if (rows) {
+      const next = renderCaravanDepartures();
+      if (rows.innerHTML !== next) rows.innerHTML = next;
+      departures.hidden = !next;
+    }
+    const toolbar = root.querySelector(".map-journey-slot");
+    const escort = state.world_map.escort;
+    const phase = escort ? escort.id + ":" + escort.phase + ":" + escort.destination : "";
+    if (toolbar && toolbar.dataset.escortPhase !== phase) {
+      // Do not replace an ordinary travel confirmation on unrelated updates.
+      if (escort || toolbar.dataset.escortPhase) toolbar.innerHTML = renderJourneyControls();
+      toolbar.dataset.escortPhase = phase;
+      if (escort?.phase === "escorting") root.querySelector(".survey-active-hex")?.remove();
+      refreshJourneyProgress();
+    }
     caravanRefreshPending = false;
   }
+
+  // A live countdown may change during a pointer press on an inspector
+  // button. Keep that exact element alive through the click.
+  root.addEventListener("pointerdown", event => {
+    if (event.target.closest?.(".caravan-inspector,.caravan-departures,.map-journey-slot"))
+      caravanClickHeld = true;
+  }, true);
+  for (const type of ["pointerup","pointercancel","blur"])
+    window.addEventListener(type, () => {
+      caravanClickHeld = false;
+      requestAnimationFrame(refreshCaravanMap);
+    });
 
   async function refreshTravelMap() {
     if (!state || !state.started ||
         (!state.player.destination && !mapTravelSettlePending) ||
-        (tab !== "world" && !mapTravelSettlePending) || pending || mapPollBusy || offline || authNeeded || mapDrag.isEngaged())
+        (tab !== "world" && !mapTravelSettlePending) || pending || mapPollBusy || offline || authNeeded || mapDrag.isEngaged() || caravanClickHeld)
       return;
     const now = Date.now();
     const cadence = state.dev_travel_seconds ? 950 : 2500;
@@ -2726,7 +2780,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const actorId = state.actor_id;
     try {
       const latest = await request("/api/state");
-      if (!state || pending || mapDrag.isEngaged() || mutation !== mapMutation || state.actor_id !== actorId ||
+      if (!state || pending || mapDrag.isEngaged() || caravanClickHeld || mutation !== mapMutation || state.actor_id !== actorId ||
           latest.actor_id !== actorId || (tab !== "world" && !mapTravelSettlePending) || !latest.started)
         return;
       const priorAtlas = state.world_map;
@@ -2742,6 +2796,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         // A newer scoped stream may already have the freshest caravan contacts.
         state.world_map = {...latest.world_map,
           caravans: state.world_map.caravans ?? latest.world_map.caravans,
+          departures: state.world_map.departures ?? latest.world_map.departures,
+          escort: state.world_map.escort,
           marker_position: state.world_map.marker_position,
           marker_motion: state.world_map.marker_motion};
       }

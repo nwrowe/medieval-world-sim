@@ -1679,3 +1679,14 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 .caravan-inspector-stats, .caravan-cargo { display:flex; flex-wrap:wrap; gap:5px 12px; padding-top:7px; }
 .caravan-cargo { margin-top:7px; border-top:1px solid #6f826e; color:#dbe6d5; }
 .caravan-cargo strong, .caravan-inspector-stats strong { color:#ffe2a9; }
+
+/* Keep the proposed destination distinct from temporary hover outlines. */
+.terrain-atlas .survey-active-hex {
+  stroke:#fff6a2; stroke-width:2; stroke-dasharray:1.4 2.9;
+  stroke-linecap:round; filter:drop-shadow(0 0 1px #253a31);
+  pointer-events:none;
+}
+.caravan-escort-options { border-top:1px solid #9c94676b; margin-top:9px; padding-top:7px; }
+.caravan-escort-options p { margin:3px 0 6px; }
+.caravan-escort-options .button { width:100%; }
+.caravan-departures { margin-top:12px; }

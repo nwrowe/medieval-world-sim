@@ -82,6 +82,8 @@ def current_rows(world) -> list[tuple[str, str, str, str, str, int]]:
     # finishes; escrow remains an actual gold holding in the durable ledger.
     add("escrow", "civic-contracts", "", "gold", "gold",
         world.state.contract_escrow_gold)
+    for actor_id, contract in world.state.caravan_escorts.items():
+        add("escrow", "caravan:" + contract.trip_id, actor_id, "gold", "gold", contract.reward)
     for actor in world.actors.values():
         add("actor", actor.id, "", "gold", "gold", actor.gold)
         bag("actor", actor.id, "", actor.inventory)

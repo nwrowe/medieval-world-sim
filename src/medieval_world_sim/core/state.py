@@ -1,7 +1,7 @@
 """Single owned mutable state aggregate for the generated realm engine."""
 from dataclasses import dataclass, field
 
-from .entities import Actor, Company, Offer, WorldEvent, DuelState
+from .entities import Actor, Company, Offer, WorldEvent, DuelState, EscortContract
 from .cities import CityState
 from ..equipment import GearItem
 from ..systems.curriculum import CourseEnrollment
@@ -57,3 +57,4 @@ class WorldState:
     active_contracts: dict[str, tuple[str, str, int, int]] = field(default_factory=dict)
     contract_last_started: dict[str, dict[str, int]] = field(default_factory=dict)
     contract_escrow_gold: int = 0
+    caravan_escorts: dict[str, EscortContract] = field(default_factory=dict)

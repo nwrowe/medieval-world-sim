@@ -48,6 +48,7 @@ ASSETS = {
     "/economy-views.mjs": ("economy-views.mjs", "application/javascript; charset=utf-8"),
     "/economy-actions.mjs": ("economy-actions.mjs", "application/javascript; charset=utf-8"),
     "/wilderness-views.mjs": ("wilderness-views.mjs", "application/javascript; charset=utf-8"),
+    "/map-terrain-worker.mjs": ("map-terrain-worker.mjs", "application/javascript; charset=utf-8"),
     "/map-terrain.mjs": ("map-terrain.mjs", "application/javascript; charset=utf-8"),
     "/map-interactions.mjs": ("map-interactions.mjs", "application/javascript; charset=utf-8"),
     "/world-views.mjs": ("world-views.mjs", "application/javascript; charset=utf-8"),
@@ -126,7 +127,7 @@ class GameHandler(BaseHTTPRequestHandler):
         # iframe. Its ancestor chain may include changing Google domains, so
         # iframe support must be an explicit local-only opt-in.
         csp = ("default-src 'self'; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
-               "connect-src 'self'; img-src 'self' data:; object-src 'none'; "
+               "connect-src 'self'; worker-src 'self'; img-src 'self' data:; object-src 'none'; "
                "base-uri 'none'")
         if not self.server.colab_preview:
             csp += "; frame-ancestors 'none'"

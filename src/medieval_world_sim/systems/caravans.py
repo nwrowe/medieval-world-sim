@@ -1,19 +1,20 @@
 """Phase 9C.1: autonomous, deterministic merchant traffic.
 
 A trip is an immutable consignment with a stable ID, manifest and departure.
-The durable world minute determines which trips are active, so replay and
-checkpoints need no new fields yet. Later escort/raid phases can persist
-changes against the same trip IDs. No cargo is credited to a market or player
-until those mechanics are implemented.
+The durable world minute determines which trips are active. Paid escort
+commitments persist against these trip IDs; no cargo is credited to a market
+or player until cargo settlement is implemented.
 """
 from __future__ import annotations
 
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import blake2b
 from itertools import accumulate
 
 from ..catalog import CAPITAL, CITIES, GOODS, GEOGRAPHY_FINGERPRINT
+from ..core.entities import EscortContract
+from ..errors import ActionError
 from ..core.exploration import current_hex, nearby_indices, sight_radius, marker_center
 
 
@@ -177,7 +178,14 @@ class CaravanSystem:
                 motion = {"minute": self.world.minute,
                           "end_minute": trip.departure_minute + trip.lane.leg_ends[leg],
                           "target": marker_center(following)}
+                # One extra *visible* leg avoids a brief freeze at a hex
+                # boundary while the next authoritative event is in flight.
+                if leg + 1 < len(trip.lane.leg_ends) and index(trip.lane.path[leg+2]) in seen:
+                    motion["next"] = {"end_minute": trip.departure_minute + trip.lane.leg_ends[leg+1],
+                                      "target": marker_center(trip.lane.path[leg+2])}
+            slots, escort = self._quote(actor, trip, seen)
             result.append({
+                "slots": slots, "escort": escort,
                 "id": trip.id, "name": trip.name, "tier": trip.tier,
                 "origin": city_name(trip.lane.origin),
                 "destination": city_name(trip.lane.destination),
@@ -186,3 +194,297 @@ class CaravanSystem:
                 "remaining_minutes": trip.arrival_minute - self.world.minute,
             })
         return sorted(result, key=lambda item: item["id"])
+
+    # 9C.2: the consignment stays immutable; paid escort assignments are
+    # ordinary durable player commitments backed by the origin's actual gold.
+    def _trip_for(self, contract):
+        lane = next((l for l in self.lanes()
+                    if (l.origin, l.destination) == (contract.origin, contract.destination)), None)
+        if (lane is None or type(contract.departure) is not int or
+                contract.departure < lane.phase or
+                (contract.departure - lane.phase) % lane.period):
+            raise AssertionError("Invalid caravan lane or departure")
+        return self.trip(lane, contract.departure)
+
+    @staticmethod
+    def reward(trip, join):
+        # Pay for remaining physical distance, not the approach or waiting
+        # time. A partial current leg counts proportionally; different terrain
+        # speeds do not change the contracted distance rate.
+        elapsed = max(0, join - trip.departure_minute)
+        index = bisect_right(trip.lane.leg_ends, elapsed)
+        if index >= len(trip.lane.leg_ends):
+            return 0
+        start = trip.lane.leg_ends[index-1] if index else 0
+        duration = trip.lane.leg_ends[index] - start
+        eighths = ((len(trip.lane.leg_ends)-index-1)*duration
+                   + trip.lane.leg_ends[index]-elapsed) * (trip.tier+1)
+        denominator = 8 * duration
+        return (eighths + denominator - 1) // denominator
+
+    def slots(self, trip):
+        occupied = sum(c.trip_id == trip.id for c in self.world.state.caravan_escorts.values())
+        return max(0, trip.tier + 1 - occupied)
+
+    def _eligible(self, actor):
+        if actor.id in self.world.state.caravan_escorts or actor.kind != "human":
+            return False
+        try:
+            self.world.travel.ensure_available(actor)
+        except ActionError:
+            return False
+        return True
+
+    def intercept_plan(self, actor, trip, seen):
+        """Earliest physical meeting before a convoy leaves a known sight hex.
+
+        Search only its contiguous currently visible route prefix, and route
+        the player exclusively through explored terrain with existing costs.
+        The player can head it off and wait instead of chasing stale markers.
+        """
+        now = self.world.minute
+        index = bisect_right(trip.lane.leg_ends, now - trip.departure_minute)
+        width = self.world.geography.width
+        candidates = []
+        for i in range(index, len(trip.lane.leg_ends)):
+            point = trip.lane.path[i]
+            if point[1] * width + point[0] not in seen:
+                break
+            enter = trip.departure_minute + (trip.lane.leg_ends[i-1] if i else 0)
+            leave = trip.departure_minute + trip.lane.leg_ends[i]
+            candidates.append((point, enter, leave))
+        if not candidates:
+            return None
+        start = current_hex(self.world, actor)
+        costs, previous = self.world.travel.terrain_routes(
+            actor, {p for p, _, _ in candidates}, known_only=True)
+        choices = []
+        for point, enter, leave in candidates:
+            if point not in costs:
+                continue
+            route = self.world.travel._path(start, point, previous)
+            walk = sum(self.world.travel.durations(actor, route))
+            meet = max(now + walk, enter)
+            if meet < leave:  # On the departure boundary the convoy is already gone.
+                choices.append((meet, walk, point))
+        if not choices:
+            return None
+        meet, walk, point = min(choices)
+        return {"target": list(point), "meet_minute": meet,
+                "walk_minutes": walk, "meet_minutes": meet - now,
+                "reward": self.reward(trip, meet)}
+
+    def _quote(self, actor, trip, seen, *, scheduled=False):
+        slots = self.slots(trip)
+        plan = None
+        if slots and self._eligible(actor):
+            if scheduled:
+                plan = {"target": list(trip.lane.path[0]), "meet_minute": trip.departure_minute,
+                        "walk_minutes": 0, "meet_minutes": trip.departure_minute - self.world.minute,
+                        "reward": self.reward(trip, trip.departure_minute)}
+            else:
+                plan = self.intercept_plan(actor, trip, seen)
+            if plan and self.world.cities[trip.lane.origin].gold < plan["reward"]:
+                plan = None
+        return slots, plan
+
+    def _city_name(self, actor, city):
+        return CITIES[city].name if city in actor.discovered_cities else "Unknown settlement"
+
+    def upcoming(self, actor):
+        """Next departures from the actual settlement; no remote reservation."""
+        if actor.wilderness_hex is not None or actor.destination is not None or actor.kind != "human":
+            return []
+        now = self.world.minute
+        result = []
+        for lane in self.lanes():
+            if lane.origin != actor.city:
+                continue
+            departure = lane.phase if now < lane.phase else (
+                lane.phase + ((now - lane.phase) // lane.period + 1) * lane.period)
+            trip = self.trip(lane, departure)
+            slots, plan = self._quote(actor, trip, set(), scheduled=True)
+            result.append({"id": trip.id, "name": trip.name, "tier": trip.tier,
+                           "destination": self._city_name(actor, lane.destination),
+                           "departure_minute": departure,
+                           "departure_in": departure - now, "duration": lane.duration,
+                           "slots": slots, "escort": plan})
+        return sorted(result, key=lambda x: (x["departure_minute"], x["id"]))
+
+    def assignment(self, actor):
+        c = self.world.state.caravan_escorts.get(actor.id)
+        if not c:
+            return None
+        now = self.world.minute
+        trip = self._trip_for(c)
+        phase = c.phase
+        if phase == "pending":
+            phase = "approaching" if now < c.walk_end else "waiting"
+        return {"id": c.trip_id, "name": trip.name, "tier": trip.tier,
+                "phase": phase, "reward": c.reward,
+                "destination": self._city_name(actor, c.destination),
+                "rendezvous": list(c.rendezvous), "join_minute": c.join_minute,
+                "arrival_minute": c.arrival_minute, "walk_end": c.walk_end}
+
+    def accept(self, actor_id, caravan_id):
+        world = self.world
+        actor = world._actor(actor_id)
+        if type(caravan_id) is not str or len(caravan_id) > 64:
+            raise ActionError("Invalid caravan")
+        if not self._eligible(actor):
+            raise ActionError("Finish your current activity before accepting an escort")
+        now = world.minute
+        seen = nearby_indices(world.geography, *current_hex(world, actor),
+                              sight_radius(world, actor)) & actor.explored_hexes
+        trip = next((t for t in self.active_trips() if t.id == caravan_id), None)
+        if trip:
+            point, _, _ = trip.position(now)
+            if point[1] * world.geography.width + point[0] not in seen:
+                raise ActionError("Caravan is no longer in sight")
+            slots, plan = self._quote(actor, trip, seen)
+        else:
+            departure = next((entry for entry in self.upcoming(actor)
+                              if entry["id"] == caravan_id), None)
+            if not departure:
+                raise ActionError("Caravan is no longer available")
+            trip = next(self.trip(lane, departure["departure_minute"]) for lane in self.lanes()
+                        if lane.origin == actor.city and
+                        self.trip(lane, departure["departure_minute"]).id == caravan_id)
+            slots, plan = departure["slots"], departure["escort"]
+        if not slots:
+            raise ActionError("All escort slots are taken")
+        if not plan:
+            raise ActionError("No reachable or funded rendezvous; try another caravan")
+        meet = plan["meet_minute"]
+        point = tuple(plan["target"])
+        reward = plan["reward"]
+        # Walk the normal route, then wait at its endpoint if we arrive early.
+        # A zero-distance hold is the only deliberate repeated route hex.
+        walk_end = now + plan["walk_minutes"]
+        if plan["walk_minutes"]:
+            actual = world.travel._start(actor, point, wait=meet-walk_end)
+            if actual != meet-now:
+                raise AssertionError("Rendezvous route changed during acceptance")
+        if meet > walk_end and not plan["walk_minutes"]:
+            travel = actor.travel
+            if any(actor.id in war.present and war.status == "live"
+                   for war in world.state.wars.values()):
+                world.war_system.leave(actor.id, walking=True)
+            travel.departure_minute = now
+            travel.route_hexes = (point, point)
+            travel.route_durations = (meet - walk_end,)
+            travel.route_revealed_index = 0
+            travel.hex_target = point
+            travel.paused_target = travel.paused_city = None
+            actor.destination = actor.city
+            actor.arrival_minute = meet
+        world.cities[trip.lane.origin].gold -= reward
+        world.state.caravan_escorts[actor.id] = EscortContract(
+            trip.id, trip.lane.origin, trip.lane.destination, trip.departure_minute,
+            point, meet, walk_end, trip.arrival_minute, reward, "pending")
+        world._emit("caravan_escort_accepted", actor.id, trip.id, reward, meet)
+        if meet == now:
+            self._attach(actor, world.state.caravan_escorts[actor.id])
+        return self.assignment(actor)
+
+    def _attach(self, actor, c):
+        world = self.world
+        trip = self._trip_for(c)
+        index = bisect_right(trip.lane.leg_ends, world.minute - trip.departure_minute)
+        if (index >= len(trip.lane.leg_ends) or actor.destination is not None or
+                current_hex(world, actor) != trip.lane.path[index] or not self._eligible_at_join(actor)):
+            self.abandon(actor.id)
+            return
+        # Follow the actual convoy's current leg and subsequent road legs.
+        # No teleport to another hex; prior legs are never revealed.
+        if any(actor.id in war.present and war.status == "live"
+               for war in world.state.wars.values()):
+            world.war_system.leave(actor.id, walking=True)
+        start = trip.lane.leg_ends[index-1] if index else 0
+        leg_ends = (start, *trip.lane.leg_ends[index:])
+        travel = actor.travel
+        travel.departure_minute = trip.departure_minute + start
+        travel.route_hexes = trip.lane.path[index:]
+        travel.route_durations = tuple(b-a for a,b in zip(leg_ends, leg_ends[1:]))
+        travel.route_revealed_index = 0
+        travel.hex_target = None
+        travel.paused_target = travel.paused_city = None
+        actor.destination = trip.lane.destination
+        actor.arrival_minute = trip.arrival_minute
+        world.state.caravan_escorts[actor.id] = replace(c, phase="escorting")
+        world._emit("caravan_escort_joined", actor.id, trip.id)
+
+    def _eligible_at_join(self, actor):
+        try:
+            self.world.travel.ensure_available(actor)
+        except ActionError:
+            return False
+        return True
+
+    def abandon(self, actor_id):
+        world = self.world
+        c = world.state.caravan_escorts.get(actor_id)
+        if not c:
+            raise ActionError("No caravan escort to abandon")
+        actor = world._actor(actor_id)
+        if actor.destination is not None:
+            world.travel._stop(actor_id)
+        actor.travel.paused_city = actor.travel.paused_target = None
+        del world.state.caravan_escorts[actor_id]
+        world.cities[c.origin].gold += c.reward
+        world._emit("caravan_escort_abandoned", actor_id, c.trip_id)
+        return {"position": current_hex(world, actor)}
+
+    def boundaries(self, start, end):
+        return {t for c in self.world.state.caravan_escorts.values()
+                for t in (c.join_minute, c.arrival_minute) if start < t <= end}
+
+    def settle(self, minute):
+        world = self.world
+        for actor_id, c in sorted(tuple(world.state.caravan_escorts.items())):
+            actor = world.actors[actor_id]
+            if c.phase == "pending" and c.join_minute == minute:
+                self._attach(actor, c)
+            elif c.phase == "escorting" and c.arrival_minute == minute:
+                if actor.destination is not None or actor.city != c.destination or actor.wilderness_hex is not None:
+                    self.abandon(actor_id)
+                    continue
+                del world.state.caravan_escorts[actor_id]
+                actor.gold += c.reward
+                world._emit("caravan_escort_completed", actor_id, c.trip_id, c.reward)
+
+    def assert_valid(self):
+        counts = {}
+        for actor_id, c in self.world.state.caravan_escorts.items():
+            actor = self.world.actors.get(actor_id)
+            if (not actor or not isinstance(c, EscortContract) or actor.kind != "human"
+                    or c.phase not in ("pending", "escorting") or type(c.reward) is not int
+                    or c.reward <= 0 or actor.destination is None
+                    or c.arrival_minute <= self.world.minute or c.walk_end > c.join_minute
+                    or c.join_minute >= c.arrival_minute):
+                raise AssertionError("Invalid caravan commitment")
+            trip = self._trip_for(c)
+            if (trip.id != c.trip_id or trip.arrival_minute != c.arrival_minute
+                    or self.reward(trip, c.join_minute) != c.reward
+                    or not trip.departure_minute <= c.join_minute
+                    or trip.position(c.join_minute)[0] != c.rendezvous):
+                raise AssertionError("Invalid caravan contract schedule")
+            if c.phase == "pending":
+                if (c.join_minute <= self.world.minute or actor.arrival_minute != c.join_minute
+                        or not actor.travel.route_hexes or actor.travel.route_hexes[-1] != c.rendezvous):
+                    raise AssertionError("Invalid rendezvous journey")
+            else:
+                index = bisect_right(trip.lane.leg_ends, c.join_minute - c.departure)
+                leg_start = trip.lane.leg_ends[index-1] if index else 0
+                ends = (leg_start, *trip.lane.leg_ends[index:])
+                if (not c.join_minute <= self.world.minute
+                        or actor.destination != c.destination
+                        or actor.arrival_minute != c.arrival_minute
+                        or actor.travel.departure_minute != c.departure + leg_start
+                        or actor.travel.route_hexes != trip.lane.path[index:]
+                        or actor.travel.route_durations != tuple(b-a for a,b in zip(ends,ends[1:]))
+                        or current_hex(self.world, actor) != trip.position(self.world.minute)[0]):
+                    raise AssertionError("Escort is not with its caravan")
+            counts[c.trip_id] = counts.get(c.trip_id, 0) + 1
+            if counts[c.trip_id] > trip.tier + 1:
+                raise AssertionError("Caravan escort slots exceeded")

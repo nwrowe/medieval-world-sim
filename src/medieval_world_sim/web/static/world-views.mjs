@@ -25,6 +25,10 @@ export function mapMarkerPosition(atlas, clock, now) {
   // continue moving indefinitely if the stream disconnects.
   const time = clock.minute + Math.min(2, Math.max(0,
     (clock.elapsed_ms + now - clock.receivedAt) / clock.tick_ms));
+  if (time > motion.end_minute && motion.next && motion.next.end_minute > motion.end_minute) {
+    const f = Math.min(1, (time - motion.end_minute) / (motion.next.end_minute - motion.end_minute));
+    return motion.target.map((v,i) => v + (motion.next.target[i] - v) * f);
+  }
   const fraction = Math.max(0, Math.min(1,
     (time - motion.minute) / (motion.end_minute - motion.minute)));
   return start.map((value, i) => value + (motion.target[i] - value) * fraction);
@@ -133,6 +137,21 @@ export function createWorldViews(ctx) {
     const selected = ctx.getCaravanSelection?.();
     const caravan = (ctx.getState()?.world_map?.caravans || []).find(c => c.id === selected);
     if (!caravan) return "";
+    const plan = caravan.escort;
+    const assignment = ctx.getState().world_map?.escort;
+    const canAccept = plan && !assignment && !isBusy();
+    const controls = assignment?.id === caravan.id ?
+      '<p class="small">Your current escort assignment</p>' :
+      caravan.slots == null ? "" :
+      '<div class="caravan-escort-options"><p class="small">' + esc(caravan.slots) +
+      ' escort slots available</p>' + (canAccept ?
+        '<p><strong>' + esc(plan.reward) + 'g</strong> on delivery · ' +
+        (plan.meet_minutes ? 'Rendezvous in ' + esc(travelTime(plan.meet_minutes)) : 'Rendezvous now') +
+        '</p>' + button(plan.meet_minutes ? "Intercept & escort" : "Join escort",
+          'data-ui="caravan-escort" data-caravan-id="'+esc(caravan.id)+'"', "gold") :
+        '<p class="small">' + (isBusy() ? 'Finish your current journey first.' :
+          !caravan.slots ? 'All escort slots are filled.' : 'No reachable, funded rendezvous in sight.') +
+        '</p>') + '</div>';
     const cargo = Object.entries(caravan.cargo || {}).map(([good, count]) =>
       '<span>' + esc(pretty(good)) + ' <strong>' + esc(count) + '</strong></span>').join("");
     return '<aside class="caravan-inspector" aria-label="Spotted caravan">' +
@@ -142,7 +161,7 @@ export function createWorldViews(ctx) {
       esc(caravan.origin) + ' → ' + esc(caravan.destination) + '</p>' +
       '<div class="caravan-inspector-stats"><span><strong>' + esc(caravan.guards) +
       '</strong> guards</span><span><strong>' + esc(travelTime(caravan.remaining_minutes)) +
-      '</strong> to arrival</span></div><div class="caravan-cargo">' + cargo + '</div></aside>';
+      '</strong> to arrival</span></div><div class="caravan-cargo">' + cargo + '</div>' + controls + '</aside>';
   }
   function worldMap(journey) {
     const state = ctx.getState();
@@ -155,7 +174,8 @@ export function createWorldViews(ctx) {
       [step.y * atlas.width + step.x, step]));
     const canStep = !state.player.destination && state.player.hp > 0 &&
       state.player.defeated_until == null && !isBusy();
-    const surface = terrainImage(atlas);
+    const raster = terrainImage(atlas);
+    const surface = raster?.url;
     const hexes = Array.from(atlas.relief, (tier,index) => {
       const x = index % atlas.width, y = Math.floor(index / atlas.width);
       const tile = tiles.get(index);
@@ -225,13 +245,22 @@ export function createWorldViews(ctx) {
         ' font-family="Georgia,serif" font-size="11">' +
         esc(city.name) + '</text><title>' + esc(city.name) + '</title></g>';
     }).join("");
+    const selectedHex = ctx.getHexIntent?.();
+    const selectedTown = !selectedHex && atlas.towns.find(t=>t.id===ctx.getTravelIntent?.());
+    const activeTarget = !state.player.destination ? (selectedHex || selectedTown) :
+      atlas.escort && atlas.escort.phase !== "escorting" ?
+        {x:atlas.escort.rendezvous[0],y:atlas.escort.rendezvous[1]} : null;
+    const outline = activeTarget && (state.player.destination ||
+      nearbySteps.has(activeTarget.y * atlas.width + activeTarget.x)) ?
+        '<polygon class="survey-active-hex" points="'+points(activeTarget.x,activeTarget.y)+
+        '" fill="none" pointer-events="none"/>' : "";
     const zoom = ctx.getMapZoom();
     const svg = '<svg class="terrain-atlas-svg" viewBox="0 0 ' + width + ' ' + height +
       '" width="' + Math.round(width * zoom) + '" height="' +
       Math.round(height * zoom) +
       '" aria-label="Exploration map. In-sight terrain is bright, remembered terrain is shaded, and uncharted terrain is gray.">' +
       '<defs><filter id="map-remembered-soft-edge" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="1.7"/></filter></defs>' +
-      (surface ? '<image href="' + surface + '" width="' + width + '" height="' + height + '" preserveAspectRatio="none" pointer-events="none"/>' : '') +
+      (surface ? '<image class="survey-terrain" data-raster-id="'+raster.id+'" href="' + surface + '" width="' + width + '" height="' + height + '" preserveAspectRatio="none" pointer-events="none"/>' : '') +
       '<g class="survey-details" pointer-events="none">' + decor + '</g>' +
       '<g class="survey-hexes">' + hexes + '</g>' +
       '<g fill="none" stroke="#347d94" stroke-linecap="round" pointer-events="none">' + rivers + '</g>' +
@@ -241,12 +270,13 @@ export function createWorldViews(ctx) {
       // Shade roads, buildings and vegetation together, but keep the player pin
       // and hit testing clear. The group opacity is composited only once.
       (remembered ? '<g class="survey-remembered" fill="#263840" opacity=".64" filter="url(#map-remembered-soft-edge)" pointer-events="none">'+remembered+'</g>' : '') +
-      '<g class="survey-caravans">' + renderCaravanMarkers() + '</g>' +
+      outline + '<g class="survey-caravans">' + renderCaravanMarkers() + '</g>' +
       '<g class="survey-player" transform="'+mapMarkerTransform(atlas)+'">'+
       mapSymbol("player")+'<title>Your current position</title></g></svg>';
     return '<section class="terrain-atlas" aria-label="Oathmere exploration map">' +
       '<div class="terrain-map-toolbar">' +
-      '<div class="map-journey-slot" aria-label="Journey controls">' + journey + '</div>' +
+      '<div class="map-journey-slot" aria-label="Journey controls" data-escort-phase="'+
+      esc(atlas.escort ? atlas.escort.id+":"+atlas.escort.phase+":"+atlas.escort.destination : "")+'">'+journey+'</div>' +
       '<div class="map-zoom-controls">' +
       '<span>Map zoom</span>' +
       button("−", 'data-ui="map-zoom-out" aria-label="Zoom out"'
@@ -324,9 +354,41 @@ export function createWorldViews(ctx) {
       '<div class="map-hotlist-rows">' + choices + '</div></details>';
   }
 
-  function renderWorld() {
-    const state = ctx.getState();
-    const pending = ctx.getPending();
+  function renderCaravanDepartures() {
+    const state=ctx.getState();
+    const departures=state.world_map?.departures || [];
+    if (!departures.length || state.player.destination) return "";
+    return departures.map(c=>'<div class="map-hotlist-row caravan-departure-row"><span><strong>'+
+      esc(c.name)+' · Tier '+esc(c.tier)+'</strong><small>'+
+      esc(c.destination)+' · Departs in '+esc(travelTime(c.departure_in))+
+      ' · '+esc(c.slots)+' slots'+(c.escort?' · '+esc(c.escort.reward)+'g on delivery':'')+
+      '</small></span>'+button("Reserve escort",
+      'data-ui="caravan-escort" data-caravan-id="'+esc(c.id)+'"'+
+        disabled(!c.escort || isBusy()),"secondary")+'</div>').join("");
+  }
+
+  function renderJourneyControls() {
+    const state=ctx.getState();
+    const pending=ctx.getPending(), escort=state.world_map?.escort;
+    if (escort) {
+      const traveling = escort.phase === "escorting";
+      const milestone=traveling?escort.arrival_minute:escort.join_minute;
+      const remaining=Math.max(0,milestone-state.minute);
+      const duration=traveling?escort.arrival_minute-escort.join_minute:
+        Math.max(1,state.world_map.journey?.duration || remaining);
+      const label=traveling?"Escorting":escort.phase==="waiting"?"Waiting for":"Intercepting";
+      return '<section class="journey"><div class="journey-summary">'+
+        '<div class="journey-status"><span>'+label+'</span><h3>'+esc(escort.name)+'</h3></div>'+
+        '<progress class="meter journey-progress" aria-label="Escort progress" value="'+
+        Math.max(0,duration-remaining)+'" max="'+Math.max(1,duration)+'"></progress>'+
+        '<p><span data-journey-remaining>'+esc(travelTime(remaining))+'</span> '+
+        (traveling?'to delivery':'to rendezvous')+' · '+esc(escort.reward)+'g on delivery'+
+        (traveling?' · '+esc(escort.destination):'')+'</p></div><div class="travel-confirm-actions">'+
+        button("Abandon escort",'data-ui="caravan-abandon"'+disabled(pending),"secondary")+
+        (!ctx.getSecureWorldClock()?button("Advance time",'data-ui="advance" data-minutes="'+
+          Math.max(1,remaining)+'"'+disabled(pending),"secondary"):"")+
+        '</div></section>';
+    }
     const p = state.player;
     const traveling = Boolean(p.destination);
     const defeated = p.hp <= 0 || p.defeated_until != null;
@@ -357,9 +419,17 @@ export function createWorldViews(ctx) {
       '<section class="journey"><div class="journey-summary"><h3>Ready to travel</h3>' +
         '<p>Select a destination on the map.</p></div></section>';
     // The controls occupy one permanent toolbar slot in every travel state.
-    const controls = traveling || defeated ? journey :
+    return traveling || defeated ? journey :
       renderHexConfirmation() || renderTravelConfirmation() || journey;
-    return heading("", "Map", "") + worldMap(controls) +
+  }
+  function renderWorld() {
+    const state=ctx.getState(), p=state.player;
+    const departures=renderCaravanDepartures();
+    return heading("", "Map", "") + worldMap(renderJourneyControls()) +
+      '<details class="map-hotlist caravan-departures"'+(departures?'':' hidden')+'><summary>Caravan departures</summary>'+
+      '<p class="small">Reserve a slot at your current settlement, or intercept a caravan already on the road.</p>'+
+      '<div class="map-hotlist-rows" data-caravan-departures>'+departures+'</div></details>'+
+
       discoveredCityHotlist() +
       (p.cargo > p.cargo_limit ?
         '<div class="callout"><strong>Travel cargo exceeded</strong>Carrying ' +
@@ -675,6 +745,6 @@ export function createWorldViews(ctx) {
   }
 
 
-  return { renderWorld, renderTravelConfirmation, renderHexConfirmation, renderCaravanMarkers, renderCaravanInspector,
+  return { renderWorld, renderTravelConfirmation, renderHexConfirmation, renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderJourneyControls,
     renderMarket, renderMagic, renderHome };
 }

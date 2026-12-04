@@ -128,6 +128,9 @@ def social_view(game: MultiplayerGame, actor_id: str,
         "chat": chat, "trades": trades, "minute": game.world.minute,
         "caravans": (projection["world_map"]["caravans"] if "world_map" in projection
                      else game.world.caravans.visible(actor)),
+        "caravan_escort": game.world.caravans.assignment(actor),
+        "caravan_departures": (projection["world_map"]["departures"] if "world_map" in projection
+                               else game.world.caravans.upcoming(actor)),
         "employment_offers": incoming_job_offers(game.world, actor_id, game.names),
         "active_contract": game.world.city_contracts.active(actor_id),
         "next_world_tick_seconds": game._next_world_tick_seconds(),
@@ -145,8 +148,9 @@ def social_view(game: MultiplayerGame, actor_id: str,
             "health_next_sim_seconds": projection["player"]["health_next_sim_seconds"],
             "stamina_next_sim_seconds": projection["player"]["stamina_next_sim_seconds"],
             "mana_next_sim_seconds": projection["player"]["mana_next_sim_seconds"],
-            "destination": actor.destination,
+            "destination": ("caravan" if actor.id in game.world.state.caravan_escorts else actor.destination),
             "arrival_minute": actor.arrival_minute,
+            "hex_target": list(actor.travel.hex_target) if actor.travel.hex_target is not None else None,
             "cooldowns": {
                 name: {"remaining_minutes": remaining(
                     actor, name, game.world.minute), "max_minutes": 1440}

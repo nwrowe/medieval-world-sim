@@ -23,8 +23,8 @@
   update in place without refreshing the terrain; the panel closes when a
   contact leaves sight. Existing pan, zoom and player travel controls remain.
 - Player and caravan markers move linearly along the current known leg using
-  sub-minute presentation timing. The browser cannot predict a subsequent
-  leg, cross fog, or change server-authoritative position and travel rules.
+  sub-minute presentation timing. The browser can only interpolate along
+  authorized legs; it cannot change server-authoritative position or travel rules.
   A larger invisible wagon hit area and brief hold during a pointer gesture
   make moving caravans easier to select.
 
@@ -46,10 +46,46 @@ production clock semantics are unchanged. With the seconds flag, one real
 second is one simulation minute (60× normal speed), so a one-hour journey
 takes 60 real seconds.
 
-## Next phases (not implemented)
+## 9C.2 — Interception and escort contracts
 
-9C.2: scheduled escort slots, physical interception, proportional escort
-compensation and attached travel. 9C.3: NPC caravan raids and group combat.
-9C.4: player raiding, offline defense, difficulty-weighted combat bonuses
-and reward conservation. 9C.5: actual regional market flows, reputation and
-guild-owned caravans.
+- Select an in-sight wagon to see remaining slots, the proposed rendezvous
+  time and the gold payable on delivery. **Intercept & escort** plans an
+  actual terrain-weighted approach through known hexes, choosing the earliest
+  feasible meeting on the caravan's contiguous visible route. The player's
+  projected arrival must be strictly before that caravan leaves the hex.
+  The character can arrive early and wait. No character speed changes,
+  teleportation, automatic pursuit through unexplored ground, or full route
+  disclosure are needed. If the window closes, choose another contact.
+- If a wagon is already in the same logical hex, **Join escort** attaches
+  immediately. A caravan counts as occupying a hex until its next leg
+  boundary. After intercepting, escorts automatically move with it, using
+  its actual leg timings and revealing terrain only as they travel.
+- At a settlement, expand **Caravan departures** below the map to reserve
+  one of the next scheduled departure slots. Reservations require actual
+  presence, and the character waits at the settlement until departure.
+  A reservation is a travel commitment; cancel it to use city services.
+- Tier 1–4 ships have 2/3/4/5 player escort slots, independent of NPC guards.
+  Each player's fee is based only on remaining physical road distance, including
+  the untraveled fraction of the current leg: 2/3/4/5 gold per eight hexes by
+  tier, rounded up once (initial tuning values).
+  The origin treasury escrows the exact fee at acceptance. Arrival pays it
+  once, even if the player is offline; abandoning refunds it to the origin
+  and leaves the player at the last completed hex. No new money is minted.
+  The existing checkpoint/ledger/journal preserve commitments and payments.
+- The map shows a dotted outline for proposed travel targets and for a
+  planned interception point. Escorts use the fixed travel toolbar; their
+  approach, wait and delivery stages are distinct. New terrain raster work
+  runs in a browser worker so discovery does not block animation; an extra
+  authorized leg bridges late clock packets at hex boundaries.
+- Existing 9C.1 saves load without reset. The new checkpoint field defaults
+  to an empty commitment map in older checkpoints. The local playtest
+  launch command stays unchanged. Combats and cargo transfers are not yet
+  enabled: all successful deliveries in this phase are peaceful.
+
+## Later phases
+
+9C.3 — NPC raids and group combat. 9C.4 — PvP raids, offline defense,
+difficulty-weighted rewards, and anti-collusion safeguards. 9C.5 — regional
+market flows, merchant reputation, and guild-owned caravans.
+9C.6 — community world events: special traveling forces such as royal
+convoys or invading armies, shared encounters and contribution rewards.

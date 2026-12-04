@@ -26,6 +26,10 @@ EVENT_FIELDS = {
     "hex_journey_started": ["actor_id", "x", "y", "arrival_minute"],
     "travel_cancelled": ["actor_id", "x", "y"],
     "travel_stopped": ["actor_id", "x", "y"],
+    "caravan_escort_accepted": ["actor_id", "caravan_id", "reward", "join_minute"],
+    "caravan_escort_joined": ["actor_id", "caravan_id"],
+    "caravan_escort_completed": ["actor_id", "caravan_id", "reward"],
+    "caravan_escort_abandoned": ["actor_id", "caravan_id"],
     "hex_arrived": ["actor_id", "x", "y"],
     "recovered": [
         "actor_id"

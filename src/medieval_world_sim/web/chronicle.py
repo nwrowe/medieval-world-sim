@@ -12,7 +12,9 @@ UNIVERSITY_EVENTS = {"course_started", "course_tuition_paid", "course_completed"
                      "school_graduated", "school_capstone_perk", "school_martial_perk"}
 TRAVEL_EVENTS = {"travel_started", "arrived", "hex_explored",
                  "hex_journey_started", "hex_arrived", "travel_stopped", "travel_cancelled",
-                 "wilderness_gathered", "site_investigated"}
+                 "wilderness_gathered", "site_investigated",
+                 "caravan_escort_accepted", "caravan_escort_joined",
+                 "caravan_escort_completed", "caravan_escort_abandoned"}
 GUILD_EVENTS = {"guild_founded", "guild_invited", "guild_joined",
                 "guild_role_changed", "guild_left"}
 EQUIPMENT_EVENTS = {"gear_created", "gear_broken", "starter_purchase",
@@ -97,6 +99,10 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         "level_up": f"Reached level {info.get('level')}",
         "gear_broken": f"{info.get('item')} broke",
         "gathered": f"Gathered {info.get('quantity')} {info.get('item')}",
+        "caravan_escort_accepted": f"Accepted caravan escort · payment {info.get('reward')}g on delivery",
+        "caravan_escort_joined": "Rendezvoused with caravan and began escorting",
+        "caravan_escort_completed": f"Safely delivered caravan · earned {info.get('reward')}g",
+        "caravan_escort_abandoned": "Abandoned caravan escort · payment forfeited",
         "travel_started": f"Departed for {info.get('destination')}",
         "arrived": f"Arrived in {info.get('city')}",
         "hex_explored": f"Explored hex {info.get('x')}, {info.get('y')}",

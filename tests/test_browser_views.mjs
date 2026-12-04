@@ -253,3 +253,30 @@ assert.equal(zoomAnchorScroll(100, 250, 1000, 2000), 350);
 assert.equal(zoomAnchorScroll(350, 500, 2000, 1000), 100);
 assert.match(appSource,/!event.ctrlKey/);
 assert.match(appSource,/\{passive: false\}/);
+
+// Selected destinations stay outlined independently of hover; caravan
+// interception and reservation share the same explicit server command.
+state = {...idle,world_map:{...idle.world_map,
+  caravans:[{...idle.world_map.caravans[0],slots:2,
+    escort:{target:[1,0],meet_minutes:3,reward:9}}],
+  departures:[{id:"next-caravan",name:"Supply wagon",tier:1,destination:"Riverwatch",
+    departure_in:12,slots:2,escort:{reward:14}}]}};
+hexIntent={x:1,y:0};
+assert.match(views.renderWorld(), /class="survey-active-hex"[^>]*pointer-events="none"/);
+hexIntent=null;
+assert.doesNotMatch(views.renderWorld(), /class="survey-active-hex"/);
+selectedCaravan="caravan-test";
+assert.match(views.renderCaravanInspector(), /Intercept & escort|Intercept &amp; escort/);
+assert.match(views.renderCaravanInspector(), /data-ui="caravan-escort" data-caravan-id="caravan-test"/);
+assert.match(views.renderCaravanDepartures(), /Reserve escort/);
+state={...state,minute:10,player:{...state.player,destination:"caravan",arrival_minute:14},
+  world_map:{...state.world_map,journey:{duration:4},escort:{id:"caravan-test",
+    name:"Merchant caravan",phase:"approaching",rendezvous:[1,0],join_minute:14,
+    arrival_minute:30,destination:"Unknown settlement",reward:9}}};
+assert.match(views.renderWorld(), /Intercepting/);
+assert.match(views.renderWorld(), /class="survey-active-hex"/);
+assert.match(views.renderWorld(), /data-ui="caravan-abandon"/);
+state={...state,minute:14,player:{...state.player,arrival_minute:30},world_map:{
+  ...state.world_map,escort:{...state.world_map.escort,phase:"escorting"}}};
+assert.match(views.renderWorld(), /Escorting/);
+assert.doesNotMatch(views.renderWorld(), /class="survey-active-hex"/);
