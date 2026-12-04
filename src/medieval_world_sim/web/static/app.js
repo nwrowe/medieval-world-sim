@@ -137,6 +137,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let mapZoom = 2.5;
   let forceMapCenter = false;
   let mapFollowPlayer = true;
+  let selectedCaravanId = null;
+  let caravanRefreshPending = false;
   const mapDrag = installMapDrag(root, window, () => { mapFollowPlayer = false; });
   let mapPollBusy = false;
   let mapMutation = 0;
@@ -1210,7 +1212,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   // View modules receive a narrow interface rather than owning networking,
   // action execution or the mutable simulation state.
   const { renderWorld, renderTravelConfirmation, renderHexConfirmation,
-    renderMarket, renderMagic, renderHome } =
+    renderCaravanMarkers, renderCaravanInspector, renderMarket, renderMagic, renderHome } =
     createWorldViews({
       getState: () => state,
       getPending: () => pending,
@@ -1221,6 +1223,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getTravelIntent: () => travelIntent,
       getHexIntent: () => hexIntent,
       getMapZoom: () => mapZoom,
+      getCaravanSelection: () => selectedCaravanId,
       getSelectedAttunements: () => selectedAttunements,
       esc, pretty, dur, disabled, button, panel, heading, isBusy, isPersonalBusy, progress, money,
     });
@@ -1442,6 +1445,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         state.economy.job_offers = update.employment_offers;
       if ("active_contract" in update) state.active_contract = update.active_contract;
       if ("minute" in update) state.minute = update.minute;
+      if (Array.isArray(update.caravans) && state.world_map) {
+        state.world_map.caravans = update.caravans;
+        caravanRefreshPending = true;
+      }
       if ("next_world_tick_seconds" in update) {
         state.next_world_tick_seconds = update.next_world_tick_seconds;
         clockSyncedAt = Date.now();
@@ -1474,6 +1481,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       if (chatOpen) markChannelRead(chatChannelKey);
       refreshLiveSurfaces();
       refreshJourneyProgress();
+      refreshCaravanMap();
     };
     stream.addEventListener("activity", receiveActivity);
     stream.addEventListener("activity-delta", receiveActivity);
@@ -2049,7 +2057,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       expandedUniversitySchool = opening ? details.dataset.university : null;
       return;
     }
-    const element = event.target.closest("button, [data-ui=\"explore-hex\"]");
+    const element = event.target.closest("button, [data-ui=\"explore-hex\"], [data-ui=\"caravan-inspect\"]");
     if (!element || pending || element.disabled ||
         (offline && element.dataset.ui !== "reload")) return;
     if (element.dataset.tab) {
@@ -2372,6 +2380,16 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         element.classList.toggle("password-visible", visible);
         break;
       }
+      case "caravan-inspect":
+        selectedCaravanId = element.dataset.caravanId;
+        caravanRefreshPending = true;
+        refreshCaravanMap();
+        break;
+      case "caravan-close":
+        selectedCaravanId = null;
+        caravanRefreshPending = true;
+        refreshCaravanMap();
+        break;
       case "explore-hex": {
         const x = Number(element.dataset.x), y = Number(element.dataset.y);
         if (isBusy() || !(state.world_map.steps || []).some(t =>
@@ -2630,6 +2648,40 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
   }
 
+  function refreshCaravanMap() {
+    if (!caravanRefreshPending || tab !== "world" || mapDrag.isEngaged()) return;
+    const layer = root.querySelector(".survey-caravans");
+    if (!layer || !state?.world_map) return;
+    const contacts = state.world_map.caravans || [];
+    if (selectedCaravanId && !contacts.some(c => c.id === selectedCaravanId))
+      selectedCaravanId = null;
+    const fresh = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    fresh.innerHTML = renderCaravanMarkers();
+    const previous = new Map(Array.from(layer.children, node => [node.dataset.caravanId, node]));
+    for (const [index, node] of Array.from(fresh.children).entries()) {
+      const old = previous.get(node.dataset.caravanId);
+      if (!old) { layer.appendChild(node); continue; }
+      previous.delete(node.dataset.caravanId);
+      const contact = contacts[index];
+      moveMapMarker(old, contact);
+      for (const attr of ["aria-label", "aria-pressed"]) {
+        if (old.getAttribute(attr) !== node.getAttribute(attr))
+          old.setAttribute(attr, node.getAttribute(attr));
+      }
+      const title = old.querySelector("title");
+      const newTitle = node.querySelector("title");
+      if (title && newTitle && title.textContent !== newTitle.textContent)
+        title.textContent = newTitle.textContent;
+    }
+    for (const node of previous.values()) node.remove();
+    const count = root.querySelector("[data-caravan-count]");
+    if (count) count.textContent = "Caravans in sight: " + contacts.length;
+    const slot = root.querySelector(".caravan-inspector-slot");
+    const markup = renderCaravanInspector();
+    if (slot && slot.innerHTML !== markup) slot.innerHTML = markup;
+    caravanRefreshPending = false;
+  }
+
   async function refreshTravelMap() {
     if (!state || !state.started ||
         (!state.player.destination && !mapTravelSettlePending) ||
@@ -2657,7 +2709,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         // map updates; never replace the newer public/player state.
         if (latest.player.destination !== state.player.destination ||
             latest.player.arrival_minute !== state.player.arrival_minute) return;
-        state.world_map = latest.world_map;
+        // A newer scoped stream may already have the freshest caravan contacts.
+        state.world_map = {...latest.world_map, caravans: state.world_map.caravans ?? latest.world_map.caravans};
       }
       mapTravelSettlePending = false;
       if (!state.player.destination) {
@@ -2699,6 +2752,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         moveMapMarker(oldMarker, atlas);
       }
       refreshJourneyProgress();
+      caravanRefreshPending = true;
+      refreshCaravanMap();
     } catch (error) {
       // Transient network failures should not erase an already working map.
     } finally {
@@ -2725,7 +2780,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
   }
   document.addEventListener("keydown", event => {
-    const hex = event.target.closest('[data-ui="explore-hex"]');
+    const hex = event.target.closest('[data-ui="explore-hex"], [data-ui="caravan-inspect"]');
     if (hex && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       hex.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -2741,6 +2796,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     updateEasternClock();
     updateHoverTimers();
     refreshJourneyProgress();
+    refreshCaravanMap();
     refreshTravelMap();
     refreshFinishedUniversityCourse();
   }, 1000);

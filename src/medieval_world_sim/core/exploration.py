@@ -194,6 +194,7 @@ def map_projection(world, actor: entities.Actor) -> dict:
     explored_percent = round(100 * len(observed) / len(geography.tiles), 1)
     return {
         "steps": steps, "journey": journey,
+        "caravans": world.caravans.visible(actor, visible),
         "explored_percent": explored_percent,
         "width": geography.width, "height": geography.height, "cell_km": geography.cell_km,
         "relief": public_relief(geography),

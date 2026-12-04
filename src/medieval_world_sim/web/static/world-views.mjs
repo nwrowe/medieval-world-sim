@@ -36,6 +36,7 @@ function mapSymbol(kind, angle=0) {
   if(kind==="bridge") return '<g class="map-bridge" transform="rotate('+angle.toFixed(1)+')"><path d="M-3.6 -2.6H3.6 M-3.6 2.6H3.6" fill="none" stroke="#302d29" stroke-width="1.2" stroke-linecap="round"/></g>';
   if(kind==="ford") return '<circle class="map-ford" r="2.6" fill="#ead8b0" stroke="#47606a" stroke-width="1.1"/>';
   if(kind==="city") return '<circle r="8.5" fill="#d6b26c" stroke="#483a2d" stroke-width="1.5"/>';
+  if(kind==="caravan") return '<g class="map-caravan-symbol" transform="translate(0 9)"><path d="M0 -9V-5" stroke="#f4dfb2" stroke-width="1.3"/><rect x="-9" y="-6" width="18" height="13" rx="3" fill="#304d43" stroke="#f1d195" stroke-width="1.1"/><path d="M-6 1V-2Q-6 -5 0 -5Q6 -5 6 -2V1Z" fill="#eee0b9" stroke="#604e30" stroke-width=".65"/><path d="M-7 1H7V3H-7Z" fill="#c5a36b" stroke="#614f31" stroke-width=".65"/><circle cx="-4" cy="4" r="1.9" fill="#443c2c" stroke="#e5c58a" stroke-width=".8"/><circle cx="4" cy="4" r="1.9" fill="#443c2c" stroke="#e5c58a" stroke-width=".8"/></g>';
   if(kind==="player") return '<path class="map-player-pin" d="M0 0 C-2.3-3.1-5.5-5.6-5.5-9 A5.5 5.5 0 0 1 5.5-9 C5.5-5.6 2.3-3.1 0 0Z" fill="#f6d77e" stroke="#263b34" stroke-width="1.25" stroke-linejoin="round"/><circle cy="-9" r="2.25" fill="#304b40" stroke="#fff1c4" stroke-width=".7"/>';
   if(kind in landmarkColors) return '<circle class="map-landmark-'+kind+'" r="3.6" fill="'+landmarkColors[kind]+'" stroke="#fff1d7" stroke-width="1.2"/>';
   return '<path class="map-ruin" d="M0 -4.5L4.5 0 0 4.5 -4.5 0Z" fill="#633c55" stroke="#f5e6cf" stroke-width="1.1"/>';
@@ -53,10 +54,11 @@ function cartographicLegend(atlas) {
     key("Lake landing",mapSymbol("lake_landing"))+key("Harbor",mapSymbol("harbor"))+
     key("Mountain pass",mapSymbol("mountain_pass"))+
     key("Bridge",'<rect x="-11" y="-5" width="22" height="10" rx="2" fill="#9ecbd5"/>'+mapSymbol("bridge"))+
-    key("Ford",mapSymbol("ford"))+key("Your location",'<g transform="translate(0 2)">'+mapSymbol("player")+'</g>')+
+    key("Ford",mapSymbol("ford"))+key("Caravan",'<g transform="translate(0 -7)">'+mapSymbol("caravan")+'</g>',"map-key-caravan")+key("Your location",'<g transform="translate(0 2)">'+mapSymbol("player")+'</g>')+
     '</div><div class="map-key-exploration">'+
     key("In sight",swatch("#9ebd78"))+key("Explored · out of sight",swatch("#4d6158"))+key("Uncharted",swatch("#959c96"))+
     '<span class="map-explored"><strong>Explored: '+Number(atlas.explored_percent).toFixed(1)+'%</strong></span>'+
+    '<span data-caravan-count>Caravans in sight: '+(atlas.caravans || []).length+'</span>'+
     '<span>Vision radius: '+atlas.sight_radius+' hexes</span><span>'+(atlas.in_wilderness?'Exploring wilderness':'In a settlement')+'</span></div></div>';
 }
 function compassRose() {
@@ -99,6 +101,33 @@ export function createWorldViews(ctx) {
       return (cx + radius * Math.cos(angle)).toFixed(1) + "," +
         (cy + radius * Math.sin(angle)).toFixed(1);
     }).join(" ");
+  }
+  function renderCaravanMarkers() {
+    const caravans = ctx.getState()?.world_map?.caravans || [];
+    const selected = ctx.getCaravanSelection?.();
+    return caravans.map(caravan => {
+      const label = caravan.name + " · Tier " + caravan.tier + " · " + caravan.guards + " guards";
+      return '<g class="survey-caravan" data-ui="caravan-inspect" data-caravan-id="' +
+        esc(caravan.id) + '" transform="' + mapMarkerTransform(caravan) +
+        '" role="button" tabindex="0" aria-label="' + esc(label) + '" aria-pressed="' +
+        (selected === caravan.id) + '">' + mapSymbol("caravan") +
+        '<title>' + esc(label) + '</title></g>';
+    }).join("");
+  }
+  function renderCaravanInspector() {
+    const selected = ctx.getCaravanSelection?.();
+    const caravan = (ctx.getState()?.world_map?.caravans || []).find(c => c.id === selected);
+    if (!caravan) return "";
+    const cargo = Object.entries(caravan.cargo || {}).map(([good, count]) =>
+      '<span>' + esc(pretty(good)) + ' <strong>' + esc(count) + '</strong></span>').join("");
+    return '<aside class="caravan-inspector" aria-label="Spotted caravan">' +
+      '<div class="caravan-inspector-heading"><span>Tier ' + esc(caravan.tier) +
+      ' · In transit</span>' + button("×", 'data-ui="caravan-close" aria-label="Close caravan details"', "secondary") +
+      '</div><h3>' + esc(caravan.name) + '</h3><p>' +
+      esc(caravan.origin) + ' → ' + esc(caravan.destination) + '</p>' +
+      '<div class="caravan-inspector-stats"><span><strong>' + esc(caravan.guards) +
+      '</strong> guards</span><span><strong>' + esc(travelTime(caravan.remaining_minutes)) +
+      '</strong> to arrival</span></div><div class="caravan-cargo">' + cargo + '</div></aside>';
   }
   function worldMap(journey) {
     const state = ctx.getState();
@@ -197,6 +226,7 @@ export function createWorldViews(ctx) {
       // Shade roads, buildings and vegetation together, but keep the player pin
       // and hit testing clear. The group opacity is composited only once.
       (remembered ? '<g class="survey-remembered" fill="#263840" opacity=".64" filter="url(#map-remembered-soft-edge)" pointer-events="none">'+remembered+'</g>' : '') +
+      '<g class="survey-caravans">' + renderCaravanMarkers() + '</g>' +
       '<g class="survey-player" transform="'+mapMarkerTransform(atlas)+'">'+
       mapSymbol("player")+'<title>Your current position</title></g></svg>';
     return '<section class="terrain-atlas" aria-label="Oathmere exploration map">' +
@@ -211,7 +241,7 @@ export function createWorldViews(ctx) {
         + disabled(zoom >= 4), "secondary") +
       button("Center", 'data-ui="map-center"', "secondary") +
       '</div></div><div class="terrain-map-viewport"><div class="terrain-map-scroll">' + svg +
-      '</div>'+compassRose()+'</div>'+cartographicLegend(atlas)+
+      '</div>'+compassRose()+'<div class="caravan-inspector-slot">'+renderCaravanInspector()+'</div></div>'+cartographicLegend(atlas)+
       '</section>';
   }
   function renderHexConfirmation() {
@@ -630,6 +660,6 @@ export function createWorldViews(ctx) {
   }
 
 
-  return { renderWorld, renderTravelConfirmation, renderHexConfirmation,
+  return { renderWorld, renderTravelConfirmation, renderHexConfirmation, renderCaravanMarkers, renderCaravanInspector,
     renderMarket, renderMagic, renderHome };
 }

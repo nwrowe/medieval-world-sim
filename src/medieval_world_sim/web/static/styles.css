@@ -1649,3 +1649,33 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 /* Use the grab affordance without changing the normal click targets. */
 .terrain-map-scroll .terrain-atlas-svg { cursor:grab; user-select:none; -webkit-user-select:none; }
 .terrain-map-scroll.is-panning, .terrain-map-scroll.is-panning * { cursor:grabbing!important; }
+
+/* Caravan contacts are a separate, lightweight live SVG layer. */
+.survey-caravan {
+  cursor:pointer; transform-origin:0 0; transform-box:view-box;
+  filter:drop-shadow(0 1px 1px #1b2a2390);
+}
+.survey-caravan:focus { outline:none; }
+.survey-caravan:is(:hover,:focus-visible,[aria-pressed="true"]) .map-caravan-symbol rect {
+  stroke:#fff3c1; stroke-width:1.9;
+}
+.caravan-inspector-slot {
+  position:absolute; left:12px; bottom:12px; z-index:2;
+  max-width:calc(100% - 24px); pointer-events:none;
+}
+.caravan-inspector {
+  width:280px; max-width:100%; pointer-events:auto;
+  background:#243e34f5; color:#f4e1b8; border:1px solid #a68e63;
+  border-radius:10px; padding:10px 12px; box-shadow:0 3px 12px #14282080;
+  font-size:12px;
+}
+.caravan-inspector-heading { display:flex; justify-content:space-between; align-items:center; color:#c4cdb9; font-size:11px; }
+.caravan-inspector-heading .button {
+  min-height:24px; padding:1px 7px; font-size:17px; line-height:1;
+  color:#efdbad; background:transparent; border-color:#71887a;
+}
+.caravan-inspector h3 { color:#f4e1b8; font-size:16px; margin:3px 0 5px; }
+.caravan-inspector p { color:#e3e8d7; margin:4px 0; font-size:12px; }
+.caravan-inspector-stats, .caravan-cargo { display:flex; flex-wrap:wrap; gap:5px 12px; padding-top:7px; }
+.caravan-cargo { margin-top:7px; border-top:1px solid #6f826e; color:#dbe6d5; }
+.caravan-cargo strong, .caravan-inspector-stats strong { color:#ffe2a9; }

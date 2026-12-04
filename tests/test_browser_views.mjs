@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 
 let school = "restoration";
 let hexIntent = {x:1,y:0};
+let selectedCaravan = null;
 let state = {
   minute: 0,
   cities: [{ id: "crownreach", name: "Crownreach", is_current: true, minutes: 0 }],
@@ -27,6 +28,7 @@ let state = {
 const views = createWorldViews({
   getState: () => state,
   getHexIntent: () => hexIntent,
+  getCaravanSelection: () => selectedCaravan,
   getPending: () => false,
   getSecureWorldClock: () => true,
   getMapZoom: () => 2.5,
@@ -64,6 +66,9 @@ state = { ...state, gatherable: { grain: 2 },
              {i: 4, biome: "grassland", elevation_m: 100, visible: false, sites: [{name:"Stone Bridge",kind:"bridge"}]}],
     towns: [{id:"riverwatch",name:"Riverwatch",x:2,y:1}],
     position: [0,0], sight_radius: 2, explored_percent: 3.2,
+    caravans: [{id:"caravan-test", name:"Merchant caravan", tier:2,
+      origin:"Crownreach", destination:"Riverwatch", position:[0,0],
+      marker_position:[0.25,0], cargo:{grain:12, timber:4}, guards:4, remaining_minutes:9}],
     steps: [{x:1,y:0,minutes:4,label:"Old Ruin",path:[[0,0],[1,0]]},
             {x:2,y:1,minutes:12,label:"Riverwatch"}],
   }
@@ -71,6 +76,23 @@ state = { ...state, gatherable: { grain: 2 },
 const map = views.renderWorld();
 assert.match(map, /<h2>Map<\/h2>/);
 assert.match(map, /map-key-city/);
+assert.match(map, /map-key-caravan/);
+assert.match(map, /data-caravan-count>Caravans in sight: 1/);
+assert.match(map, /class="survey-caravan" data-ui="caravan-inspect" data-caravan-id="caravan-test"/);
+assert.doesNotMatch(map, /class="caravan-inspector"/);
+assert.ok(map.indexOf('class="survey-remembered"') < map.indexOf('class="survey-caravans"'));
+selectedCaravan = "caravan-test";
+const inspected = views.renderCaravanInspector();
+assert.match(inspected, /Merchant caravan/);
+assert.match(inspected, /Crownreach → Riverwatch/);
+assert.match(inspected, /grain <strong>12<\/strong>/);
+assert.match(inspected, /4<\/strong> guards/);
+assert.match(inspected, /9m<\/strong> to arrival/);
+assert.match(inspected, /data-ui="caravan-close"/);
+assert.match(views.renderCaravanMarkers(), /aria-pressed="true"/);
+selectedCaravan = "lost-contact";
+assert.equal(views.renderCaravanInspector(), "");
+selectedCaravan = null;
 assert.match(map, /map-key-poi/);
 assert.match(map, /map-compass.*Compass: north is up/);
 assert.match(map, /map-road-paved.*stroke-dasharray="0.8 2.1"/);

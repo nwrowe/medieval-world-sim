@@ -125,6 +125,8 @@ def social_view(game: MultiplayerGame, actor_id: str,
     return {
         "actor_id": actor_id, "revision": game._revision,
         "chat": chat, "trades": trades, "minute": game.world.minute,
+        "caravans": (projection["world_map"]["caravans"] if "world_map" in projection
+                     else game.world.caravans.visible(actor)),
         "employment_offers": incoming_job_offers(game.world, actor_id, game.names),
         "active_contract": game.world.city_contracts.active(actor_id),
         "next_world_tick_seconds": game._next_world_tick_seconds(),

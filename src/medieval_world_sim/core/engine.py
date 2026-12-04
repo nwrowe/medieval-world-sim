@@ -26,6 +26,7 @@ DEPOSIT_CAP = 24
 
 
 from ..systems.travel import TravelSystem
+from ..systems.caravans import CaravanSystem
 from ..systems.resources import ResourceSystem
 from ..systems.wilderness import WildernessSystem
 from ..systems.companies import CompanySystem
@@ -103,6 +104,7 @@ class WorldEngine:
         self._current_action_id: str | None = None
         self._action_lock = RLock()
         self.travel = TravelSystem(self)
+        self.caravans = CaravanSystem(self)
         self.resources = ResourceSystem(self)
         self.wilderness = WildernessSystem(self)
         self.tavern_system = TavernSystem(self)
