@@ -311,6 +311,10 @@ class WorldEngine:
         return self.travel.resume(actor_id)
 
     @atomic_action
+    def cancel_travel(self, actor_id: str) -> None:
+        self.travel.cancel(actor_id)
+
+    @atomic_action
     def advance(self, minutes: int) -> None:
         return self.travel.advance(minutes)
 

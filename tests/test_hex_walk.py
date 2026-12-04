@@ -105,7 +105,7 @@ class AdjacentExplorationTests(unittest.TestCase):
         world = WorldEngine([Actor("hero", "human", city=CAPITAL)],
                             dev_travel_seconds=True)
         actor = world.actors["hero"]
-        quote = max(map_projection(world, actor)["steps"], key=lambda q: len(q["path"]))
+        quote = max(map_projection(world, actor)["steps"], key=lambda q: len(world.travel.plan_hex_journey(actor, (q["x"],q["y"]))[1]))
         before = map_projection(world, actor)
         duration = world.explore_hex("hero", quote["x"], quote["y"])["minutes"]
         world.advance(actor.travel.route_durations[0])

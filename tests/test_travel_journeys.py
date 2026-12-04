@@ -2,6 +2,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from medieval_world_sim.catalog import CAPITAL
 from medieval_world_sim.core.engine import WorldEngine
@@ -18,12 +19,14 @@ class JourneyTests(unittest.TestCase):
 
     def option(self):
         return max(map_projection(self.world, self.world.actors["hero"])["steps"],
-                   key=lambda s: (len(s["path"]), s["minutes"]))
+                   key=lambda s: (len(self.world.travel.plan_hex_journey(
+                       self.world.actors["hero"], (s["x"], s["y"]))[1]), s["minutes"]))
 
     def test_preview_progress_stop_and_resume(self):
         w = self.world
         quote = self.option()
-        expected = tuple(map(tuple, quote["path"]))
+        expected = w.travel.plan_hex_journey(w.actors["hero"], (quote["x"], quote["y"]))[1]
+        self.assertNotIn("path", quote)
         observed = set(w.actors["hero"].explored_hexes)
         result = w.explore_hex("hero", quote["x"], quote["y"])
         self.assertEqual(result["minutes"], quote["minutes"])
@@ -31,11 +34,21 @@ class JourneyTests(unittest.TestCase):
         self.assertEqual(a.travel.route_hexes, expected)
         self.assertTrue(all(y*w.geography.width+x in observed for x,y in expected))
         self.assertGreater(len(expected), 2)
-        w.advance(a.travel.route_durations[0])
+        first_leg = a.travel.route_durations[0]
+        before = map_projection(w, a)
+        if first_leg > 1:
+            w.advance(1)
+            during = map_projection(w, a)
+            self.assertEqual(during["position"], before["position"])
+            self.assertNotEqual(during["marker_position"], before["marker_position"])
+            w.advance(first_leg - 1)
+        else:
+            w.advance(first_leg)
         self.assertEqual(current_hex(w, a), expected[1])
         view = map_projection(w, a)["journey"]
-        self.assertEqual(len(view["completed"]), 1)
-        self.assertTrue(view["remaining"])
+        self.assertNotIn("completed", view)
+        self.assertNotIn("remaining", view)
+        self.assertEqual(view["elapsed"], first_leg)
         w.stop_travel("hero")
         a = w.actors["hero"]
         self.assertIsNone(a.destination)
@@ -80,8 +93,9 @@ class JourneyTests(unittest.TestCase):
         town = next(t for t in w.geography.settlements if t.id != CAPITAL)
         expected = next(s for s in map_projection(w,a)["steps"] if (s["x"],s["y"]) == (town.x,town.y))
         self.assertEqual(w.estimated_travel_minutes("hero",town.id),expected["minutes"])
+        route = w.travel.plan_hex_journey(a, (town.x, town.y))[1]
         self.assertEqual(w.start_travel("hero",town.id),expected["minutes"])
-        self.assertEqual(a.travel.route_hexes,tuple(map(tuple, expected["path"])))
+        self.assertEqual(a.travel.route_hexes,route)
         w.advance(a.travel.route_durations[0])
         w.stop_travel("hero")
         duration = w.resume_travel("hero")
@@ -120,7 +134,7 @@ class JourneyTests(unittest.TestCase):
             path = Path(tmp)/"game.json"
             game = GameSession(path)
             game.create("Journey Walker")
-            quote = max(game.snapshot()["world_map"]["steps"],key=lambda s:len(s["path"]))
+            quote = max(game.snapshot()["world_map"]["steps"],key=lambda s:s["minutes"])
             game.action("explore_hex",{"x":quote["x"],"y":quote["y"]},"depart")
             game.action("stop_travel",{},"stop")
             before = game.snapshot()["world_map"]["journey"]
@@ -135,7 +149,7 @@ class JourneyTests(unittest.TestCase):
             game=MultiplayerGame(path,require_invites=False,npc_enabled=False,dev_fast_forward=True)
             token,_=game.register_and_login("walker","test-pw-1234","Journey Walker")
             actor=game.identity(token).actor_id
-            q=max(game.snapshot(actor)["world_map"]["steps"],key=lambda s:len(s["path"]))
+            q=max(game.snapshot(actor)["world_map"]["steps"],key=lambda s:s["minutes"])
             game.action(actor,"explore_hex",{"x":q["x"],"y":q["y"]},"depart")
             game.action(actor,"stop_travel",{},"stop")
             expected=game.snapshot(actor)["world_map"]["journey"]
@@ -144,4 +158,57 @@ class JourneyTests(unittest.TestCase):
             self.assertEqual(game.snapshot(actor)["world_map"]["journey"],expected)
             game.action(actor,"resume_travel",{},"resume")
             self.assertIsNotNone(game.snapshot(actor)["player"]["destination"])
+            game.close()
+
+    def test_combined_development_clock_moves_and_arrives_automatically(self):
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "medieval_world_sim.web.multiplayer.time.time"
+        ) as clock:
+            clock.return_value = 1_700_000_000
+            path = Path(tmp) / "game.sqlite"
+            game = MultiplayerGame(path, require_invites=False, npc_enabled=False,
+                                   dev_fast_forward=True, dev_travel_seconds=True)
+            actor = game.register("walker", "test-pw-1234", "Journey Walker")
+            initial = game.snapshot(actor)
+            clock.return_value += 30
+            self.assertEqual(game.snapshot(actor)["minute"], initial["minute"])
+            q = max(initial["world_map"]["steps"], key=lambda s: s["minutes"])
+            game.action(actor, "explore_hex", {"x": q["x"], "y": q["y"]}, "depart")
+            before = game.snapshot(actor)
+            clock.return_value += 1
+            during = game.snapshot(actor)
+            self.assertEqual(during["minute"], before["minute"] + 1)
+            self.assertEqual(during["world_map"]["journey"]["elapsed"], 1)
+            self.assertNotEqual(during["world_map"]["marker_position"],
+                                before["world_map"]["marker_position"])
+            clock.return_value += q["minutes"] + 20
+            after = game.snapshot(actor)
+            self.assertIsNone(after["player"]["destination"])
+            self.assertEqual(after["world_map"]["position"], [q["x"], q["y"]])
+            self.assertEqual(after["minute"], before["minute"] + q["minutes"])
+            clock.return_value += 60
+            self.assertEqual(game.snapshot(actor)["minute"], after["minute"])
+            game.close()
+
+    def test_cancel_interrupted_journey_is_persistent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "game.sqlite"
+            game = MultiplayerGame(path, require_invites=False, npc_enabled=False,
+                                   dev_fast_forward=True)
+            actor = game.register("walker", "test-pw-1234", "Journey Walker")
+            quote = max(game.snapshot(actor)["world_map"]["steps"], key=lambda s: s["minutes"])
+            game.action(actor, "explore_hex", {"x": quote["x"], "y": quote["y"]}, "depart")
+            with self.assertRaises(ActionError):
+                game.action(actor, "cancel_travel", {}, "active-cancel")
+            game.action(actor, "stop_travel", {}, "stop")
+            position = game.snapshot(actor)["world_map"]["position"]
+            game.action(actor, "cancel_travel", {}, "cancel")
+            game.close()
+            game = MultiplayerGame(path, require_invites=False, npc_enabled=False,
+                                   dev_fast_forward=True)
+            snapshot = game.snapshot(actor)
+            self.assertFalse(snapshot["world_map"].get("journey"))
+            self.assertEqual(snapshot["world_map"]["position"], position)
+            with self.assertRaises(ActionError):
+                game.action(actor, "resume_travel", {}, "resume")
             game.close()

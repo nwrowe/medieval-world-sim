@@ -177,7 +177,7 @@ class TravelSystem:
         costs, previous = self.terrain_routes(actor, destinations, known_only=True)
         start = current_hex(self.world, actor)
         return [{"x": x, "y": y, "minutes": sum(self.durations(actor, self._path(start, (x, y), previous))),
-                 "label": self.label((x, y)), "path": [list(p) for p in self._path(start, (x, y), previous)]}
+                 "label": self.label((x, y))}
                 for x, y in sorted(destinations) if (x, y) in costs]
 
     def label(self, target):
@@ -315,6 +315,15 @@ class TravelSystem:
         if actor.travel.paused_target is None:
             raise ActionError("No interrupted journey to resume")
         return self._start(actor, actor.travel.paused_target, actor.travel.paused_city)
+
+    def cancel(self, actor_id):
+        """Abandon an interrupted journey without changing the stopped position."""
+        actor = self.world._actor(actor_id)
+        if actor.destination is not None or actor.travel.paused_target is None:
+            raise ActionError("No interrupted journey to cancel")
+        actor.travel.paused_target = None
+        actor.travel.paused_city = None
+        self.world._emit("travel_cancelled", actor.id, *current_hex(self.world, actor))
 
     def advance(self, minutes: int) -> None:
         self.world._nonnegative(minutes, "minutes")

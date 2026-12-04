@@ -290,6 +290,7 @@ class GameHandler(BaseHTTPRequestHandler):
                              "invite_required": self.server.multiplayer.require_invites and self.server.email_auth is None,
                              "email_auth": self.server.email_auth is not None,
                              "dev_fast_forward": self.server.multiplayer.dev_fast_forward,
+                             "automatic_clock": self.server.multiplayer.automatic_clock,
                              "lineages": LINEAGE_CATALOG})
         elif route == "/api/auth/session":
             identity = self._multi_identity()
@@ -524,7 +525,7 @@ def main(argv=None):
     parser.add_argument("--dev-open-registration", action="store_true",
                         help="UNSAFE for public use: skip one-time invitation requirement")
     parser.add_argument("--dev-seconds-travel", action="store_true",
-                        help="LOCAL TEST ONLY: one game minute per real second; compress road trips by 60x")
+                        help="LOCAL TEST ONLY: one game minute per real second; with fast-forward, live time runs during journeys")
     parser.add_argument("--dev-fast-forward", action="store_true",
                         help="UNSAFE for public use: allow users to advance shared time manually")
     parser.add_argument("--no-npcs", action="store_true",

@@ -89,21 +89,22 @@ assert.doesNotMatch(map, /Roads and destinations|Gather nearby resources|Time an
 assert.doesNotMatch(map, /Exploration and Awareness|A growing atlas/i);
 assert.doesNotMatch(map, /Click any highlighted land hex|Journeys use the cost/);
 assert.doesNotMatch(map, /grain/);
-// Route preview is drawn from the server's path, not reconstructed through fog.
-assert.match(map, /class="survey-journey"[^>]*><path/);
-assert.match(map, /stroke="#f9d784"/);
+// No route overlays even if an older payload includes path data.
+assert.doesNotMatch(map, /class="survey-journey"/);
+assert.match(map, /class="survey-player"/);
+assert.match(map, /data-ui="travel" data-target="riverwatch"/);
 assert.doesNotMatch(map, /travel-confirm-overlay/);
 const idle = state;
 state = {...idle, player:{...idle.player,destination:"crownreach"}, world_map:{
-  ...idle.world_map,steps:[],journey:{label:"Old Ruin",elapsed:2,duration:4,
-    completed:[[[0,0],[1,0]]],remaining:[[[1,0],[2,0]]]}}};
+  ...idle.world_map,steps:[],marker_position:[0.5,0],journey:{label:"Old Ruin",elapsed:2,duration:4}}};
 const moving = views.renderWorld();
 assert.match(moving, /data-ui="travel-stop"/);
 assert.match(moving, /aria-label="Journey progress" value="2" max="4"/);
-assert.match(moving, /stroke="#9bb9a2"/);
-assert.match(moving, /stroke="#f9d784"/);
+assert.doesNotMatch(moving, /survey-journey|Complete journey/);
+assert.match(moving, /data-journey-remaining/);
 state = {...idle,world_map:{...idle.world_map,journey:{paused:true,label:"Old Ruin",reachable:true}}};
-assert.match(views.renderWorld(), /data-ui="travel-resume">Resume travel/);
+assert.match(views.renderWorld(), /data-ui="travel-resume">Resume journey/);
+assert.match(views.renderWorld(), /data-ui="travel-abandon">Cancel journey/);
 state = idle;
 // The final travel push transitions destination to null. The browser must
 // make exactly one final private-map fetch rather than stopping at the prior hex.

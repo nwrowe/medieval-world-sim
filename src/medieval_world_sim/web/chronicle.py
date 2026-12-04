@@ -11,7 +11,7 @@ COMBAT_EVENTS = {"duel_started", "duel_round",
 UNIVERSITY_EVENTS = {"course_started", "course_tuition_paid", "course_completed",
                      "school_graduated", "school_capstone_perk", "school_martial_perk"}
 TRAVEL_EVENTS = {"travel_started", "arrived", "hex_explored",
-                 "hex_journey_started", "hex_arrived", "travel_stopped",
+                 "hex_journey_started", "hex_arrived", "travel_stopped", "travel_cancelled",
                  "wilderness_gathered", "site_investigated"}
 GUILD_EVENTS = {"guild_founded", "guild_invited", "guild_joined",
                 "guild_role_changed", "guild_left"}
@@ -102,6 +102,7 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         "hex_explored": f"Explored hex {info.get('x')}, {info.get('y')}",
         "hex_journey_started": (
             f"Began exploring hex {info.get('x')}, {info.get('y')}"),
+        "travel_cancelled": "Cancelled interrupted journey",
         "travel_stopped": f"Stopped traveling at ({info.get('x')}, {info.get('y')})",
         "hex_arrived": f"Arrived at hex {info.get('x')}, {info.get('y')}",
         "regional_bought": f"Bought {info.get('quantity')} {info.get('item')} for {info.get('total')}g",

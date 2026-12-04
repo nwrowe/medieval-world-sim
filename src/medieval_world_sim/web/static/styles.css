@@ -1015,7 +1015,7 @@ h1, h2, h3, .brand, .hero-title { font-family: Georgia, "Times New Roman", serif
 .terrain-atlas .survey-towns .map-destination:focus circle { stroke: #fff1a6; stroke-width: 2.6; }
 .terrain-atlas .survey-sites .map-destination:hover path,
 .terrain-atlas .survey-sites .map-destination:focus path { stroke: #fff1a6; stroke-width: 2.4; }
-.terrain-atlas .survey-player { filter: drop-shadow(0 0 4px #fff4b2); }
+.terrain-atlas .survey-player { filter: drop-shadow(0 1px 1px #1b2a23aa); transform-origin:0 0; transform-box:view-box; }
 .map-hotlist { margin:12px 0 18px;padding:10px 14px;background:#f8f4e9;
   border:1px solid #d9d0bd;border-radius:9px; }
 .map-hotlist>summary { font-size:13px;font-weight:700;cursor:pointer; }
@@ -1581,6 +1581,9 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 .journey {padding:12px 16px;margin-bottom:12px}
 .journey h3,.travel-route-preview h2 {font-size:18px;margin:3px 0 5px}
 .journey p {margin:4px 0}
-.journey .meter {width:100%;height:7px;margin:6px 0}
+.journey .meter {width:100%;height:8px;margin:6px 0;background:#19362d}
+.journey .meter::-webkit-progress-bar {background:#19362d}
+.journey .meter::-webkit-progress-value {background:#e5c479;transition:width .3s linear}
+.journey .meter::-moz-progress-bar {background:#e5c479}
 .journey .travel-confirm-actions {margin-top:10px;justify-content:flex-end}
 .journey .travel-confirm-actions .button {flex:0 1 auto;min-height:34px}

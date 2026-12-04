@@ -14,6 +14,13 @@ export function zoomAnchorScroll(scroll, pointer, before, after) {
   return before > 0 ? scroll + pointer * (after / before - 1) : scroll;
 }
 
+export function mapMarkerTransform(atlas) {
+  const [x, y] = atlas.marker_position || [
+    atlas.position[0] + (atlas.position[1] % 2) * .5, atlas.position[1]];
+  return 'translate(' + (Math.sqrt(3) * 8 * (x + .5)).toFixed(2) +
+    ' ' + (8 * (1 + y * 1.5)).toFixed(2) + ')';
+}
+
 // Shared map and legend artwork: the legend uses the exact SVG symbols and
 // layered road strokes that appear on the terrain, rather than text glyphs.
 function roadInk(paths, paved, scale=1) {
@@ -29,7 +36,7 @@ function mapSymbol(kind, angle=0) {
   if(kind==="bridge") return '<g class="map-bridge" transform="rotate('+angle.toFixed(1)+')"><path d="M-3.6 -2.6H3.6 M-3.6 2.6H3.6" fill="none" stroke="#302d29" stroke-width="1.2" stroke-linecap="round"/></g>';
   if(kind==="ford") return '<circle class="map-ford" r="2.6" fill="#ead8b0" stroke="#47606a" stroke-width="1.1"/>';
   if(kind==="city") return '<circle r="8.5" fill="#d6b26c" stroke="#483a2d" stroke-width="1.5"/>';
-  if(kind==="player") return '<path d="M0 5 L-4 -2 Q-6 -8 0 -9 Q6 -8 4 -2 Z" fill="#f6d77e" stroke="#374b39" stroke-width="1.2"/><circle cy="-5" r="1.6" fill="#374b39"/>';
+  if(kind==="player") return '<path class="map-player-pin" d="M0 0 C-2.3-3.1-5.5-5.6-5.5-9 A5.5 5.5 0 0 1 5.5-9 C5.5-5.6 2.3-3.1 0 0Z" fill="#f6d77e" stroke="#263b34" stroke-width="1.25" stroke-linejoin="round"/><circle cy="-9" r="2.25" fill="#304b40" stroke="#fff1c4" stroke-width=".7"/>';
   if(kind in landmarkColors) return '<circle class="map-landmark-'+kind+'" r="3.6" fill="'+landmarkColors[kind]+'" stroke="#fff1d7" stroke-width="1.2"/>';
   return '<path class="map-ruin" d="M0 -4.5L4.5 0 0 4.5 -4.5 0Z" fill="#633c55" stroke="#f5e6cf" stroke-width="1.1"/>';
 }
@@ -133,22 +140,6 @@ export function createWorldViews(ctx) {
     const roadlines = roadPaths(atlas.roads.filter(e=>!paved.has(e.join(","))),point);
     const pavedlines = roadPaths(atlas.paved_edges || [],point);
     const rivers = riverPaths(atlas.rivers || [],point);
-    const selected = ctx.getHexIntent?.();
-    const cityIntent = ctx.getTravelIntent?.();
-    const town = (atlas.towns || []).find(t => t.id === cityIntent);
-    const preview = selected || town;
-    const planned = preview && nearbySteps.get(preview.y * atlas.width + preview.x)?.path;
-    const edges = planned ? planned.slice(1).map((b,i) => [planned[i],b]) : [];
-    const drawRoute = (segments, color, dashed) => (segments || []).map(([a,b]) => {
-      const [x,y] = hexCenter(...a), [u,v] = hexCenter(...b);
-      return '<path d="M'+x+','+y+' L'+u+','+v+'" fill="none" stroke="#2c2519" stroke-width="5" stroke-linecap="round"/>'+
-        '<path d="M'+x+','+y+' L'+u+','+v+'" fill="none" stroke="'+color+'" stroke-width="2.7" stroke-linecap="round"'+
-        (dashed?' stroke-dasharray="4 3"':'')+'/>';
-    }).join("");
-    const routeInk = '<g class="survey-journey" pointer-events="none">'+
-      drawRoute(atlas.journey?.completed,"#9bb9a2",false)+
-      drawRoute(atlas.journey?.remaining,"#f9d784",true)+
-      drawRoute(edges,"#f9d784",true)+'</g>';
     const decor = terrainDecoration(atlas,hexCenter);
     const approaches = new Map();
     for(const [a,b,kind] of atlas.crossings || []) {
@@ -192,7 +183,6 @@ export function createWorldViews(ctx) {
         ' font-family="Georgia,serif" font-size="11">' +
         esc(city.name) + '</text><title>' + esc(city.name) + '</title></g>';
     }).join("");
-    const [px,py] = hexCenter(atlas.position[0], atlas.position[1]);
     const zoom = ctx.getMapZoom();
     const svg = '<svg class="terrain-atlas-svg" viewBox="0 0 ' + width + ' ' + height +
       '" width="' + Math.round(width * zoom) + '" height="' +
@@ -205,9 +195,9 @@ export function createWorldViews(ctx) {
       '<g class="survey-hexes">' + hexes + '</g>' +
       '<g fill="none" stroke="#347d94" stroke-linecap="round" pointer-events="none">' + rivers + '</g>' +
       '<g class="survey-roads">' + roadInk(roadlines,false) + roadInk(pavedlines,true) + '</g>' +
-      routeInk + '<g class="survey-sites">' + sites + '</g>' +
+      '<g class="survey-sites">' + sites + '</g>' +
       '<g class="survey-towns">' + towns + '</g>' +
-      '<g class="survey-player" transform="translate('+px.toFixed(1)+' '+py.toFixed(1)+')">'+
+      '<g class="survey-player" transform="'+mapMarkerTransform(atlas)+'">'+
       mapSymbol("player")+'<title>Your current position</title></g></svg>';
     return '<section class="terrain-atlas" aria-label="Oathmere exploration map">' +
       '<div class="terrain-map-toolbar">' +
@@ -233,7 +223,7 @@ export function createWorldViews(ctx) {
       '<section aria-labelledby="hex-travel-title" aria-describedby="hex-travel-description">' +
       '<h2 id="hex-travel-title">Travel to ' + esc(step.label) + '?</h2>' +
       '<p id="hex-travel-description">Travel time: <strong>' +
-      esc(travelTime(step.minutes)) + '</strong> · Previously explored terrain only.</p>' +
+      esc(travelTime(step.minutes)) + '</strong></p>' +
       '<div class="travel-confirm-actions">' +
       button("Cancel", 'data-ui="hex-travel-cancel"', "secondary") +
       button("Travel", 'data-ui="hex-travel-confirm"' + disabled(isBusy() || state.player.cargo > state.player.cargo_limit), "gold") +
@@ -285,8 +275,7 @@ export function createWorldViews(ctx) {
       '<div class="map-hotlist-row"><span><strong>' + esc(city.name) +
       '</strong><small>Est. ' + esc(travelTime(quote.minutes)) +
       '</small></span>' +
-      button("Travel", 'data-ui="explore-hex" data-x="' + city.x +
-        '" data-y="' + city.y + '"' + disabled(busy), "secondary") +
+      button("Travel", 'data-ui="travel" data-target="' + esc(city.id) + '"' + disabled(busy || state.player.cargo > state.player.cargo_limit), "secondary") +
       '</div>').join("");
     return '<details class="map-hotlist"><summary>Hotlist · ' +
       destinations.length + ' discovered destinations</summary>' +
@@ -297,7 +286,6 @@ export function createWorldViews(ctx) {
   function renderWorld() {
     const state = ctx.getState();
     const pending = ctx.getPending();
-    const secureWorldClock = ctx.getSecureWorldClock();
     const p = state.player;
     const traveling = Boolean(p.destination);
     const defeated = p.hp <= 0 || p.defeated_until != null;
@@ -306,19 +294,22 @@ export function createWorldViews(ctx) {
     const journey = traveling ?
       '<section class="journey"><div class="section-kicker">Journey in progress</div>' +
       '<h3>' + esc(route?.label || "Destination") + '</h3>' +
-      '<progress class="meter" aria-label="Journey progress" value="' + (route?.elapsed || 0) +
+      '<progress class="meter journey-progress" aria-label="Journey progress" value="' + (route?.elapsed || 0) +
       '" max="' + (route?.duration || 1) + '"></progress>' +
-      '<p>' + esc(travelTime(remaining)) + ' until arrival. Travel continues in the background.</p>' +
+      '<p><span data-journey-remaining>' + esc(travelTime(remaining)) + '</span> until arrival.</p>' +
       '<div class="travel-confirm-actions">' +
       button("Stop travel", 'data-ui="travel-stop"' + disabled(pending), "secondary") +
-      (!secureWorldClock ? button("Complete journey", 'data-ui="advance" data-minutes="' +
-        remaining + '"' + disabled(pending)) : '') + '</div></section>' :
+      // The deliberately manual-only development / solo journal mode still
+      // needs a way to advance time. Live realm and accelerated trips do not.
+      (!ctx.getSecureWorldClock() ? button("Advance time", 'data-ui="advance" data-minutes="' +
+        remaining + '"' + disabled(pending), "secondary") : "") + '</div></section>' :
       route?.paused ? '<section class="journey"><div class="section-kicker">Journey interrupted</div>' +
         '<h3>' + esc(route.label) + '</h3>' +
-        '<p>Stopped at your last completed location. Resume or choose another destination.</p>' +
-        button("Resume travel", 'data-ui="travel-resume"' +
+        '<p>Stopped at your last completed location.</p><div class="travel-confirm-actions">' +
+        button("Cancel journey", 'data-ui="travel-abandon"' + disabled(pending), "secondary") +
+        button("Resume journey", 'data-ui="travel-resume"' +
           disabled(isBusy() || !route.reachable || p.cargo > p.cargo_limit), "gold") +
-        '</section>' :
+        '</div></section>' :
       defeated ? '<div class="callout"><strong>Recovering</strong>Rest until your ' +
         'character has recovered before traveling.</div>' : "";
     return heading("", "Map", "") + journey + renderHexConfirmation() + renderTravelConfirmation() + worldMap() +

@@ -27,6 +27,7 @@ COMMAND_SPECS: Final[Mapping[str, CommandSpec]] = MappingProxyType({
     "choose_lineage": CommandSpec("choose_lineage", ("lineage",), _BOTH),
     "travel": CommandSpec("start_travel", ("destination",), _BOTH),
     "stop_travel": CommandSpec("stop_travel", (), _BOTH),
+    "cancel_travel": CommandSpec("cancel_travel", (), _BOTH),
     "resume_travel": CommandSpec("resume_travel", (), _BOTH),
     "explore_hex": CommandSpec("explore_hex", ("x", "y"), _BOTH),
     "gather": CommandSpec("gather", ("item", "quantity"), _BOTH),
