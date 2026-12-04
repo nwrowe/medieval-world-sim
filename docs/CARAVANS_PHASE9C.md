@@ -25,6 +25,11 @@
 - Player and caravan markers move linearly along the current known leg using
   sub-minute presentation timing. The browser can only interpolate along
   authorized legs; it cannot change server-authoritative position or travel rules.
+  Stream/HTTP clock samples are phase-reconciled on a shared presentation
+  timeline, so ordinary packet jitter does not rewind the pin or progress bar.
+  Hex crossings keep the public grid, viewport and journey meter mounted;
+  newly explored layers are patched in place and raster PNG encoding runs in
+  the terrain worker where supported.
   A larger invisible wagon hit area and brief hold during a pointer gesture
   make moving caravans easier to select.
 

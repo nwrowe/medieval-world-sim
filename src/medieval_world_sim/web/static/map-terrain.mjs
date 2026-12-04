@@ -195,7 +195,7 @@ function installWorker() {
         (task.id===generation || (queued?.id===generation &&
           safeRasterReuse(task.atlas,queued.atlas)));
       if(authorized) {
-        cachedURL=imageURL(data);cachedKey=task.key;cachedAtlas=task.atlas;
+        cachedURL=data.url || imageURL(data);cachedKey=task.key;cachedAtlas=task.atlas;
         const image=document.querySelector('.survey-terrain[data-raster-id="'+generation+'"]');
         if(image) revealRaster(image,cachedURL);
       }

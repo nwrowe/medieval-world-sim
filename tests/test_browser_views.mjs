@@ -326,3 +326,41 @@ assert.match(views.renderWorld(), /class="survey-active-hex"/);
 assert.match(views.renderCaravanInspector(), /Abandon raid/);
 state={...state,events:[{id:103,kind:"caravan_player_battle",minute:13,text:"Raid defeated"}]};
 assert.match(views.renderCaravanBattle(), /Raid defeated/);
+
+// An in-flight survey generates only the already-authorized overlay layers,
+// never the full static polygon grid or a replacement progress meter.
+const {applyMapSurvey} = await import("../src/medieval_world_sim/web/static/world-views.mjs");
+const priorSurvey = {...idle.world_map};
+state = {...idle, player:{...idle.player,destination:"riverwatch"},
+  world_map:{...priorSurvey,tiles:[...priorSurvey.tiles,
+    {i:5,biome:"hills",elevation_m:210,sites:[]}],explored_percent:4.1,
+    relief:new Proxy([], {get(){throw Error("partial survey must not enumerate public relief");}})}};
+const partial = views.renderMapSurvey();
+assert.equal(partial.tiles.length,3);
+assert.equal(partial.tiles.find(t=>t.i===5).title,"Hex 2,1 — hills, 210 m");
+assert.ok(!Object.keys(partial.layers).includes(".survey-hexes"));
+assert.ok(Object.values(partial.layers).every(markup=>!markup.includes("journey-progress")));
+const hexes=Array.from({length:9},()=>({
+  title:{textContent:"Unexplored terrain"}, attrs:{},
+  querySelector(){return this.title;}, setAttribute(k,v){this.attrs[k]=v;}
+}));
+const rememberedLayer={added:"",insertAdjacentHTML(_,markup){this.added+=markup;}};
+const sight={path:"old",getAttribute(){return this.path;},setAttribute(_,value){this.path=value;}};
+const nodes=new Map(Object.keys(partial.layers).map(k=>[k,{innerHTML:"old"}]));
+nodes.set(".survey-hexes",{children:hexes});
+nodes.set(".survey-remembered",rememberedLayer);
+nodes.set(".survey-sight-window path",sight);
+const marker={};
+nodes.set(".survey-player",marker);
+const svg={querySelector:k=>nodes.get(k)||null};
+assert.ok(applyMapSurvey(svg,partial,priorSurvey));
+assert.equal(hexes[5].title.textContent,"Hex 2,1 — hills, 210 m");
+assert.equal(hexes[0].title.textContent,"Unexplored terrain");
+assert.equal((rememberedLayer.added.match(/<polygon/g)||[]).length,1);
+assert.equal(svg.querySelector(".survey-player"),marker);
+const oldRemembered=rememberedLayer.added;
+assert.ok(applyMapSurvey(svg,partial,state.world_map));
+assert.equal(rememberedLayer.added,oldRemembered,"unchanged survey is not regenerated");
+assert.equal(applyMapSurvey(svg,{...partial,tiles:[]},state.world_map),false,
+  "never retain a survey outside the current authorized terrain");
+console.log("Incremental survey keeps the map grid, marker and meter mounted.");

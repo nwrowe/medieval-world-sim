@@ -60,6 +60,9 @@ const newer={...map,tiles:[...map.tiles,{i:3,biome:"forest",elevation_m:100}]};
 const waiting=terrainImage(newer);
 const stale=worker.sent;
 assert.equal(waiting.url,"raster-2");
+worker.onmessage({data:{id:waiting.id,url:"data:image/png;base64,example"}});
+assert.equal(canvases,2,"encoded worker output avoids main-thread PNG encoding");
+assert.equal(lastHref,"raster-2"); // different generation is not displayed until mounted
 const switched=terrainImage({...map,tiles:[]});
 requestedId=switched.id;lastHref=null;
 assert.equal(canvases,3);

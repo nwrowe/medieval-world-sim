@@ -20,8 +20,28 @@ export function mapClockMinute(clock, now) {
   if (!clock || !(clock.tick_ms > 0) ||
       ![clock.minute, clock.elapsed_ms, clock.receivedAt, now].every(Number.isFinite))
     return null;
+  const since = Math.max(0, (now - clock.receivedAt) / clock.tick_ms);
+  // Fade the phase correction over two ticks. Small network jitter changes
+  // speed slightly instead of moving the marker backwards or pausing it.
+  const correction = (clock.phaseCorrection || 0) * Math.max(0, 1 - since / 2);
   return clock.minute + Math.min(2, Math.max(0,
-    (clock.elapsed_ms + now - clock.receivedAt) / clock.tick_ms));
+    clock.elapsed_ms / clock.tick_ms + since + correction));
+}
+
+export function reconcileMapClock(previous, sample, receivedAt) {
+  if (!sample) return null; // manual or stopped clock: do not extrapolate
+  const next = {...sample, receivedAt, phaseCorrection: 0};
+  if (!previous || previous.tick_ms !== sample.tick_ms) return next;
+  const raw = sample.minute + sample.elapsed_ms / sample.tick_ms;
+  const priorRaw = previous.minute + previous.elapsed_ms / previous.tick_ms;
+  // Full HTTP responses can finish after a newer stream sample. Never
+  // replace a later anchor with an older one from the same realm.
+  if (raw < priorRaw && priorRaw - raw < 2) return previous;
+  const prior = mapClockMinute(previous, receivedAt);
+  if (prior === null || raw - prior > 0.75) return next;
+  // A new authoritative tick is a lower bound, not a reason to rewind.
+  next.phaseCorrection = Math.min(1.999, Math.max(sample.minute, prior) - raw);
+  return next;
 }
 
 export function journeyProgressAt(minute, arrival, duration, clock, now) {
@@ -45,6 +65,50 @@ export function mapMarkerPosition(atlas, clock, now) {
   const fraction = Math.max(0, Math.min(1,
     (time - motion.minute) / (motion.end_minute - motion.minute)));
   return start.map((value, i) => value + (motion.target[i] - value) * fraction);
+}
+
+// Patch only additive, account-authorized survey geometry. Never disturb the
+// permanent public grid, moving marker, viewport, or journey progress node.
+const surveyMarkup = new WeakMap();
+export function applyMapSurvey(map, survey, priorAtlas) {
+  if (!survey?.layers) return false;
+  const image = map.querySelector(".survey-terrain");
+  const hexes = map.querySelector(".survey-hexes")?.children;
+  const remembered = map.querySelector(".survey-remembered");
+  const sight = map.querySelector(".survey-sight-window path");
+  const layers = Object.entries(survey.layers).map(([selector, markup]) =>
+    [map.querySelector(selector), markup]);
+  const oldTiles = new Set(priorAtlas.tiles.map(t => t.i));
+  const newTiles = new Set(survey.tiles.map(t => t.i));
+  if (Boolean(image) !== Boolean(survey.surface) || !hexes || !remembered ||
+      !sight || layers.some(([node]) => !node) ||
+      [...oldTiles].some(i => !newTiles.has(i))) return false;
+  const additions = survey.tiles.filter(tile => !oldTiles.has(tile.i));
+  if (additions.some(tile => !hexes[tile.i])) return false;
+  if (image) {
+    image.dataset.rasterId = String(survey.raster.id);
+    if (image.getAttribute("href") !== survey.surface)
+      image.setAttribute("href", survey.surface);
+  }
+  for (const [layer, markup] of layers) {
+    // SVG serialization differs from the input string. Remember the markup
+    // after a patch so unchanged roads/sites/decor are not reparsed.
+    if ((surveyMarkup.get(layer) ?? layer.innerHTML) !== markup) {
+      layer.innerHTML = markup;
+      surveyMarkup.set(layer, markup);
+    }
+  }
+  for (const tile of additions) {
+    const polygon = hexes[tile.i];
+    polygon.setAttribute("fill", tile.fill);
+    const title = polygon.querySelector("title");
+    if (title) title.textContent = tile.title;
+  }
+  if (additions.length) remembered.insertAdjacentHTML("beforeend",
+    additions.map(tile => '<polygon points="' + tile.points + '"/>').join(""));
+  if (sight.getAttribute("d") !== survey.sightPath)
+    sight.setAttribute("d", survey.sightPath);
+  return true;
 }
 
 export function mapMarkerTransform(atlas, clock = null, now = 0) {
@@ -122,7 +186,7 @@ function cartographicLegend(atlas) {
     key("In sight",swatch("#9ebd78"))+key("Explored · out of sight",swatch("#4d6158"))+key("Uncharted",swatch("#959c96"))+
     '<span class="map-explored"><strong>Explored: '+Number(atlas.explored_percent).toFixed(1)+'%</strong></span>'+
     '<span data-caravan-count>Caravans in sight: '+(atlas.caravans || []).length+'</span>'+
-    '<span>Vision radius: '+atlas.sight_radius+' hexes</span><span>'+(atlas.in_wilderness?'Exploring wilderness':'In a settlement')+'</span></div></div>';
+    '<span data-map-vision>Vision radius: '+atlas.sight_radius+' hexes</span><span data-map-location>'+(atlas.in_wilderness?'Exploring wilderness':'In a settlement')+'</span></div></div>';
 }
 function compassRose() {
   return '<svg class="map-compass" viewBox="0 0 80 80" role="img" aria-label="Compass: north is up">'+
@@ -221,7 +285,7 @@ export function createWorldViews(ctx) {
       (caravan.raid_survived ? '<p class="small">Survived a road ambush</p>' : '') +
       '<div class="caravan-cargo">' + cargo + '</div>' + controls + raidControls + '</aside>';
   }
-  function worldMap(journey) {
+  function worldMap(journey, surveyOnly = false) {
     const state = ctx.getState();
     const atlas = state.world_map;
     if (!atlas) return journey + '<p class="small">The map has not been surveyed.</p>';
@@ -234,7 +298,7 @@ export function createWorldViews(ctx) {
       state.player.defeated_until == null && !isBusy();
     const raster = terrainImage(atlas);
     const surface = raster?.url;
-    const hexes = Array.from(atlas.relief, (tier,index) => {
+    const hexes = surveyOnly ? "" : Array.from(atlas.relief, (tier,index) => {
       const x = index % atlas.width, y = Math.floor(index / atlas.width);
       const tile = tiles.get(index);
       const fill = tile ? (biomeColors[tile.biome] || "#abb08f") :
@@ -254,7 +318,7 @@ export function createWorldViews(ctx) {
     // Shade only server-authorized explored cells. A moving sight mask cuts
     // the bright area out of that layer; it never grants access to unknown
     // terrain or changes the server's actual visibility/hit targets.
-    const remembered = atlas.tiles.map(t=>
+    const remembered = surveyOnly ? "" : atlas.tiles.map(t=>
       '<polygon points="'+points(t.i%atlas.width,Math.floor(t.i/atlas.width))+'"/>').join("");
     const point = i => hexCenter(i % atlas.width, Math.floor(i / atlas.width));
     const paved = new Set((atlas.paved_edges || []).map(e=>e.join(",")));
@@ -314,6 +378,25 @@ export function createWorldViews(ctx) {
       nearbySteps.has(activeTarget.y * atlas.width + activeTarget.x)) ?
         '<polygon class="survey-active-hex" points="'+points(activeTarget.x,activeTarget.y)+
         '" fill="none" pointer-events="none"/>' : "";
+    // During travel the public hex grid, player pin, sight mask and toolbar
+    // are permanent. Only the newly surveyed, authorized layers need markup.
+    if (surveyOnly) return {
+      raster, surface, layers: {
+        ".survey-details": decor, ".survey-rivers": rivers,
+        ".survey-roads": roadInk(roadlines,false) + roadInk(pavedlines,true),
+        ".survey-sites": sites, ".survey-towns": towns,
+      },
+      tiles: atlas.tiles.map(t => ({
+        i: t.i, title: "Hex " + (t.i % atlas.width) + "," + Math.floor(t.i / atlas.width) +
+          " — " + t.biome + ", " + t.elevation_m + " m",
+        fill: surface ? "transparent" : (biomeColors[t.biome] || "#abb08f"),
+        points: points(t.i % atlas.width, Math.floor(t.i / atlas.width)),
+      })),
+      sightPath: mapSightFootprint(atlas.sight_radius),
+      explored: "Explored: " + Number(atlas.explored_percent).toFixed(1) + "%",
+      vision: "Vision radius: " + atlas.sight_radius + " hexes",
+      location: atlas.in_wilderness ? "Exploring wilderness" : "In a settlement",
+    };
     const zoom = ctx.getMapZoom();
     const svg = '<svg class="terrain-atlas-svg" viewBox="0 0 ' + width + ' ' + height +
       '" width="' + Math.round(width * zoom) + '" height="' +
@@ -327,13 +410,13 @@ export function createWorldViews(ctx) {
       (surface ? '<image class="survey-terrain" data-raster-id="'+raster.id+'" href="' + surface + '" width="' + width + '" height="' + height + '" preserveAspectRatio="none" pointer-events="none"/>' : '') +
       '<g class="survey-details" pointer-events="none">' + decor + '</g>' +
       '<g class="survey-hexes">' + hexes + '</g>' +
-      '<g fill="none" stroke="#347d94" stroke-linecap="round" pointer-events="none">' + rivers + '</g>' +
+      '<g class="survey-rivers" fill="none" stroke="#347d94" stroke-linecap="round" pointer-events="none">' + rivers + '</g>' +
       '<g class="survey-roads">' + roadInk(roadlines,false) + roadInk(pavedlines,true) + '</g>' +
       '<g class="survey-sites">' + sites + '</g>' +
       '<g class="survey-towns">' + towns + '</g>' +
       // Shade roads, buildings and vegetation together, but keep the player pin
       // and hit testing clear. The group opacity is composited only once.
-      (remembered ? '<g class="survey-remembered" fill="#263840" opacity=".64" filter="url(#map-remembered-soft-edge)" mask="url(#map-continuous-sight)" pointer-events="none">'+remembered+'</g>' : '') +
+      '<g class="survey-remembered" fill="#263840" opacity=".64" filter="url(#map-remembered-soft-edge)" mask="url(#map-continuous-sight)" pointer-events="none">'+remembered+'</g>' +
       outline + '<g class="survey-caravans">' + renderCaravanMarkers() + '</g>' +
       '<g class="survey-player" transform="'+mapMarkerTransform(atlas)+'">'+
       mapSymbol("player")+'<title>Your current position</title></g></svg>';
@@ -835,6 +918,6 @@ export function createWorldViews(ctx) {
   }
 
 
-  return { renderWorld, renderTravelConfirmation, renderHexConfirmation, renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderCaravanBattle, renderJourneyControls,
+  return { renderMapSurvey: () => worldMap(null, true), renderWorld, renderTravelConfirmation, renderHexConfirmation, renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderCaravanBattle, renderJourneyControls,
     renderMarket, renderMagic, renderHome };
 }

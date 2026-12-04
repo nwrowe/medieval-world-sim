@@ -2,7 +2,7 @@ import {registerCharacterElement,restoreCharacterElement,playerVisual,characterM
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
-import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt } from "/world-views.mjs";
+import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey } from "/world-views.mjs";
 import { installMapDrag } from "/map-interactions.mjs";
 import { createWildernessViews } from "/wilderness-views.mjs";
 import { createEconomyViews } from "/economy-views.mjs";
@@ -515,6 +515,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       markServerDisconnected();
       throw Error("The game server is unavailable");
     }
+    const receivedAt = performance.now();
     let data;
     try { data = await response.json(); } catch { throw Error("The server sent an invalid response"); }
     if ((url === "/api/state" && data.next_world_tick_seconds !== undefined) ||
@@ -522,7 +523,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       clockSyncedAt = Date.now();
     }
     for (const projection of [data, data.state]) {
-      if (projection?.map_clock) projection.map_clock.receivedAt = performance.now();
+      if (projection?.map_clock) {
+        const priorClock = state?.actor_id === projection.actor_id && !offline ? state?.map_clock : null;
+        projection.map_clock = reconcileMapClock(priorClock, projection.map_clock, receivedAt);
+      }
     }
     if (response.status === 401) authNeeded = true;
     if (!response.ok) throw Error(data.error || "Request failed");
@@ -1312,7 +1316,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   // View modules receive a narrow interface rather than owning networking,
   // action execution or the mutable simulation state.
-  const { renderWorld, renderTravelConfirmation, renderHexConfirmation,
+  const { renderWorld, renderMapSurvey, renderTravelConfirmation, renderHexConfirmation,
     renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderCaravanBattle, renderJourneyControls, renderMarket, renderMagic, renderHome } =
     createWorldViews({
       getState: () => state,
@@ -1536,6 +1540,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     liveEvents = stream;
     const receiveActivity = event => {
       if (stream !== liveEvents || !state || !state.started) return;
+      const receivedAt = performance.now();
       let update;
       try { update = JSON.parse(event.data); } catch { return; }
       if (update.actor_id !== state.actor_id ||
@@ -1548,8 +1553,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       if ("active_contract" in update) state.active_contract = update.active_contract;
       if ("minute" in update) state.minute = update.minute;
       if ("map_clock" in update) {
-        state.map_clock = update.map_clock;
-        if (state.map_clock) state.map_clock.receivedAt = performance.now();
+        state.map_clock = reconcileMapClock(state.map_clock, update.map_clock, receivedAt);
       }
       if (update.player_map_marker && state.world_map)
         Object.assign(state.world_map, update.player_map_marker);
@@ -2915,6 +2919,20 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       requestAnimationFrame(refreshCaravanMap);
     });
 
+  function refreshMapSurvey(map, priorAtlas) {
+    const survey = renderMapSurvey();
+    if (!applyMapSurvey(map, survey, priorAtlas)) return false;
+    for (const [selector, value] of [
+      [".map-explored strong", survey.explored],
+      ["[data-map-vision]", survey.vision],
+      ["[data-map-location]", survey.location],
+    ]) {
+      const element = root.querySelector(selector);
+      if (element && element.textContent !== value) element.textContent = value;
+    }
+    return true;
+  }
+
   async function refreshTravelMap() {
     if (!state || !state.started ||
         (!state.player.destination && !mapTravelSettlePending) ||
@@ -2964,32 +2982,38 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       const hex = atlas.position.join(",");
       const previous = content.querySelector(".terrain-map-scroll");
       const oldMarker = previous?.querySelector(".survey-player");
-      const fogChanged = !priorAtlas || priorAtlas.explored_count !== atlas.explored_count ||
-        priorAtlas.position.join(",") !== hex || lastMapHex !== hex;
-      if (fogChanged || !previous || !oldMarker) {
+      const map = previous?.querySelector(".terrain-atlas-svg");
+      const surveyChanged = !priorAtlas || priorAtlas.explored_count !== atlas.explored_count ||
+        priorAtlas.sight_radius !== atlas.sight_radius;
+      const sameGrid = priorAtlas && priorAtlas.width === atlas.width &&
+        priorAtlas.height === atlas.height && priorAtlas.relief === atlas.relief &&
+        priorAtlas.explored_count <= atlas.explored_count;
+      // Do not regenerate thousands of static hex polygons, or reset
+      // the journey meter, merely because a completed hex changed.
+      if (!previous || !oldMarker || !map || !sameGrid ||
+          (surveyChanged && !refreshMapSurvey(map, priorAtlas))) {
         const left = previous?.scrollLeft || 0;
         const top = previous?.scrollTop || 0;
         content.innerHTML = renderWorld() + renderWilderness();
         const updated = content.querySelector(".terrain-map-scroll");
-        if (updated) {
-          updated.scrollLeft = left;
-          updated.scrollTop = top;
-          const marker = updated.querySelector(".survey-player");
-          if (marker) {
-            moveMapMarker(marker, atlas);
-            const frame = updated.getBoundingClientRect();
-            const point = marker.getBoundingClientRect();
-            if (mapFollowPlayer && (point.left < frame.left + 30 || point.right > frame.right - 30 ||
-                point.top < frame.top + 30 || point.bottom > frame.bottom - 30)) {
-              updated.scrollLeft += point.left + point.width / 2 - frame.left - frame.width / 2;
-              updated.scrollTop += point.top + point.height / 2 - frame.top - frame.height / 2;
-            }
-          }
-        }
-        lastMapHex = hex;
-      } else {
-        moveMapMarker(oldMarker, atlas);
+        if (updated) { updated.scrollLeft = left; updated.scrollTop = top; }
       }
+      refreshMapMotion();
+      const viewport = content.querySelector(".terrain-map-scroll");
+      const marker = viewport?.querySelector(".survey-player");
+      if (marker && mapFollowPlayer && lastMapHex !== hex) {
+        const frame = viewport.getBoundingClientRect();
+        const point = marker.getBoundingClientRect();
+        if (point.left < frame.left + 30 || point.right > frame.right - 30 ||
+            point.top < frame.top + 30 || point.bottom > frame.bottom - 30) {
+          viewport.scrollLeft += point.left + point.width / 2 - frame.left - frame.width / 2;
+          viewport.scrollTop += point.top + point.height / 2 - frame.top - frame.height / 2;
+        }
+      }
+      lastMapHex = hex;
+      const location = root.querySelector("[data-map-location]");
+      const place = atlas.in_wilderness ? "Exploring wilderness" : "In a settlement";
+      if (location && location.textContent !== place) location.textContent = place;
       refreshJourneyProgress();
       caravanRefreshPending = true;
       refreshCaravanMap();

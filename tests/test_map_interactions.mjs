@@ -140,3 +140,35 @@ for (const tick_ms of [1000,60000]) {
   assert.deepEqual(journeyProgressAt(10,14,4,null,100+tick_ms),{remaining:4,value:0});
 }
 console.log("Journey progress interpolates in both clock modes, respects manual time and clamps at arrival.");
+
+// Network arrival jitter must not re-anchor either animation backwards.
+// Both read the same smoothed timeline even across a right-angle hex turn.
+const {mapClockMinute,reconcileMapClock}=await import("../src/medieval_world_sim/web/static/world-views.mjs");
+for (const tick_ms of [1000,60000]) {
+  const at = t => t * tick_ms;
+  const sample = (minute,phase=0) => ({minute,tick_ms,elapsed_ms:phase*tick_ms});
+  let live = reconcileMapClock(null,sample(10,.1),at(0));
+  const received = at(1.16); // network delivery is slightly late
+  const before = mapClockMinute(live,received);
+  const progressBefore = journeyProgressAt(10,14,4,live,received).value;
+  const markerBefore = mapMarkerPosition(turning,live,received);
+  live = reconcileMapClock(live,sample(11,.03),received);
+  assert.ok(Math.abs(mapClockMinute(live,received)-before)<1e-9);
+  assert.ok(Math.abs(journeyProgressAt(11,14,4,live,received).value-progressBefore)<1e-9);
+  const afterTurn = {marker_position:[1,0],marker_motion:{minute:11,end_minute:13,target:[1,1]}};
+  assert.ok(Math.abs(mapMarkerPosition(afterTurn,live,received)[1]-markerBefore[1])<1e-9);
+  const later = mapClockMinute(live,received+at(.2));
+  assert.ok(later>before,"continue moving immediately across the boundary");
+  // An older HTTP snapshot cannot undo a newer stream anchor.
+  assert.equal(reconcileMapClock(live,sample(10,.9),received+at(.3)),live);
+  // A long packet delay is still bounded; never rewind just because a packet
+  // arrived late, and stop extrapolation if the server is disconnected.
+  const stalled = received+at(10);
+  const held = mapClockMinute(live,stalled);
+  live = reconcileMapClock(live,sample(12,.05),stalled);
+  assert.equal(mapClockMinute(live,stalled),held);
+  assert.ok(mapClockMinute(live,stalled+at(.2))>held);
+  assert.equal(reconcileMapClock(live,null,stalled),null);
+  assert.equal(mapClockMinute(reconcileMapClock(live,sample(25),stalled),stalled),25);
+}
+console.log("Shared map clock reconciles jitter and stale packets without resetting marker/meter phase.");
