@@ -1682,8 +1682,8 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 
 /* Keep the proposed destination distinct from temporary hover outlines. */
 .terrain-atlas .survey-active-hex {
-  stroke:#fff6a2; stroke-width:2; stroke-dasharray:1.4 2.9;
-  stroke-linecap:round; filter:drop-shadow(0 0 1px #253a31);
+  stroke:#fff6a2; stroke-width:1; stroke-dasharray:.65 2.1;
+  stroke-linecap:round; stroke-linejoin:round;
   pointer-events:none;
 }
 .caravan-escort-options { border-top:1px solid #9c94676b; margin-top:9px; padding-top:7px; }

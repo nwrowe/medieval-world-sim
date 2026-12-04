@@ -149,6 +149,38 @@ function runQueued() {
   inFlight=queued;queued=null;
   worker.postMessage({id:inFlight.id,atlas:inFlight.atlas});
 }
+// Fade only additive, authorized raster updates; the old image is a safe
+// subset of the new one. Never retain a raster across an unsafe map change.
+function revealRaster(image, url) {
+  if (!image.cloneNode || !image.animate ||
+      globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
+      !image.getAttribute("href") || image.getAttribute("href") === url) {
+    image.setAttribute("href",url);
+    return;
+  }
+  const parent = image.parentNode;
+  parent.querySelector(".survey-terrain-fading")?.remove();
+  const previous = image.cloneNode(false);
+  previous.removeAttribute("data-raster-id");
+  previous.setAttribute("class","survey-terrain-fading");
+  parent.insertBefore(previous,image.nextSibling);
+  // Wait until the new image is decoded before fading the old one away.
+  const listeners = new AbortController();
+  const cleanup = () => { listeners.abort(); previous.remove(); };
+  const timeout = setTimeout(cleanup,1000);
+  const settle = () => { clearTimeout(timeout); listeners.abort(); };
+  image.addEventListener("load",() => {
+    settle();
+    if (!previous.isConnected || image.getAttribute("href") !== url) {
+      previous.remove();
+      return;
+    }
+    previous.animate([{opacity:1},{opacity:0}],{duration:240,fill:"forwards"}).onfinish =
+      () => previous.remove();
+  },{signal:listeners.signal});
+  image.addEventListener("error",() => {settle();previous.remove();},{signal:listeners.signal});
+  image.setAttribute("href",url);
+}
 function installWorker() {
   if(worker) return true;
   if(workerFailed || typeof Worker==="undefined") return false;
@@ -165,7 +197,7 @@ function installWorker() {
       if(authorized) {
         cachedURL=imageURL(data);cachedKey=task.key;cachedAtlas=task.atlas;
         const image=document.querySelector('.survey-terrain[data-raster-id="'+generation+'"]');
-        if(image) image.setAttribute("href",cachedURL);
+        if(image) revealRaster(image,cachedURL);
       }
       runQueued();
     };

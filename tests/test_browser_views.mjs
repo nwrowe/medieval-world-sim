@@ -2,7 +2,7 @@
  * The page module accepts data and formatting callbacks, not DOM or game actions.
  */
 import assert from "node:assert/strict";
-import { createWorldViews, pinchMapZoom, zoomAnchorScroll } from "../src/medieval_world_sim/web/static/world-views.mjs";
+import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapSightFootprint, mapMarkerTransform } from "../src/medieval_world_sim/web/static/world-views.mjs";
 import { travelJustArrived, activeCourseEnded } from
   "../src/medieval_world_sim/web/static/live-transitions.mjs";
 import { readFileSync } from "node:fs";
@@ -105,13 +105,31 @@ const remembered = map.match(/<g class="survey-remembered"[^>]*>(.*?)<\/g>/);
 assert.ok(remembered, "remembered fog layer must be present even without browser canvas");
 assert.match(remembered[0], /fill="#263840" opacity="\.64"/);
 assert.match(remembered[0], /pointer-events="none"/);
-// Only the one explored, out-of-sight cell should be shaded, not the
-// visible cell or any of the seven uncharted cells.
-assert.equal((remembered[1].match(/<polygon/g) || []).length, 1);
+// Only the two explored cells may receive remembered shading, never
+// the seven uncharted ones. The translating mask cuts out current sight.
+assert.equal((remembered[1].match(/<polygon/g) || []).length, 2);
+assert.match(remembered[0], /mask="url\(#map-continuous-sight\)"/);
+assert.ok(map.includes('class="survey-sight-window" transform="'+mapMarkerTransform(state.world_map)+'"'));
+assert.match(map, /<mask id="map-continuous-sight" maskUnits="userSpaceOnUse"/);
+for (let r=0; r<=7; r++) {
+  const path=mapSightFootprint(r);
+  const vertices=path.slice(1,-1).split("L").map(p=>p.split(" ").map(Number));
+  assert.equal(vertices.length,6*(2*r+1));
+  // Perimeter area equals 1+3r(r+1) pointy-top hexagons. No holes or seams.
+  const area=Math.abs(vertices.reduce((s,[x,y],i)=>{
+    const [u,v]=vertices[(i+1)%vertices.length]; return s+x*v-y*u;
+  },0))/2;
+  assert.ok(Math.abs(area-(1+3*r*(r+1))*96*Math.sqrt(3))<.1);
+}
 assert.ok(map.indexOf('class="survey-towns"') < map.indexOf('class="survey-remembered"'));
 assert.ok(map.indexOf('class="survey-remembered"') < map.indexOf('class="survey-player"'));
 assert.match(map, /Explored · out of sight/);
 assert.match(views.renderHexConfirmation(), /data-ui="hex-travel-confirm">Travel<\/button>/);
+assert.match(views.renderHexConfirmation(), /Travel to Old Ruin\?/);
+const namedStep = state.world_map.steps[0];
+state.world_map.steps[0]={...namedStep,label:"Hex (1,0)"};
+assert.match(views.renderHexConfirmation(), /Travel to \(1, 0\)\?/);
+state.world_map.steps[0]=namedStep;
 assert.match(map, /Hotlist · 1 discovered destinations/);
 assert.match(map, /Est. 12m/);
 assert.match(map, /data-ui="explore-hex" data-x="2" data-y="1"/);
@@ -252,6 +270,7 @@ assert.equal(pinchMapZoom(2.5, 1, 1), pinchMapZoom(2.5, 16));
 assert.equal(zoomAnchorScroll(100, 250, 1000, 2000), 350);
 assert.equal(zoomAnchorScroll(350, 500, 2000, 1000), 100);
 assert.match(appSource,/!event.ctrlKey/);
+assert.match(appSource,/moveMapMarker\(motionSight, atlas, now\)/);
 assert.match(appSource,/\{passive: false\}/);
 
 // Selected destinations stay outlined independently of hover; caravan
@@ -279,4 +298,5 @@ assert.match(views.renderWorld(), /data-ui="caravan-abandon"/);
 state={...state,minute:14,player:{...state.player,arrival_minute:30},world_map:{
   ...state.world_map,escort:{...state.world_map.escort,phase:"escorting"}}};
 assert.match(views.renderWorld(), /Escorting/);
+assert.match(views.renderCaravanInspector(), /data-ui="caravan-abandon">Abandon escort/);
 assert.doesNotMatch(views.renderWorld(), /class="survey-active-hex"/);

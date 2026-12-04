@@ -2675,10 +2675,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       marker.setAttribute("transform", next);
   }
 
-  let motionMap = null, motionPlayer = null, motionCaravanLayer = null;
+  let motionMap = null, motionPlayer = null, motionSight = null, motionCaravanLayer = null;
   function refreshMapMotion(now = performance.now()) {
     if (tab !== "world" || !state?.world_map || offline || authNeeded) {
-      motionMap = motionPlayer = motionCaravanLayer = null;
+      motionMap = motionPlayer = motionSight = motionCaravanLayer = null;
       return;
     }
     if (mapDrag.isEngaged()) return;
@@ -2688,9 +2688,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     if (map !== motionMap) {
       motionMap = map;
       motionPlayer = map.querySelector(".survey-player");
+      motionSight = map.querySelector(".survey-sight-window");
       motionCaravanLayer = map.querySelector(".survey-caravans");
     }
     moveMapMarker(motionPlayer, atlas, now);
+    moveMapMarker(motionSight, atlas, now);
     const contacts = new Map((atlas.caravans || []).map(c => [c.id, c]));
     for (const marker of motionCaravanLayer?.children || []) {
       const contact = contacts.get(marker.dataset.caravanId);

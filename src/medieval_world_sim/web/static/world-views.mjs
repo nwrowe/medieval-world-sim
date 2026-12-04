@@ -40,6 +40,37 @@ export function mapMarkerTransform(atlas, clock = null, now = 0) {
     ' ' + (8 * (1 + y * 1.5)).toFixed(4) + ')';
 }
 
+// Build the seamless perimeter of the exact six-way sight neighborhood,
+// in marker-local coordinates. Integer lattice edges cancel before SVG
+// conversion, so adjacent sight cells never leave internal seams.
+export function mapSightFootprint(sightRadius) {
+  const range = Math.max(0, Math.floor(sightRadius || 0));
+  const corners = [[0,-2],[1,-1],[1,1],[0,2],[-1,1],[-1,-1]];
+  const edges = new Map();
+  for (let r = -range; r <= range; r++) {
+    for (let q = -range; q <= range; q++) {
+      if (Math.abs(q + r) > range) continue;
+      const vertices = corners.map(([x,y]) => [2*q+r+x, 3*r+y]);
+      for (let i = 0; i < 6; i++) {
+        const a = vertices[i].join(","), b = vertices[(i+1)%6].join(",");
+        if (!edges.delete(b+"|"+a)) edges.set(a+"|"+b,[a,b]);
+      }
+    }
+  }
+  const perimeter = new Map(edges.values());
+  const start = perimeter.keys().next().value;
+  const svgPoint = key => {
+    const [x,y] = key.split(",").map(Number);
+    return (x*Math.sqrt(3)*4).toFixed(4)+" "+(y*4);
+  };
+  let path = "M"+svgPoint(start), next = perimeter.get(start);
+  while (next && next !== start) {
+    path += "L"+svgPoint(next);
+    next = perimeter.get(next);
+  }
+  return path+"Z";
+}
+
 // Shared map and legend artwork: the legend uses the exact SVG symbols and
 // layered road strokes that appear on the terrain, rather than text glyphs.
 function roadInk(paths, paved, scale=1) {
@@ -141,7 +172,8 @@ export function createWorldViews(ctx) {
     const assignment = ctx.getState().world_map?.escort;
     const canAccept = plan && !assignment && !isBusy();
     const controls = assignment?.id === caravan.id ?
-      '<p class="small">Your current escort assignment</p>' :
+      '<div class="caravan-escort-options"><p class="small">Your current escort assignment</p>' +
+      button("Abandon escort", 'data-ui="caravan-abandon"'+disabled(ctx.getPending()), "secondary")+'</div>' :
       caravan.slots == null ? "" :
       '<div class="caravan-escort-options"><p class="small">' + esc(caravan.slots) +
       ' escort slots available</p>' + (canAccept ?
@@ -187,15 +219,16 @@ export function createWorldViews(ctx) {
       const step = canStep && nearbySteps.has(index);
       const attrs = step ? ' data-ui="explore-hex" data-x="' + x +
         '" data-y="' + y + '" tabindex="0" role="button" ' +
-        'aria-label="Travel to hex (' + x + ',' + y + ')"' : '';
+        'aria-label="Travel to (' + x + ', ' + y + ')"' : '';
       return '<polygon class="' + (step ? 'hex-step-target' : '') +
         '" points="' + points(x,y) + '" fill="' + (surface ?
           'transparent' : fill) + '"' + attrs +
         '><title>' + esc(caption) + '</title></polygon>';
     }).join("");
-    // Feather the remembered/in-sight boundary as a single composited layer,
-    // not individual translucent cell outlines. Hit targets remain exact.
-    const remembered = atlas.tiles.filter(t=>!t.visible).map(t=>
+    // Shade only server-authorized explored cells. A moving sight mask cuts
+    // the bright area out of that layer; it never grants access to unknown
+    // terrain or changes the server's actual visibility/hit targets.
+    const remembered = atlas.tiles.map(t=>
       '<polygon points="'+points(t.i%atlas.width,Math.floor(t.i/atlas.width))+'"/>').join("");
     const point = i => hexCenter(i % atlas.width, Math.floor(i / atlas.width));
     const paved = new Set((atlas.paved_edges || []).map(e=>e.join(",")));
@@ -259,7 +292,11 @@ export function createWorldViews(ctx) {
       '" width="' + Math.round(width * zoom) + '" height="' +
       Math.round(height * zoom) +
       '" aria-label="Exploration map. In-sight terrain is bright, remembered terrain is shaded, and uncharted terrain is gray.">' +
-      '<defs><filter id="map-remembered-soft-edge" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="1.7"/></filter></defs>' +
+      '<defs><filter id="map-remembered-soft-edge" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="1.7"/></filter>'+
+      '<mask id="map-continuous-sight" maskUnits="userSpaceOnUse" x="0" y="0" width="'+width+'" height="'+height+'">'+
+      '<rect width="'+width+'" height="'+height+'" fill="white"/>'+
+      '<g class="survey-sight-window" transform="'+mapMarkerTransform(atlas)+'">'+
+      '<path d="'+mapSightFootprint(atlas.sight_radius)+'" fill="black" filter="url(#map-remembered-soft-edge)"/></g></mask></defs>' +
       (surface ? '<image class="survey-terrain" data-raster-id="'+raster.id+'" href="' + surface + '" width="' + width + '" height="' + height + '" preserveAspectRatio="none" pointer-events="none"/>' : '') +
       '<g class="survey-details" pointer-events="none">' + decor + '</g>' +
       '<g class="survey-hexes">' + hexes + '</g>' +
@@ -269,7 +306,7 @@ export function createWorldViews(ctx) {
       '<g class="survey-towns">' + towns + '</g>' +
       // Shade roads, buildings and vegetation together, but keep the player pin
       // and hit testing clear. The group opacity is composited only once.
-      (remembered ? '<g class="survey-remembered" fill="#263840" opacity=".64" filter="url(#map-remembered-soft-edge)" pointer-events="none">'+remembered+'</g>' : '') +
+      (remembered ? '<g class="survey-remembered" fill="#263840" opacity=".64" filter="url(#map-remembered-soft-edge)" mask="url(#map-continuous-sight)" pointer-events="none">'+remembered+'</g>' : '') +
       outline + '<g class="survey-caravans">' + renderCaravanMarkers() + '</g>' +
       '<g class="survey-player" transform="'+mapMarkerTransform(atlas)+'">'+
       mapSymbol("player")+'<title>Your current position</title></g></svg>';
@@ -296,9 +333,11 @@ export function createWorldViews(ctx) {
     const step = (state.world_map.steps || []).find(t =>
       t.x === target.x && t.y === target.y);
     if (!step) return "";
+    const label = /^Hex \(\d+,\s*\d+\)$/.test(step.label) ?
+      '(' + step.x + ', ' + step.y + ')' : step.label;
     return '<section class="journey travel-route-preview" aria-labelledby="hex-travel-title" aria-describedby="hex-travel-description">' +
       '<div class="journey-summary">' +
-      '<h2 id="hex-travel-title">Travel to ' + esc(step.label) + '?</h2>' +
+      '<h2 id="hex-travel-title">Travel to ' + esc(label) + '?</h2>' +
       '<p id="hex-travel-description">Travel time: <strong>' +
       esc(travelTime(step.minutes)) + '</strong></p></div>' +
       '<div class="travel-confirm-actions">' +
