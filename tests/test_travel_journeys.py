@@ -7,7 +7,7 @@ from unittest.mock import patch
 from medieval_world_sim.catalog import CAPITAL
 from medieval_world_sim.core.engine import WorldEngine
 from medieval_world_sim.core.entities import Actor
-from medieval_world_sim.core.exploration import current_hex, map_projection
+from medieval_world_sim.core.exploration import current_hex, map_projection, marker_center
 from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.session import GameSession
 from medieval_world_sim.web.multiplayer import MultiplayerGame
@@ -36,6 +36,8 @@ class JourneyTests(unittest.TestCase):
         self.assertGreater(len(expected), 2)
         first_leg = a.travel.route_durations[0]
         before = map_projection(w, a)
+        self.assertEqual(before["marker_motion"]["target"], marker_center(expected[1]))
+        self.assertEqual(before["marker_motion"]["end_minute"], w.minute + first_leg)
         if first_leg > 1:
             w.advance(1)
             during = map_projection(w, a)
@@ -55,6 +57,7 @@ class JourneyTests(unittest.TestCase):
         self.assertEqual(current_hex(w, a), expected[1])
         self.assertEqual(a.travel.paused_target, expected[-1])
         self.assertTrue(map_projection(w,a)["journey"]["reachable"])
+        self.assertIsNone(map_projection(w,a)["marker_motion"])
         w.advance(10)
         self.assertEqual(current_hex(w,a), expected[1])
         length = w.resume_travel("hero")

@@ -14,11 +14,26 @@ export function zoomAnchorScroll(scroll, pointer, before, after) {
   return before > 0 ? scroll + pointer * (after / before - 1) : scroll;
 }
 
-export function mapMarkerTransform(atlas) {
-  const [x, y] = atlas.marker_position || [
+// A bounded, visual-only prediction based on the server's known current leg.
+export function mapMarkerPosition(atlas, clock, now) {
+  const start = atlas.marker_position || [
     atlas.position[0] + (atlas.position[1] % 2) * .5, atlas.position[1]];
-  return 'translate(' + (Math.sqrt(3) * 8 * (x + .5)).toFixed(2) +
-    ' ' + (8 * (1 + y * 1.5)).toFixed(2) + ')';
+  const motion = atlas.marker_motion;
+  if (!motion || !clock || !clock.tick_ms || !Number.isFinite(clock.receivedAt) ||
+      clock.minute < motion.minute || motion.end_minute <= motion.minute) return start;
+  // Allow one extra tick of network jitter, but never follow unknown legs or
+  // continue moving indefinitely if the stream disconnects.
+  const time = clock.minute + Math.min(2, Math.max(0,
+    (clock.elapsed_ms + now - clock.receivedAt) / clock.tick_ms));
+  const fraction = Math.max(0, Math.min(1,
+    (time - motion.minute) / (motion.end_minute - motion.minute)));
+  return start.map((value, i) => value + (motion.target[i] - value) * fraction);
+}
+
+export function mapMarkerTransform(atlas, clock = null, now = 0) {
+  const [x, y] = mapMarkerPosition(atlas, clock, now);
+  return 'translate(' + (Math.sqrt(3) * 8 * (x + .5)).toFixed(4) +
+    ' ' + (8 * (1 + y * 1.5)).toFixed(4) + ')';
 }
 
 // Shared map and legend artwork: the legend uses the exact SVG symbols and
@@ -110,7 +125,7 @@ export function createWorldViews(ctx) {
       return '<g class="survey-caravan" data-ui="caravan-inspect" data-caravan-id="' +
         esc(caravan.id) + '" transform="' + mapMarkerTransform(caravan) +
         '" role="button" tabindex="0" aria-label="' + esc(label) + '" aria-pressed="' +
-        (selected === caravan.id) + '">' + mapSymbol("caravan") +
+        (selected === caravan.id) + '"><rect x="-12" y="-5" width="24" height="24" fill="transparent" pointer-events="all"/>' + mapSymbol("caravan") +
         '<title>' + esc(label) + '</title></g>';
     }).join("");
   }

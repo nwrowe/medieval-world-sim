@@ -533,6 +533,15 @@ class MultiplayerGame:
         tick = 1 if self.dev_travel_seconds else 60
         return max(1, tick - min(tick - 1, max(0, int(time.time()) - self._clock_anchor)))
 
+    def _map_clock(self) -> dict | None:
+        """Sub-minute presentation clock; never advances the simulation."""
+        if self._next_world_tick_seconds() is None:
+            return None
+        tick_ms = 1000 if self.dev_travel_seconds else 60000
+        elapsed_ms = max(0, min(tick_ms, (time.time() - self._clock_anchor) * 1000))
+        return {"minute": self.world.minute, "tick_ms": tick_ms,
+                "elapsed_ms": elapsed_ms}
+
     def social_snapshot(self, actor_id: str) -> dict:
         self._tick_world_clock()
         with self._lock:
@@ -579,4 +588,5 @@ class MultiplayerGame:
             result["trades"] = social["trades"]
             result["activity_revision"] = self._revision
             result["next_world_tick_seconds"] = self._next_world_tick_seconds()
+            result["map_clock"] = social["map_clock"]
             return result

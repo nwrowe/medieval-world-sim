@@ -88,3 +88,28 @@ root.fire("pointerdown",{target:tile});
 host.fire("blur");
 assert.equal(drag.isEngaged(),false);
 console.log("Map drag pans both axes, preserves clicks and native touch, and suppresses travel on release.");
+
+// Both moving entities share one clock-driven, constant-speed marker projection.
+const {mapMarkerPosition} = await import("../src/medieval_world_sim/web/static/world-views.mjs");
+const contact = {marker_position:[0,0], marker_motion:{minute:10,end_minute:14,target:[1,0]}};
+for (const tick_ms of [1000,60000]) {
+  const clock = {minute:10,tick_ms,elapsed_ms:0,receivedAt:100};
+  assert.deepEqual(mapMarkerPosition(contact,clock,100),[0,0]);
+  assert.deepEqual(mapMarkerPosition(contact,clock,100+tick_ms*.5),[.125,0]);
+  assert.deepEqual(mapMarkerPosition(contact,clock,100+tick_ms),[.25,0]);
+  // A delayed packet does not make the marker pause at every minute boundary,
+  // yet it cannot go on indefinitely without a server update.
+  assert.deepEqual(mapMarkerPosition(contact,clock,100+tick_ms*1.5),[.375,0]);
+  assert.deepEqual(mapMarkerPosition(contact,clock,100+tick_ms*10),[.5,0]);
+  const next = {marker_position:[.25,0],marker_motion:{...contact.marker_motion,minute:11}};
+  assert.deepEqual(mapMarkerPosition(next,{...clock,minute:11,receivedAt:100+tick_ms},
+    100+tick_ms*1.5),[.375,0]);
+  const phase = {...clock,elapsed_ms:tick_ms/2};
+  assert.deepEqual(mapMarkerPosition(contact,phase,100),[.125,0]);
+  const ending = {marker_position:[.75,0],marker_motion:{...contact.marker_motion,minute:13}};
+  assert.deepEqual(mapMarkerPosition(ending,{...clock,minute:13},100+tick_ms*2),[1,0]);
+}
+assert.deepEqual(mapMarkerPosition(contact,null,1000),[0,0]);
+assert.deepEqual(mapMarkerPosition({...contact,marker_motion:null},
+  {minute:10,tick_ms:1000,elapsed_ms:0,receivedAt:0},500),[0,0]);
+console.log("Map markers interpolate continuously in accelerated and real-time clocks and stop at server bounds.");

@@ -431,6 +431,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         (data.state && data.state.next_world_tick_seconds !== undefined)) {
       clockSyncedAt = Date.now();
     }
+    for (const projection of [data, data.state]) {
+      if (projection?.map_clock) projection.map_clock.receivedAt = performance.now();
+    }
     if (response.status === 401) authNeeded = true;
     if (!response.ok) throw Error(data.error || "Request failed");
     authNeeded = false;
@@ -1445,6 +1448,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         state.economy.job_offers = update.employment_offers;
       if ("active_contract" in update) state.active_contract = update.active_contract;
       if ("minute" in update) state.minute = update.minute;
+      if ("map_clock" in update) {
+        state.map_clock = update.map_clock;
+        if (state.map_clock) state.map_clock.receivedAt = performance.now();
+      }
+      if (update.player_map_marker && state.world_map)
+        Object.assign(state.world_map, update.player_map_marker);
       if (Array.isArray(update.caravans) && state.world_map) {
         state.world_map.caravans = update.caravans;
         caravanRefreshPending = true;
@@ -1482,6 +1491,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       refreshLiveSurfaces();
       refreshJourneyProgress();
       refreshCaravanMap();
+      refreshMapMotion();
     };
     stream.addEventListener("activity", receiveActivity);
     stream.addEventListener("activity-delta", receiveActivity);
@@ -1790,6 +1800,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     observeImmersiveHeader();
     const map = root.querySelector(".terrain-map-scroll");
     if (map && state && state.world_map) {
+      refreshMapMotion();
       const hex = state.world_map.position.join(",");
       if (!oldScroll) mapFollowPlayer = true;
       if (!oldScroll || (mapFollowPlayer && hex !== lastMapHex) || forceMapCenter) {
@@ -2629,23 +2640,42 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       Math.ceil(seconds) + "s" : dur(Math.ceil(seconds / 60));
   }
 
-  function moveMapMarker(marker, atlas, previousTransform) {
+  const reducedMapMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function moveMapMarker(marker, atlas, now = performance.now()) {
     if (!marker) return;
-    const next = mapMarkerTransform(atlas);
-    const before = previousTransform || marker.getAttribute("transform");
-    if (before === next) return;
-    marker.setAttribute("transform", next);
-    // Smooth short visual transitions; the destination itself is server data.
-    const cssTransform = value => {
-      const values = value?.match(/translate\(([-.\d]+) ([-.\d]+)\)/);
-      return values && "translate(" + values[1] + "px," + values[2] + "px)";
-    };
-    if (marker.animate && cssTransform(before) && cssTransform(next) &&
-        !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      marker.getAnimations().forEach(animation => animation.cancel());
-      marker.animate([{transform: cssTransform(before)}, {transform: cssTransform(next)}],
-        {duration: 250, easing: "ease-out"});
+    const clock = reducedMapMotion.matches ?
+      null : state?.map_clock;
+    const next = mapMarkerTransform(atlas, clock, now);
+    if (marker.getAttribute("transform") !== next)
+      marker.setAttribute("transform", next);
+  }
+
+  let motionMap = null, motionPlayer = null, motionCaravanLayer = null;
+  function refreshMapMotion(now = performance.now()) {
+    if (tab !== "world" || !state?.world_map || offline || authNeeded) {
+      motionMap = motionPlayer = motionCaravanLayer = null;
+      return;
     }
+    if (mapDrag.isEngaged()) return;
+    const atlas = state.world_map;
+    const map = root.querySelector(".terrain-atlas-svg");
+    if (!map) return;
+    if (map !== motionMap) {
+      motionMap = map;
+      motionPlayer = map.querySelector(".survey-player");
+      motionCaravanLayer = map.querySelector(".survey-caravans");
+    }
+    moveMapMarker(motionPlayer, atlas, now);
+    const contacts = new Map((atlas.caravans || []).map(c => [c.id, c]));
+    for (const marker of motionCaravanLayer?.children || []) {
+      const contact = contacts.get(marker.dataset.caravanId);
+      if (contact) moveMapMarker(marker, contact, now);
+    }
+  }
+
+  function animateMapFrame(now) {
+    refreshMapMotion(now);
+    requestAnimationFrame(animateMapFrame);
   }
 
   function refreshCaravanMap() {
@@ -2660,7 +2690,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const previous = new Map(Array.from(layer.children, node => [node.dataset.caravanId, node]));
     for (const [index, node] of Array.from(fresh.children).entries()) {
       const old = previous.get(node.dataset.caravanId);
-      if (!old) { layer.appendChild(node); continue; }
+      if (!old) { layer.appendChild(node); moveMapMarker(node, contacts[index]); continue; }
       previous.delete(node.dataset.caravanId);
       const contact = contacts[index];
       moveMapMarker(old, contact);
@@ -2710,7 +2740,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         if (latest.player.destination !== state.player.destination ||
             latest.player.arrival_minute !== state.player.arrival_minute) return;
         // A newer scoped stream may already have the freshest caravan contacts.
-        state.world_map = {...latest.world_map, caravans: state.world_map.caravans ?? latest.world_map.caravans};
+        state.world_map = {...latest.world_map,
+          caravans: state.world_map.caravans ?? latest.world_map.caravans,
+          marker_position: state.world_map.marker_position,
+          marker_motion: state.world_map.marker_motion};
       }
       mapTravelSettlePending = false;
       if (!state.player.destination) {
@@ -2724,7 +2757,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       const hex = atlas.position.join(",");
       const previous = content.querySelector(".terrain-map-scroll");
       const oldMarker = previous?.querySelector(".survey-player");
-      const previousTransform = oldMarker?.getAttribute("transform");
       const fogChanged = !priorAtlas || priorAtlas.explored_count !== atlas.explored_count ||
         priorAtlas.position.join(",") !== hex || lastMapHex !== hex;
       if (fogChanged || !previous || !oldMarker) {
@@ -2737,7 +2769,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           updated.scrollTop = top;
           const marker = updated.querySelector(".survey-player");
           if (marker) {
-            moveMapMarker(marker, atlas, previousTransform);
+            moveMapMarker(marker, atlas);
             const frame = updated.getBoundingClientRect();
             const point = marker.getBoundingClientRect();
             if (mapFollowPlayer && (point.left < frame.left + 30 || point.right > frame.right - 30 ||
@@ -2754,6 +2786,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       refreshJourneyProgress();
       caravanRefreshPending = true;
       refreshCaravanMap();
+      refreshMapMotion();
     } catch (error) {
       // Transient network failures should not erase an already working map.
     } finally {
@@ -2787,6 +2820,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
   });
   load();
+  requestAnimationFrame(animateMapFrame);
   setInterval(checkServerConnection, 5000);
   window.addEventListener("online", checkServerConnection);
   document.addEventListener("visibilitychange", () => {

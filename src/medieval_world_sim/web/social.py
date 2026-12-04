@@ -11,6 +11,7 @@ import time
 from typing import TYPE_CHECKING
 
 from ..systems.cooldowns import remaining
+from ..core.exploration import player_map_marker
 from .projection import activity_projection, _named_duel_log
 from .economy_projection import incoming_job_offers
 
@@ -130,6 +131,8 @@ def social_view(game: MultiplayerGame, actor_id: str,
         "employment_offers": incoming_job_offers(game.world, actor_id, game.names),
         "active_contract": game.world.city_contracts.active(actor_id),
         "next_world_tick_seconds": game._next_world_tick_seconds(),
+        "map_clock": game._map_clock(),
+        "player_map_marker": player_map_marker(game.world, actor),
         "users": projection["users"], "events": projection["events"],
         "duel": projection["duel"], "last_duel": projection["last_duel"],
         "course_active": game.world.curriculum_system.view(actor_id)["active"],

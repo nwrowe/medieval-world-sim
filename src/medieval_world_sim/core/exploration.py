@@ -101,6 +101,35 @@ def public_relief(geography) -> str:
     return "".join(tone(tile) for tile in geography.tiles)
 
 
+def marker_center(point):
+    x, y = point
+    return [x + (y % 2) * .5, y]
+
+
+def player_map_marker(world, actor) -> dict:
+    """Presentation only: current marker and the remainder of its known leg.
+
+    The server's integer-minute hex, discovery and arrival rules are unchanged.
+    No directions beyond the current leg are exposed to the browser.
+    """
+    marker = marker_center(current_hex(world, actor))
+    motion = None
+    travel = actor.travel
+    if actor.destination is not None and travel.route_hexes and travel.route_durations:
+        index = travel_progress_index(actor, world.minute)
+        if index < len(travel.route_hexes) - 1:
+            following = travel.route_hexes[index + 1]
+            if following[1] * world.geography.width + following[0] in actor.explored_hexes:
+                leg_start = travel.departure_minute + sum(travel.route_durations[:index])
+                duration = travel.route_durations[index]
+                target = marker_center(following)
+                fraction = max(0, min(1, (world.minute - leg_start) / duration))
+                marker = [a + (b - a) * fraction for a, b in zip(marker, target)]
+                motion = {"minute": world.minute, "end_minute": leg_start + duration,
+                          "target": target}
+    return {"marker_position": marker, "marker_motion": motion}
+
+
 def map_projection(world, actor: entities.Actor) -> dict:
     """Only reveal information within the actor's *durable* explored set."""
     geography = world.geography
@@ -162,23 +191,11 @@ def map_projection(world, actor: entities.Actor) -> dict:
     steps = world.travel.quote_hex_routes(actor)
     journey = None
     travel = actor.travel
-    # Rendering uses offset-grid centers (before SVG scaling). Logical location
-    # and fog still follow the last completed tile; only the marker interpolates.
-    def marker_center(point):
-        x, y = point
-        return [x + (y % 2) * .5, y]
-    marker = marker_center(pos)
+    player_marker = player_map_marker(world, actor)
     if actor.destination is not None and travel.route_hexes:
         route = travel.route_hexes
-        index = travel_progress_index(actor, world.minute)
         elapsed = max(0, world.minute - travel.departure_minute)
         duration = actor.arrival_minute - travel.departure_minute
-        if travel.route_durations and index < len(route) - 1:
-            leg_start = sum(travel.route_durations[:index])
-            fraction = max(0, min(1, (elapsed - leg_start) /
-                                  travel.route_durations[index]))
-            following = marker_center(route[index + 1])
-            marker = [a + (b - a) * fraction for a, b in zip(marker, following)]
         journey = {
             "label": world.travel.label(route[-1]) if
                 route[-1][1] * geography.width + route[-1][0] in observed else "Destination",
@@ -203,7 +220,7 @@ def map_projection(world, actor: entities.Actor) -> dict:
         "paved_edges": [list(edge) for edge in sorted(paved)],
         "rivers": rivers,
         "crossings": [list(edge) for edge in sorted(crossings)],
-        "towns": towns, "position": list(pos), "marker_position": marker,
+        "towns": towns, "position": list(pos), **player_marker,
         "in_wilderness": actor.wilderness_hex is not None,
         "sight_radius": sight_radius(world, actor),
         "explored_count": len(observed), "total_hexes": len(geography.tiles),

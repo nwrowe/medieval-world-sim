@@ -22,6 +22,11 @@
 - Select a wagon emblem on the map to inspect the visible shipment. Markers
   update in place without refreshing the terrain; the panel closes when a
   contact leaves sight. Existing pan, zoom and player travel controls remain.
+- Player and caravan markers move linearly along the current known leg using
+  sub-minute presentation timing. The browser cannot predict a subsequent
+  leg, cross fog, or change server-authoritative position and travel rules.
+  A larger invisible wagon hit area and brief hold during a pointer gesture
+  make moving caravans easier to select.
 
 ## Local playtest
 
@@ -37,7 +42,9 @@ python -m medieval_world_sim.web --multiplayer-db "$HOME\.medieval-world-sim\tra
 Without the new flag, the manual fast-forward and seconds combination still
 advances time automatically only during player journeys. In that mode,
 stationary caravans update when world time is manually advanced. Real-time
-production clock semantics are unchanged.
+production clock semantics are unchanged. With the seconds flag, one real
+second is one simulation minute (60× normal speed), so a one-hour journey
+takes 60 real seconds.
 
 ## Next phases (not implemented)
 

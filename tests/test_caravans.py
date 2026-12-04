@@ -7,7 +7,7 @@ from unittest.mock import patch
 from medieval_world_sim.catalog import CAPITAL, CITIES, GOODS
 from medieval_world_sim.core.engine import WorldEngine
 from medieval_world_sim.core.entities import Actor
-from medieval_world_sim.core.exploration import map_projection, nearby_indices, sight_radius, current_hex
+from medieval_world_sim.core.exploration import map_projection, nearby_indices, sight_radius, current_hex, marker_center
 from medieval_world_sim.web.multiplayer import MultiplayerGame
 from medieval_world_sim.web.live_delta import activity_delta, apply_activity_delta
 from medieval_world_sim.worldgen.hexgrid import hex_distance
@@ -82,6 +82,42 @@ class CaravanNetworkTests(unittest.TestCase):
         hero.explored_hexes.clear()
         self.assertEqual(w.caravans.visible(hero),[])
 
+    def test_motion_exposes_only_current_leg_in_sight(self):
+        w = self.world
+        actor = w.actors["hero"]
+        trip = next(t for t in w.caravans.active_trips() if t.lane.origin == CAPITAL)
+        point, following, _ = trip.position(w.minute)
+        contact = next(c for c in w.caravans.visible(actor) if c["id"] == trip.id)
+        self.assertEqual(contact["marker_motion"]["target"], marker_center(following))
+        self.assertEqual(contact["marker_motion"]["end_minute"], trip.lane.leg_ends[0])
+        # The next tile must be both currently visible and discovered.
+        hidden = following[1]*w.geography.width+following[0]
+        actor.explored_hexes.discard(hidden)
+        contact = next(c for c in w.caravans.visible(actor) if c["id"] == trip.id)
+        self.assertIsNone(contact["marker_motion"])
+        self.assertEqual(contact["marker_position"], marker_center(point))
+
+    def test_real_time_clock_exposes_fraction_without_advancing_world(self):
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "medieval_world_sim.web.multiplayer.time.time"
+        ) as clock:
+            clock.return_value = 1_700_000_000
+            game = MultiplayerGame(Path(tmp)/"normal.sqlite", require_invites=False,
+                                   npc_enabled=False)
+            actor = game.register("walker","testing-password-123","Journey Walker")
+            initial = game.snapshot(actor)
+            clock.return_value += 25.5
+            next_frame = game.social_snapshot(actor)
+            self.assertEqual(next_frame["minute"], initial["minute"])
+            self.assertEqual(next_frame["caravans"], initial["world_map"]["caravans"])
+            self.assertEqual(next_frame["map_clock"],
+                {"minute": initial["minute"], "tick_ms": 60000, "elapsed_ms": 25500})
+            clock.return_value += 34.5
+            tick = game.social_snapshot(actor)
+            self.assertEqual(tick["minute"], initial["minute"] + 1)
+            self.assertEqual(tick["map_clock"]["elapsed_ms"], 0)
+            game.close()
+
     def test_standalone_clock_is_partition_independent(self):
         w = self.world
         other = WorldEngine([Actor("hero","human"), Actor("remote","human",
@@ -103,6 +139,7 @@ class CaravanNetworkTests(unittest.TestCase):
             actor = game.register("walker","testing-password-123","Journey Walker")
             initial = game.social_snapshot(actor)
             self.assertTrue(initial["caravans"])
+            self.assertEqual(initial["map_clock"]["tick_ms"],1000)
             self.assertEqual(initial["caravans"],game.snapshot(actor)["world_map"]["caravans"])
             self.assertIsNone(initial["player_status"]["destination"])
             clock.return_value += 1

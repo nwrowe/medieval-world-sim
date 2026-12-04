@@ -14,7 +14,7 @@ from hashlib import blake2b
 from itertools import accumulate
 
 from ..catalog import CAPITAL, CITIES, GOODS, GEOGRAPHY_FINGERPRINT
-from ..core.exploration import current_hex, nearby_indices, sight_radius
+from ..core.exploration import current_hex, nearby_indices, sight_radius, marker_center
 
 
 TIERS = (
@@ -159,8 +159,6 @@ class CaravanSystem:
         seen = visible_indices & actor.explored_hexes
         def index(point):
             return point[1] * geography.width + point[0]
-        def center(point):
-            return point[0] + (point[1] % 2) * .5, point[1]
         def city_name(city):
             return CITIES[city].name if city in actor.discovered_cities else "Unknown settlement"
         result = []
@@ -171,12 +169,19 @@ class CaravanSystem:
             # Do not expose even an interpolated direction into unseen land.
             if index(following) not in seen:
                 following, fraction = point, 0
-            marker = [a + (b - a) * fraction for a, b in zip(center(point), center(following))]
+            marker = [a + (b - a) * fraction
+                      for a, b in zip(marker_center(point), marker_center(following))]
+            motion = None
+            if point != following:
+                leg = bisect_right(trip.lane.leg_ends, self.world.minute - trip.departure_minute)
+                motion = {"minute": self.world.minute,
+                          "end_minute": trip.departure_minute + trip.lane.leg_ends[leg],
+                          "target": marker_center(following)}
             result.append({
                 "id": trip.id, "name": trip.name, "tier": trip.tier,
                 "origin": city_name(trip.lane.origin),
                 "destination": city_name(trip.lane.destination),
-                "position": list(point), "marker_position": marker,
+                "position": list(point), "marker_position": marker, "marker_motion": motion,
                 "cargo": dict(trip.cargo), "guards": trip.guards,
                 "remaining_minutes": trip.arrival_minute - self.world.minute,
             })
