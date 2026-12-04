@@ -8,6 +8,7 @@ import { travelJustArrived, activeCourseEnded } from
 import { readFileSync } from "node:fs";
 
 let school = "restoration";
+let hexIntent = {x:1,y:0};
 let state = {
   minute: 0,
   cities: [{ id: "crownreach", name: "Crownreach", is_current: true, minutes: 0 }],
@@ -25,7 +26,7 @@ let state = {
 };
 const views = createWorldViews({
   getState: () => state,
-  getHexIntent: () => ({x:1,y:0}),
+  getHexIntent: () => hexIntent,
   getPending: () => false,
   getSecureWorldClock: () => true,
   getMapZoom: () => 2.5,
@@ -95,17 +96,35 @@ assert.match(map, /class="survey-player"/);
 assert.match(map, /data-ui="travel" data-target="riverwatch"/);
 assert.doesNotMatch(map, /travel-confirm-overlay/);
 const idle = state;
+// Selection, idle, moving and paused all use the same single toolbar slot
+// above the map viewport. Nothing is inserted ahead of the atlas.
+function assertFixedJourneySlot(markup, expected) {
+  const toolbar = markup.indexOf('class="terrain-map-toolbar"');
+  const slot = markup.indexOf('class="map-journey-slot"');
+  const zoom = markup.indexOf('class="map-zoom-controls"');
+  const viewport = markup.indexOf('class="terrain-map-viewport"');
+  assert.ok(toolbar >= 0 && toolbar < slot && slot < zoom && zoom < viewport);
+  assert.equal((markup.match(/class="map-journey-slot"/g) || []).length, 1);
+  assert.match(markup.slice(slot, zoom), expected);
+  assert.doesNotMatch(markup.slice(0, slot), /class="journey(?: |")/);
+}
+assertFixedJourneySlot(map, /data-ui="hex-travel-confirm"/);
+hexIntent = null;
+assertFixedJourneySlot(views.renderWorld(), /Ready to travel/);
 state = {...idle, player:{...idle.player,destination:"crownreach"}, world_map:{
   ...idle.world_map,steps:[],marker_position:[0.5,0],journey:{label:"Old Ruin",elapsed:2,duration:4}}};
 const moving = views.renderWorld();
+assertFixedJourneySlot(moving, /data-ui="travel-stop"/);
 assert.match(moving, /data-ui="travel-stop"/);
 assert.match(moving, /aria-label="Journey progress" value="2" max="4"/);
 assert.doesNotMatch(moving, /survey-journey|Complete journey/);
 assert.match(moving, /data-journey-remaining/);
 state = {...idle,world_map:{...idle.world_map,journey:{paused:true,label:"Old Ruin",reachable:true}}};
+assertFixedJourneySlot(views.renderWorld(), /data-ui="travel-resume"/);
 assert.match(views.renderWorld(), /data-ui="travel-resume">Resume journey/);
 assert.match(views.renderWorld(), /data-ui="travel-abandon">Cancel journey/);
 state = idle;
+assertFixedJourneySlot(views.renderWorld(), /Ready to travel/);
 // The final travel push transitions destination to null. The browser must
 // make exactly one final private-map fetch rather than stopping at the prior hex.
 assert.equal(travelJustArrived("crownreach", null), true);
@@ -123,6 +142,9 @@ const indexSource = readFileSync(
   new URL("../src/medieval_world_sim/web/static/index.html", import.meta.url), "utf8");
 const stylesSource = readFileSync(
   new URL("../src/medieval_world_sim/web/static/styles.css", import.meta.url), "utf8");
+assert.match(stylesSource, /\.map-journey-slot \{ height:68px; min-width:0; \}/);
+assert.match(stylesSource, /@container \(max-width:460px\) \{\s*\.map-journey-slot \{ height:100px; \}/);
+assert.match(stylesSource, /\.shell:has\(\.map-journey-slot\) \.activity-strip \{ display:flex; min-height:34px; \}/);
 assert.match(appSource, /mapTravelSettlePending = true/);
 assert.match(appSource, /action\("explore_hex", destination, null\)/);
 assert.doesNotMatch(appSource, /Hex journey started/i);

@@ -100,10 +100,10 @@ export function createWorldViews(ctx) {
         (cy + radius * Math.sin(angle)).toFixed(1);
     }).join(" ");
   }
-  function worldMap() {
+  function worldMap(journey) {
     const state = ctx.getState();
     const atlas = state.world_map;
-    if (!atlas) return '<p class="small">The map has not been surveyed.</p>';
+    if (!atlas) return journey + '<p class="small">The map has not been surveyed.</p>';
     const width = Math.ceil(sqrt3 * radius * (atlas.width + .5));
     const height = Math.ceil(radius * (1.5 * (atlas.height - 1) + 2));
     const tiles = new Map(atlas.tiles.map(t => [t.i,t]));
@@ -201,6 +201,8 @@ export function createWorldViews(ctx) {
       mapSymbol("player")+'<title>Your current position</title></g></svg>';
     return '<section class="terrain-atlas" aria-label="Oathmere exploration map">' +
       '<div class="terrain-map-toolbar">' +
+      '<div class="map-journey-slot" aria-label="Journey controls">' + journey + '</div>' +
+      '<div class="map-zoom-controls">' +
       '<span>Map zoom</span>' +
       button("−", 'data-ui="map-zoom-out" aria-label="Zoom out"'
         + disabled(zoom <= 1), "secondary") +
@@ -208,7 +210,7 @@ export function createWorldViews(ctx) {
       button("+", 'data-ui="map-zoom-in" aria-label="Zoom in"'
         + disabled(zoom >= 4), "secondary") +
       button("Center", 'data-ui="map-center"', "secondary") +
-      '</div><div class="terrain-map-viewport"><div class="terrain-map-scroll">' + svg +
+      '</div></div><div class="terrain-map-viewport"><div class="terrain-map-scroll">' + svg +
       '</div>'+compassRose()+'</div>'+cartographicLegend(atlas)+
       '</section>';
   }
@@ -219,15 +221,15 @@ export function createWorldViews(ctx) {
     const step = (state.world_map.steps || []).find(t =>
       t.x === target.x && t.y === target.y);
     if (!step) return "";
-    return '<div class="journey travel-route-preview">' +
-      '<section aria-labelledby="hex-travel-title" aria-describedby="hex-travel-description">' +
+    return '<section class="journey travel-route-preview" aria-labelledby="hex-travel-title" aria-describedby="hex-travel-description">' +
+      '<div class="journey-summary">' +
       '<h2 id="hex-travel-title">Travel to ' + esc(step.label) + '?</h2>' +
       '<p id="hex-travel-description">Travel time: <strong>' +
-      esc(travelTime(step.minutes)) + '</strong></p>' +
+      esc(travelTime(step.minutes)) + '</strong></p></div>' +
       '<div class="travel-confirm-actions">' +
       button("Cancel", 'data-ui="hex-travel-cancel"', "secondary") +
       button("Travel", 'data-ui="hex-travel-confirm"' + disabled(isBusy() || state.player.cargo > state.player.cargo_limit), "gold") +
-      '</div></section></div>';
+      '</div></section>';
   }
   function renderTravelConfirmation() {
     const state = ctx.getState();
@@ -238,22 +240,16 @@ export function createWorldViews(ctx) {
     if (!city || city.is_current || !city.reachable || p.destination) return "";
     const blocked = isBusy() || p.cargo > p.cargo_limit;
     const title = city.discovered ? city.name : "Uncharted settlement";
-    return '<div class="journey travel-route-preview">' +
-      '<section ' +
-      'aria-labelledby="travel-confirm-title" aria-describedby="travel-confirm-description">' +
-      '<div class="section-kicker">Royal roads</div>' +
+    return '<section class="journey travel-route-preview" aria-labelledby="travel-confirm-title" aria-describedby="travel-confirm-description">' +
+      '<div class="journey-summary">' +
       '<h2 id="travel-confirm-title">Travel to ' + esc(title) + '?</h2>' +
       '<p id="travel-confirm-description">Estimated journey: <strong>' +
-      esc(travelTime(city.minutes)) + '</strong>. You cannot trade, gather, or train while traveling.</p>' +
-      '<p class="small">Optional wilderness encounters are bypassed automatically ' +
-      'on city-to-city journeys. Explore hexes manually to investigate sites.</p>' +
-      '<p class="small">Road cargo: ' + p.cargo + ' / ' + p.cargo_limit +
-      (blocked ? ' · Travel is currently unavailable.' : '') + '</p>' +
+      esc(travelTime(city.minutes)) + '</strong></p></div>' +
       '<div class="travel-confirm-actions">' +
       button("Cancel", 'data-ui="travel-cancel"', "secondary") +
       button("Travel", 'data-ui="travel-confirm" data-target="' +
         esc(city.id) + '"' + disabled(blocked), "gold") +
-      '</div></section></div>';
+      '</div></section>';
   }
 
   function discoveredCityHotlist() {
@@ -292,27 +288,33 @@ export function createWorldViews(ctx) {
     const remaining = traveling ? Math.max(1, p.arrival_minute - state.minute) : 0;
     const route = state.world_map?.journey;
     const journey = traveling ?
-      '<section class="journey"><div class="section-kicker">Journey in progress</div>' +
-      '<h3>' + esc(route?.label || "Destination") + '</h3>' +
+      '<section class="journey"><div class="journey-summary">' +
+      '<div class="journey-status"><span>Traveling to</span> ' +
+      '<h3>' + esc(route?.label || "Destination") + '</h3></div>' +
       '<progress class="meter journey-progress" aria-label="Journey progress" value="' + (route?.elapsed || 0) +
       '" max="' + (route?.duration || 1) + '"></progress>' +
-      '<p><span data-journey-remaining>' + esc(travelTime(remaining)) + '</span> until arrival.</p>' +
+      '<p><span data-journey-remaining>' + esc(travelTime(remaining)) + '</span> until arrival.</p></div>' +
       '<div class="travel-confirm-actions">' +
       button("Stop travel", 'data-ui="travel-stop"' + disabled(pending), "secondary") +
       // The deliberately manual-only development / solo journal mode still
       // needs a way to advance time. Live realm and accelerated trips do not.
       (!ctx.getSecureWorldClock() ? button("Advance time", 'data-ui="advance" data-minutes="' +
         remaining + '"' + disabled(pending), "secondary") : "") + '</div></section>' :
-      route?.paused ? '<section class="journey"><div class="section-kicker">Journey interrupted</div>' +
-        '<h3>' + esc(route.label) + '</h3>' +
-        '<p>Stopped at your last completed location.</p><div class="travel-confirm-actions">' +
+      route?.paused ? '<section class="journey"><div class="journey-summary">' +
+        '<div class="journey-status"><span>Journey paused</span> <h3>' + esc(route.label) + '</h3></div>' +
+        '<p>Stopped at your last completed location.</p></div><div class="travel-confirm-actions">' +
         button("Cancel journey", 'data-ui="travel-abandon"' + disabled(pending), "secondary") +
         button("Resume journey", 'data-ui="travel-resume"' +
           disabled(isBusy() || !route.reachable || p.cargo > p.cargo_limit), "gold") +
         '</div></section>' :
-      defeated ? '<div class="callout"><strong>Recovering</strong>Rest until your ' +
-        'character has recovered before traveling.</div>' : "";
-    return heading("", "Map", "") + journey + renderHexConfirmation() + renderTravelConfirmation() + worldMap() +
+      defeated ? '<section class="journey"><div class="journey-summary"><h3>Recovering</h3>' +
+        '<p>Rest until you have recovered before traveling.</p></div></section>' :
+      '<section class="journey"><div class="journey-summary"><h3>Ready to travel</h3>' +
+        '<p>Select a destination on the map.</p></div></section>';
+    // The controls occupy one permanent toolbar slot in every travel state.
+    const controls = traveling || defeated ? journey :
+      renderHexConfirmation() || renderTravelConfirmation() || journey;
+    return heading("", "Map", "") + worldMap(controls) +
       discoveredCityHotlist() +
       (p.cargo > p.cargo_limit ?
         '<div class="callout"><strong>Travel cargo exceeded</strong>Carrying ' +
