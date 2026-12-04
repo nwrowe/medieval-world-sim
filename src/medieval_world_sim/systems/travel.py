@@ -16,7 +16,7 @@ HEALTH_REGEN_MINUTES = 5  # Cumulative six percent of max health per five minute
 DEPOSIT_CAP = 24
 TRAVEL_CARGO_LIMIT = 12  # Stricter than the 20-unit in-city inventory limit.
 ROAD_SPEED_FACTOR = 3  # Generated road edges are approximately threefold faster.
-ROUTE_CACHE_LIMIT = 4  # Bounded full-source trees, never exposes fog.
+ROUTE_CACHE_LIMIT = 16  # Bounded full-source trees, never exposes fog.
 
 
 class TravelSystem:
@@ -52,58 +52,31 @@ class TravelSystem:
         return base
 
     def travel_route(self, origin: str, destination: str):
-        """Shortest route on geographically generated inter-town road edges.
-
-        Returns travel minutes AND every traversed hex; the latter is persisted
-        to reveal fog progressively instead of teleporting to a distant city.
-        """
+        """Unrestricted terrain route for world simulation and NPC estimates."""
         if origin not in CITIES or destination not in CITIES:
             raise ActionError("Unknown city")
         home = self.world.geography_settlements[origin]
-        if origin == destination:
-            return 0, ((home.x, home.y),)
-        edges = {city: [] for city in CITIES}
-        for road in self.world.geography.roads:
-            edges[road.a].append((road.b, road))
-            edges[road.b].append((road.a, road))
-        frontier = [(0, origin)]
-        best = {origin: 0}
-        previous = {}
-        while frontier:
-            time, city = heapq.heappop(frontier)
-            if time != best[city]:
-                continue
-            if city == destination:
-                legs = []
-                node = destination
-                while node != origin:
-                    prev, road = previous[node]
-                    leg = road.path if road.a == prev else tuple(reversed(road.path))
-                    legs.append(leg)
-                    node = prev
-                joined = []
-                for leg in reversed(legs):
-                    joined.extend(leg if not joined else leg[1:])
-                return time, tuple(joined)
-            for neighbor, road in edges[city]:
-                alt = time + road.travel_minutes
-                if alt < best.get(neighbor, float("inf")):
-                    best[neighbor] = alt
-                    previous[neighbor] = (city, road)
-                    heapq.heappush(frontier, (alt, neighbor))
-        raise ActionError("No road to destination")
+        town = self.world.geography_settlements[destination]
+        start, target = (home.x, home.y), (town.x, town.y)
+        costs, previous = self.terrain_routes(None, start=start)
+        if target not in costs:
+            raise ActionError("No safe land route to destination")
+        return costs[target], self._path(start, target, previous)
 
     def travel_minutes(self, origin: str, destination: str) -> int:
         return self.travel_route(origin, destination)[0]
 
     def available_destinations(self, actor) -> set[str]:
-        """Book a caravan route to any settlement on the known road network.
-
-        A destination's identity and exact location can remain fogged; the
-        road planner can still book the journey. Every intervening hex is
-        revealed only as the journey actually progresses through the world.
-        """
-        return set(CITIES) - {actor.city}
+        if actor.kind == "npc":
+            return set(CITIES) - {actor.city}
+        start = current_hex(self.world, actor)
+        towns = {town.id: (town.x, town.y) for town in self.world.geography.settlements
+                 if (town.x, town.y) != start
+                 and town.y * self.world.geography.width + town.x in actor.explored_hexes}
+        if not towns:
+            return set()
+        costs, _ = self.terrain_routes(actor, set(towns.values()), known_only=True)
+        return {key for key, point in towns.items() if point in costs}
 
     def hex_minutes(self, actor, x: int, y: int) -> int:
         """A one-hex hike costs terrain-dependent simulated minutes.
@@ -116,14 +89,16 @@ class TravelSystem:
         difficulty = tile.travel_difficulty
         return max(3, min(12, 3 + int(difficulty) // 10))
 
-    def terrain_routes(self, actor, goals=None):
+    def terrain_routes(self, actor, goals=None, *, start=None, known_only=False):
         """Shortest dry-land routes, optionally ending once all goals are reached.
 
         Quoting a two-hex view should not traverse the entire 5,120-cell
         world. A requested distant site still uses exact shortest-path costs.
         Passing no goals retains exhaustive paths for diagnostics and tests.
         """
-        start = current_hex(self.world, actor)
+        start = start if start is not None else current_hex(self.world, actor)
+        known = frozenset(actor.explored_hexes) if known_only else None
+        key = (start, known)
         width, height = self.world.geography.width, self.world.geography.height
         # Share a one-source shortest-path tree for distant multi-goal quotes.
         full = (goals is None or
@@ -131,9 +106,9 @@ class TravelSystem:
                                         for g in goals)))
         if full:
             self.road_edges()  # Invalidate when geography is replaced.
-            if start in self._route_cache:
-                self._route_cache.move_to_end(start)
-                return self._route_cache[start]
+            if key in self._route_cache:
+                self._route_cache.move_to_end(key)
+                return self._route_cache[key]
         costs = {start: 0}
         previous = {}
         queue = [(0, start)]
@@ -147,6 +122,8 @@ class TravelSystem:
                 if not remaining:
                     break
             for nx, ny in neighbors(*point, width, height):
+                if known is not None and ny * width + nx not in known:
+                    continue
                 tile = self.world.geography.tile(nx, ny)
                 if tile.elevation_m <= 0 or tile.waterbody in ("sea", "lake"):
                     continue
@@ -157,7 +134,7 @@ class TravelSystem:
                     previous[target] = point
                     heapq.heappush(queue, (total, target))
         if full:
-            self._route_cache[start] = (costs, previous)
+            self._route_cache[key] = (costs, previous)
             while len(self._route_cache) > ROUTE_CACHE_LIMIT:
                 self._route_cache.popitem(last=False)
         return costs, previous
@@ -173,6 +150,8 @@ class TravelSystem:
             for x in range(max(0, start[0] - sight),
                            min(width, start[0] + sight + 1)):
                 if hex_distance(start, (x, y)) <= sight:
+                    if y * width + x not in actor.explored_hexes:
+                        continue
                     tile = self.world.geography.tile(x, y)
                     if tile.elevation_m > 0 and tile.waterbody not in ("sea", "lake"):
                         target_positions.add((x, y))
@@ -183,6 +162,8 @@ class TravelSystem:
                 tile = self.world.geography.tile(site.x, site.y)
                 if tile.elevation_m > 0 and tile.waterbody not in ("sea", "lake"):
                     target_positions.add((site.x, site.y))
+        if actor.travel.paused_target is not None:
+            target_positions.add(actor.travel.paused_target)
         return target_positions - {start}
 
     def quote_hex_routes(self, actor):
@@ -193,64 +174,156 @@ class TravelSystem:
                for d in self.world.state.duels.values()):
             return []
         destinations = self.selectable_hexes(actor)
-        costs, _ = self.terrain_routes(actor, destinations)
-        names = {}
-        width = self.world.geography.width
-        for place in (*self.world.geography.sites,
-                      *self.world.geography.landmarks,
-                      *self.world.geography.settlements):
-            if place.y * width + place.x in actor.explored_hexes:
-                names[(place.x, place.y)] = place.name
-        return [{"x": x, "y": y, "minutes": costs[(x, y)],
-                 "label": names.get((x, y), f"Hex ({x},{y})")}
-                for x, y in sorted(destinations)
-                if (x, y) in costs]
-
-    def plan_hex_journey(self, actor, target):
-        if target not in self.selectable_hexes(actor):
-            raise ActionError("Destination is not visible or a discovered landmark")
-        costs, previous = self.terrain_routes(actor, {target})
-        if target not in costs:
-            raise ActionError("No safe land route to this destination")
+        costs, previous = self.terrain_routes(actor, destinations, known_only=True)
         start = current_hex(self.world, actor)
+        return [{"x": x, "y": y, "minutes": sum(self.durations(actor, self._path(start, (x, y), previous))),
+                 "label": self.label((x, y))}
+                for x, y in sorted(destinations) if (x, y) in costs]
+
+    def label(self, target):
+        for place in (*self.world.geography.settlements,
+                      *self.world.geography.sites, *self.world.geography.landmarks):
+            if (place.x, place.y) == target:
+                return place.name
+        return f"Hex ({target[0]},{target[1]})"
+
+    @staticmethod
+    def _path(start, target, previous):
         route = [target]
         while route[-1] != start:
             route.append(previous[route[-1]])
-        route.reverse()
-        return costs[target], tuple(route)
+        return tuple(reversed(route))
 
-    def start_travel(self, actor_id: str, destination: str) -> int:
-        actor = self.world._actor(actor_id)
-        city = self.world._at_city(actor)
-        if destination not in self.available_destinations(actor):
-            raise ActionError("Destination is not connected to the geographic road network")
-        time, path = self.travel_route(city, destination)
-        if not time:
-            raise ActionError("Already in destination")
+    def durations(self, actor, route):
+        """Apply speed bonuses to the same edges for quote and execution."""
+        base = [self.edge_minutes(actor, a, b) for a, b in zip(route, route[1:])]
+        if not base:
+            return ()
+        total = sum(base)
+        adjusted = self.world.housing_system.road_minutes(actor, total)
+        adjusted = roadcraft_minutes(adjusted, self.world.state.merit_upgrades.get(actor.id, set()))
+        adjusted = (adjusted * (100 - actor.magic.road_charm) + 99) // 100
+        # One simulated minute per edge at minimum; dev clock already runs
+        # one simulated minute per real second, for all journey types.
+        extra = max(0, adjusted - len(base))
+        elapsed = 0
+        result = []
+        for cost in base:
+            result.append(1 + (elapsed + cost) * extra // total - elapsed * extra // total)
+            elapsed += cost
+        return tuple(result) if adjusted != total else tuple(base)
+
+    def plan_hex_journey(self, actor, target):
+        start = current_hex(self.world, actor)
+        if target == start:
+            raise ActionError("Already at destination")
+        known = actor.kind != "npc"
+        if known and target[1] * self.world.geography.width + target[0] not in actor.explored_hexes:
+            raise ActionError("Destination has not been explored")
+        costs, previous = self.terrain_routes(actor, {target} if known else None, known_only=known)
+        if target not in costs:
+            raise ActionError("No safe route through explored terrain")
+        route = self._path(start, target, previous)
+        return sum(self.durations(actor, route)), route
+
+    def estimate(self, actor, destination):
+        if destination not in CITIES:
+            raise ActionError("Unknown city")
+        town = self.world.geography_settlements[destination]
+        target = (town.x, town.y)
+        if target == current_hex(self.world, actor):
+            return 0
+        return self.plan_hex_journey(actor, target)[0]
+
+    def _start(self, actor, target, city=None):
+        if actor.destination is not None:
+            raise ActionError("Stop or finish your current journey first")
+        if actor.hp <= 0 or actor.defeated_until is not None:
+            raise ActionError("Cannot travel while recovering")
+        if any(actor.id in (d.attacker_id, d.defender_id)
+               for d in self.world.state.duels.values()):
+            raise ActionError("Finish your duel before traveling")
         load = sum(actor.inventory.values()) + len(actor.gear_ids)
         capacity = self.world.housing_system.travel_cargo_limit(actor)
         if load > capacity:
             raise ActionError(f"Travel cargo limit is {capacity} units; carrying {load}")
-        time = self.world.housing_system.road_minutes(actor, time)
-        time = roadcraft_minutes(time, self.world.state.merit_upgrades.get(actor_id, set()))
-        if actor.magic.road_charm:
-            time = max(1, (time * (100 - actor.magic.road_charm) + 99) // 100)
-            actor.magic.road_charm = 0
-        if self.world.dev_travel_seconds:
-            time = max(1, (time + 59) // 60)
-        if any(actor_id in war.present and war.status == "live"
+        time, path = self.plan_hex_journey(actor, target)
+        durations = self.durations(actor, path)
+        if any(actor.id in war.present and war.status == "live"
                for war in self.world.state.wars.values()):
-            self.world.war_system.leave(actor_id, walking=True)
+            self.world.war_system.leave(actor.id, walking=True)
+        actor.magic.road_charm = 0
         actor.travel.departure_minute = self.world.minute
         actor.travel.route_hexes = path
-        actor.travel.route_durations = ()
+        actor.travel.route_durations = durations
         actor.travel.route_revealed_index = 0
-        actor.travel.hex_target = None
-        actor.destination = destination
+        actor.travel.hex_target = None if city else target
+        actor.travel.paused_target = None
+        actor.travel.paused_city = None
+        actor.destination = city or actor.city
         actor.arrival_minute = self.world.minute + time
         reveal(self.world, actor, path[0])
-        self.world._emit("travel_started", actor.id, city, destination, actor.arrival_minute)
+        if city:
+            self.world._emit("travel_started", actor.id, actor.city, city, actor.arrival_minute)
+        else:
+            self.world._emit("hex_journey_started", actor.id, *target, actor.arrival_minute)
         return time
+
+    def start_hex(self, actor_id, x, y):
+        if type(x) is not int or type(y) is not int:
+            raise ActionError("Hex coordinates must be integers")
+        if not 0 <= x < self.world.geography.width or not 0 <= y < self.world.geography.height:
+            raise ActionError("Target hex is outside the world")
+        actor = self.world._actor(actor_id)
+        city = next((town.id for town in self.world.geography.settlements
+                     if (town.x, town.y) == (x, y)), None)
+        time = self._start(actor, (x, y), city)
+        return {"x": x, "y": y, "minutes": time, "arrival_minute": actor.arrival_minute}
+
+    def start_travel(self, actor_id: str, destination: str) -> int:
+        actor = self.world._actor(actor_id)
+        if destination not in CITIES:
+            raise ActionError("Unknown city")
+        town = self.world.geography_settlements[destination]
+        return self._start(actor, (town.x, town.y), destination)
+
+    def stop(self, actor_id):
+        actor = self.world._actor(actor_id)
+        if actor.destination is None:
+            raise ActionError("No journey to stop")
+        reveal_travel_progress(self.world, actor)
+        position = current_hex(self.world, actor)
+        travel = actor.travel
+        travel.paused_target = travel.route_hexes[-1]
+        travel.paused_city = actor.destination if travel.hex_target is None else None
+        actor.wilderness_hex = position
+        for town in self.world.geography.settlements:
+            if (town.x, town.y) == position:
+                actor.city = town.id
+                actor.wilderness_hex = None
+                actor.discovered_cities.add(town.id)
+                break
+        actor.destination = actor.arrival_minute = None
+        travel.departure_minute = travel.hex_target = None
+        travel.route_hexes = travel.route_durations = ()
+        travel.route_revealed_index = 0
+        self.world._emit("travel_stopped", actor.id, *position)
+        return {"position": position}
+
+    def resume(self, actor_id):
+        actor = self.world._actor(actor_id)
+        if actor.travel.paused_target is None:
+            raise ActionError("No interrupted journey to resume")
+        return self._start(actor, actor.travel.paused_target, actor.travel.paused_city)
+
+    def cancel(self, actor_id):
+        """Abandon an interrupted journey without changing the stopped position."""
+        actor = self.world._actor(actor_id)
+        if actor.destination is not None or actor.travel.paused_target is None:
+            raise ActionError("No interrupted journey to cancel")
+        actor.travel.paused_target = None
+        actor.travel.paused_city = None
+        self.world._emit("travel_cancelled", actor.id, *current_hex(self.world, actor))
 
     def advance(self, minutes: int) -> None:
         self.world._nonnegative(minutes, "minutes")
@@ -295,6 +368,7 @@ class TravelSystem:
                         self.world._emit("hex_arrived", actor_id, *target)
                     else:
                         a.city = a.destination  # type: ignore[assignment]
+                        a.wilderness_hex = None
                         a.discovered_cities.add(a.city)
                         self.world._emit("arrived", actor_id, a.city)
                     a.destination = None

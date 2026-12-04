@@ -4,7 +4,7 @@ Human defenders react server-side, without needing an online request or an
 offensive turn. This module explicitly checks outcome limits, permissions,
 replay, obsolete-command rejection, and conserved gold.
 """
-from realm_fixtures import GOLDMEADOW
+from realm_fixtures import chart_multiplayer, GOLDMEADOW
 
 import json
 from pathlib import Path
@@ -81,6 +81,7 @@ class MultiplayerDuelTests(unittest.TestCase):
         self.assertEqual(self.game.world.total_gold, initial_total)
         self.assertEqual(self.game.snapshot(self.alice)["last_duel"]["gold"], 0)
         # A defender may choose to travel as soon as they flee.
+        chart_multiplayer(self.game, self.bob)
         self.command(self.bob, "travel",
                      {"destination": GOLDMEADOW}, "defender-road")
         self.assertEqual(self.game.snapshot(self.bob)["player"]["destination"],

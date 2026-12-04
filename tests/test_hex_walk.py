@@ -104,28 +104,27 @@ class AdjacentExplorationTests(unittest.TestCase):
         from medieval_world_sim.catalog import CITIES
         world = WorldEngine([Actor("hero", "human", city=CAPITAL)],
                             dev_travel_seconds=True)
-        destination = min((city for city in CITIES if city != CAPITAL),
-                          key=lambda city: world.estimated_travel_minutes("hero", city))
-        before = map_projection(world, world.actors["hero"])
-        duration = world.start_travel("hero", destination)
-        self.assertGreater(duration, 1)
-        world.advance(max(1, duration // 2))
-        during = map_projection(world, world.actors["hero"])
+        actor = world.actors["hero"]
+        quote = max(map_projection(world, actor)["steps"], key=lambda q: len(world.travel.plan_hex_journey(actor, (q["x"],q["y"]))[1]))
+        before = map_projection(world, actor)
+        duration = world.explore_hex("hero", quote["x"], quote["y"])["minutes"]
+        world.advance(actor.travel.route_durations[0])
+        during = map_projection(world, actor)
         self.assertGreater(during["explored_count"], before["explored_count"])
         self.assertNotEqual(during["position"], before["position"])
-        world.advance(duration - max(1, duration // 2))
-        after = map_projection(world, world.actors["hero"])
-        self.assertGreaterEqual(after["explored_count"], during["explored_count"])
-        self.assertEqual(world.actors["hero"].city, destination)
+        world.advance(actor.arrival_minute - world.minute)
+        self.assertEqual(current_hex(world, actor), (quote["x"], quote["y"]))
 
-    def test_dev_speed_trips_are_scaled_but_real_map_is_unchanged(self):
+    def test_dev_speed_uses_same_simulated_duration_with_faster_clock(self):
         normal = WorldEngine([Actor("hero", "human", city=CAPITAL)])
         fast = WorldEngine([Actor("hero", "human", city=CAPITAL)],
                            dev_travel_seconds=True)
+        for world in (normal, fast):
+            world.actors["hero"].explored_hexes.update(range(len(world.geography.tiles)))
         destination = next(c for c in CITIES if c != CAPITAL)
         ordinary = normal.estimated_travel_minutes("hero", destination)
         accelerated = fast.estimated_travel_minutes("hero", destination)
-        self.assertEqual(accelerated, max(1, (ordinary + 59) // 60))
+        self.assertEqual(accelerated, ordinary)
         self.assertEqual(fast.start_travel("hero", destination), accelerated)
         fast.advance(accelerated)
         self.assertEqual(fast.actors["hero"].city, destination)

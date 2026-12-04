@@ -28,7 +28,7 @@ from ..errors import ActionError
 from .chronicle import event_category, _friendly_event, TRADE_EVENTS, COMBAT_EVENTS
 from .projection import world_snapshot
 
-SAVE_VERSION = 4
+SAVE_VERSION = 5
 PLAYER_ID = "hero"
 INITIAL_GOLD = 240
 START_CITY = CAPITAL

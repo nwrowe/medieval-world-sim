@@ -1,4 +1,4 @@
-from realm_fixtures import IRONVALE, EMBERFALL, GREENHOLLOW
+from realm_fixtures import charted_world, IRONVALE, EMBERFALL, GREENHOLLOW
 import unittest
 
 from medieval_world_sim.catalog import CAPITAL, CITIES, EQUIPMENT, RECIPES, GEOGRAPHY
@@ -9,7 +9,7 @@ from medieval_world_sim.regional_world import (
 
 class RegionalWorldTests(unittest.TestCase):
     def build(self):
-        return RegionalWorld([
+        return charted_world([
             Actor("owner", "human", gold=500),
             Actor("miner", "npc", city=IRONVALE, gold=30),
             Actor("collier", "human", city=EMBERFALL, gold=30),
@@ -89,7 +89,7 @@ class RegionalWorldTests(unittest.TestCase):
     def test_full_regional_supply_chain_and_item_payroll(self):
         # Separate owners let this fixture validate two real companies without
         # bypassing the one-company-per-player restriction.
-        w = RegionalWorld([
+        w = charted_world([
             Actor("owner", "human", gold=500),
             Actor("partner", "human", gold=500),
             Actor("miner", "npc", city=IRONVALE, gold=30),

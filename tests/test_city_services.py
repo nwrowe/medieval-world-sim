@@ -1,4 +1,5 @@
 """Playable civic work, personal city storage, and magic-rules compatibility."""
+from realm_fixtures import scout_session, charted_world
 from realm_fixtures import GOLDMEADOW
 
 import json
@@ -14,7 +15,7 @@ from medieval_world_sim.web.session import GameSession, SaveError
 
 class CityContractTests(unittest.TestCase):
     def world(self, *, goods=None):
-        return WorldEngine([Actor("hero", "human", city=GOLDMEADOW, gold=240,
+        return charted_world([Actor("hero", "human", city=GOLDMEADOW, gold=240,
                                   inventory=dict(goods or {}))])
 
     def test_four_jobs_use_real_city_funds_and_resource_costs(self):
@@ -115,6 +116,7 @@ class SaveCompatibilityTests(unittest.TestCase):
             game = GameSession(path)
             game.create("Cale Rowan")
             # Travel to a grain-producing settlement under the current rules.
+            scout_session(game, GOLDMEADOW)
             game.action("travel", {"destination": GOLDMEADOW}, "travel-to-source")
             while game.world.actors["hero"].destination is not None:
                 remaining = game.world.actors["hero"].arrival_minute - game.world.minute

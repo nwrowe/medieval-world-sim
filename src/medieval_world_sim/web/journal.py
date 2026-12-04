@@ -122,6 +122,16 @@ def create_schema(game: MultiplayerGame) -> None:
         game.db.execute(
             "INSERT INTO world_meta(name,value) VALUES('travel_clock_mode', ?)",
             (speed,))
+    rules = game.db.execute(
+        "SELECT value FROM world_meta WHERE name='travel_rules'").fetchone()
+    if rules is None:
+        if game.db.execute("SELECT COUNT(*) FROM world_journal").fetchone()[0]:
+            raise ValueError("Travel rules changed; use a new database file. "
+                             "The old realm is preserved for explicit migration.")
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('travel_rules', ?)",
+                        (b"known-terrain-v1",))
+    elif rules[0] != b"known-terrain-v1":
+        raise ValueError("Unsupported travel rules; use a fresh realm")
     # RNG secrets are never returned to clients or committed to source.
     game.db.execute(
         "INSERT OR IGNORE INTO world_meta(name,value) VALUES('rng_key', ?)",

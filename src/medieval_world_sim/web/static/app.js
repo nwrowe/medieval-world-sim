@@ -2,7 +2,8 @@ import {registerCharacterElement,restoreCharacterElement,playerVisual,characterM
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
-import { createWorldViews, pinchMapZoom, zoomAnchorScroll } from "/world-views.mjs";
+import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform } from "/world-views.mjs";
+import { installMapDrag } from "/map-interactions.mjs";
 import { createWildernessViews } from "/wilderness-views.mjs";
 import { createEconomyViews } from "/economy-views.mjs";
 import { createEconomyActions } from "/economy-actions.mjs";
@@ -135,7 +136,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   let mapZoom = 2.5;
   let forceMapCenter = false;
+  let mapFollowPlayer = true;
+  const mapDrag = installMapDrag(root, window, () => { mapFollowPlayer = false; });
   let mapPollBusy = false;
+  let mapMutation = 0;
   let lastMapPollAt = 0;
   // Private map tiles are absent from live updates. Fetch one final map when
   // travel completes, even though the player's destination is now null.
@@ -222,6 +226,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   });
 
   let secureWorldClock = false;
+  let manualWorldAdvance = true;
   let clockSyncedAt = Date.now();
   let csrfToken = "";
   let liveEvents = null;
@@ -356,11 +361,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       (hours ? hours + "h " : "") +
       (mins || (!days && !hours) ? mins + "m" : "");
   }
-  function isBusy() {
-    return pending || !state || !state.started ||
-      Boolean(state.player.destination) || state.player.hp <= 0 ||
+  function isPersonalBusy() {
+    return pending || !state || !state.started || state.player.hp <= 0 ||
       state.player.defeated_until != null || Boolean(state.duel);
   }
+  function isBusy() { return isPersonalBusy() || Boolean(state?.player?.destination); }
   function button(text, attrs = "", variant = "") {
     return '<button class="button ' + variant + '" ' + attrs + '>' + esc(text) + '</button>';
   }
@@ -439,7 +444,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       inviteRequired = Boolean(health.invite_required);
       emailAuth = Boolean(health.email_auth);
       lineageCatalog = Array.isArray(health.lineages) ? health.lineages : [];
-      secureWorldClock = multiMode && !Boolean(health.dev_fast_forward);
+      manualWorldAdvance = !multiMode || Boolean(health.dev_fast_forward);
+      secureWorldClock = multiMode && (health.automatic_clock ?? !manualWorldAdvance);
       if (multiMode) {
         if (emailAuth && emailLink) {
           authNeeded = true; offline = false; state = null;
@@ -508,7 +514,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   async function send(path, body, success = "Action complete") {
     if (pending) return;
     pending = true;
-    render();
+    mapMutation++;
+    const journeyCommand = path === "/api/action" &&
+      ["explore_hex", "travel", "stop_travel", "resume_travel", "cancel_travel"].includes(body?.action);
+    // Do not tear down the map before a journey command returns.
+    if (journeyCommand) {
+      for (const el of root.querySelectorAll(".journey button, .map-hotlist button, .travel-route-preview button"))
+        el.disabled = true;
+    } else render();
     try {
       const result = await request(path, body);
       const oldLevel = state && state.started ? state.player.level : 1;
@@ -1026,7 +1039,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     };
     const view = state.duel && state.duel.role !== "defender" ?
       renderDuel : (renderers[tab] || renderWorld);
-    const remoteLinks = new Set(["inventory","magic","guilds","merits"]);
+    const remoteLinks = new Set(["inventory","equipment","magic","guilds","merits"]);
     const availableCityLinks = cityLinks.filter(t =>
       (!t.onlyCity || t.onlyCity === p.city) &&
       (!p.destination && !inWilderness || remoteLinks.has(t.id)))
@@ -1209,7 +1222,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getHexIntent: () => hexIntent,
       getMapZoom: () => mapZoom,
       getSelectedAttunements: () => selectedAttunements,
-      esc, pretty, dur, disabled, button, panel, heading, isBusy, progress, money,
+      esc, pretty, dur, disabled, button, panel, heading, isBusy, isPersonalBusy, progress, money,
     });
 
   function heading(kicker, title, subtitle) {
@@ -1229,7 +1242,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getMultiMode: () => multiMode,
       getSelectedCharacterId: () => selectedCharacterId,
       getPending: () => pending,
-      esc, pretty, money, dur, button, disabled, isBusy, heading, panel,
+      esc, pretty, money, dur, button, disabled, isBusy, isPersonalBusy, heading, panel,
       characterRow, progress, chip,
     });
   const { renderInventory, renderCharacter, renderEquipment, renderArmory } =
@@ -1237,7 +1250,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getState: () => state,
       getArmoryCategory: () => armoryCategory,
       getEquipmentCategory: () => equipmentCategory,
-      esc, pretty, clock, money, button, disabled, isBusy, heading, panel,
+      esc, pretty, clock, money, button, disabled, isBusy, isPersonalBusy, heading, panel,
       characterRow,
     });
   function renderSettings() {
@@ -1307,9 +1320,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getLatestContract: () => latestContract,
       getExpandedUniversitySchool: () => expandedUniversitySchool,
       getPending: () => pending,
-      getSecureWorldClock: () => secureWorldClock,
+      getSecureWorldClock: () => !manualWorldAdvance,
       timerAttrs, timerText: seconds => fullCountdown(timerSeconds(seconds)),
-      esc, pretty, money, dur, button, disabled, isBusy, heading, panel,
+      esc, pretty, money, dur, button, disabled, isBusy, isPersonalBusy, heading, panel,
       characterRow, chip,
     });
   const { renderWilderness, handleWildernessClick } = createWildernessViews({
@@ -1460,6 +1473,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
       if (chatOpen) markChannelRead(chatChannelKey);
       refreshLiveSurfaces();
+      refreshJourneyProgress();
     };
     stream.addEventListener("activity", receiveActivity);
     stream.addEventListener("activity-delta", receiveActivity);
@@ -1761,7 +1775,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       root.innerHTML = introductionPage();
     else if (state && state.started) root.innerHTML = shell() +
       chatDock() + levelUpOverlay() +
-      (tab === "world" ? renderTravelConfirmation() + renderHexConfirmation() : "") +
       guildLeaveConfirmation() + gameConfirmation();
     else root.innerHTML = '<main class="startup"><div class="loader-ring"></div>' +
       '<p>Opening the city gates…</p></main>';
@@ -1770,7 +1783,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const map = root.querySelector(".terrain-map-scroll");
     if (map && state && state.world_map) {
       const hex = state.world_map.position.join(",");
-      if (!oldScroll || hex !== lastMapHex || forceMapCenter) {
+      if (!oldScroll) mapFollowPlayer = true;
+      if (!oldScroll || (mapFollowPlayer && hex !== lastMapHex) || forceMapCenter) {
         forceMapCenter = false;
         const marker = map.querySelector(".survey-player");
         if (marker) {
@@ -1779,11 +1793,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           map.scrollLeft += point.left + point.width / 2 - frame.left - frame.width / 2;
           map.scrollTop += point.top + point.height / 2 - frame.top - frame.height / 2;
         }
-        lastMapHex = hex;
       } else if (oldScroll) {
         map.scrollLeft = oldScroll[0];
         map.scrollTop = oldScroll[1];
       }
+      lastMapHex = hex;
     }
   }
 
@@ -2362,12 +2376,25 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         const x = Number(element.dataset.x), y = Number(element.dataset.y);
         if (isBusy() || !(state.world_map.steps || []).some(t =>
           t.x === x && t.y === y)) break;
+        travelIntent = null;
         hexIntent = { x, y };
         render();
         const cancel = root.querySelector('[data-ui="hex-travel-cancel"]');
         if (cancel) cancel.focus();
         break;
       }
+      case "travel-stop":
+        if (!pending && state.player.destination) action("stop_travel", {}, null);
+        break;
+      case "travel-resume":
+        if (!isBusy()) action("resume_travel", {}, null);
+        break;
+      case "travel-abandon":
+        if (!pending && !state.player.destination) {
+          hexIntent = null; travelIntent = null;
+          action("cancel_travel", {}, null);
+        }
+        break;
       case "hex-travel-cancel": hexIntent = null; render(); break;
       case "hex-travel-confirm": {
         const destination = hexIntent;
@@ -2387,20 +2414,19 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       case "map-zoom-out":
         mapZoom = Math.max(1, Math.round((mapZoom - .5) * 10) / 10);
         forceMapCenter = true; render(); break;
-      case "map-center": forceMapCenter = true; render(); break;
+      case "map-center": mapFollowPlayer = true; forceMapCenter = true; render(); break;
       case "travel":
       case "map-travel": {
         const city = state.cities.find(c => c.id === element.dataset.target);
-        if (!city || city.is_current || isBusy() ||
+        if (!city || city.is_current || !city.reachable || isBusy() ||
             state.player.cargo > state.player.cargo_limit) {
           notify("Travel is unavailable from your current state", true);
           break;
         }
-        travelIntent = city.id;
+        hexIntent = null;
+        travelIntent = null;
         tab = "world";
-        render();
-        const cancel = root.querySelector('[data-ui="travel-cancel"]');
-        if (cancel) cancel.focus();
+        action("travel", { destination: city.id }, null);
         break;
       }
       case "travel-cancel":
@@ -2410,7 +2436,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       case "travel-confirm": {
         const destination = travelIntent;
         const city = state.cities.find(c => c.id === destination);
-        if (!city || city.is_current || destination !== element.dataset.target ||
+        if (!city || city.is_current || !city.reachable || destination !== element.dataset.target ||
             isBusy() || state.player.cargo > state.player.cargo_limit) {
           travelIntent = null;
           render();
@@ -2418,7 +2444,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           break;
         }
         travelIntent = null;
-        action("travel", { destination }, "Journey started");
+        action("travel", { destination }, null);
         break;
       }
       case "gather": action("gather", { item, quantity: Number(element.dataset.qty) },
@@ -2571,61 +2597,108 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
   });
 
+  function refreshJourneyProgress() {
+    if (!state?.player?.destination) return;
+    const meter = root.querySelector(".journey-progress");
+    if (!meter) return;
+    const remaining = Math.max(0, state.player.arrival_minute - state.minute);
+    const duration = Number(meter.max) || 1;
+    const scale = state.dev_travel_seconds ? 1 : 60;
+    const seconds = timerSeconds(remaining * 60);
+    meter.value = Math.max(0, Math.min(duration, duration - seconds / scale));
+    const label = root.querySelector("[data-journey-remaining]");
+    if (label) label.textContent = state.dev_travel_seconds ?
+      Math.ceil(seconds) + "s" : dur(Math.ceil(seconds / 60));
+  }
+
+  function moveMapMarker(marker, atlas, previousTransform) {
+    if (!marker) return;
+    const next = mapMarkerTransform(atlas);
+    const before = previousTransform || marker.getAttribute("transform");
+    if (before === next) return;
+    marker.setAttribute("transform", next);
+    // Smooth short visual transitions; the destination itself is server data.
+    const cssTransform = value => {
+      const values = value?.match(/translate\(([-.\d]+) ([-.\d]+)\)/);
+      return values && "translate(" + values[1] + "px," + values[2] + "px)";
+    };
+    if (marker.animate && cssTransform(before) && cssTransform(next) &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      marker.getAnimations().forEach(animation => animation.cancel());
+      marker.animate([{transform: cssTransform(before)}, {transform: cssTransform(next)}],
+        {duration: 250, easing: "ease-out"});
+    }
+  }
+
   async function refreshTravelMap() {
-    // Push updates intentionally omit the per-character private map. Fetch
-    // only during a visible active journey, not on every background tick.
     if (!state || !state.started ||
         (!state.player.destination && !mapTravelSettlePending) ||
-        (tab !== "world" && !mapTravelSettlePending) || pending || mapPollBusy || offline || authNeeded)
+        (tab !== "world" && !mapTravelSettlePending) || pending || mapPollBusy || offline || authNeeded || mapDrag.isEngaged())
       return;
     const now = Date.now();
     const cadence = state.dev_travel_seconds ? 950 : 2500;
     if (now - lastMapPollAt < cadence) return;
     lastMapPollAt = now;
     mapPollBusy = true;
+    const mutation = mapMutation;
+    const actorId = state.actor_id;
     try {
       const latest = await request("/api/state");
-      if (!state || pending || (tab !== "world" && !mapTravelSettlePending) || !latest.started) return;
-      // Full state replacement is required here: the streamed activity delta
-      // never includes private hex discovery, tile data, or trip position.
-      if ((latest.activity_revision || 0) >= (state.activity_revision || 0)) {
+      if (!state || pending || mapDrag.isEngaged() || mutation !== mapMutation || state.actor_id !== actorId ||
+          latest.actor_id !== actorId || (tab !== "world" && !mapTravelSettlePending) || !latest.started)
+        return;
+      const priorAtlas = state.world_map;
+      const newer = (latest.activity_revision || 0) >= (state.activity_revision || 0);
+      if (newer) {
         state = latest;
-        mapTravelSettlePending = false;
-        // Arrival changes the sidebar's location and available services.
-        if (!latest.player.destination) {
-          render();
-          return;
-        }
-        // Keep the persistent topbar DOM and hovered vital tooltip alive.
-        // Only repaint the World panel and its scrollable map.
-        refreshLiveSurfaces();
-        const content = document.getElementById("main-content");
-        if (content) {
-          const previous = content.querySelector(".terrain-map-scroll");
-          const left = previous ? previous.scrollLeft : 0;
-          const top = previous ? previous.scrollTop : 0;
-          content.innerHTML = renderWorld() + renderWilderness();
-          const updated = content.querySelector(".terrain-map-scroll");
-          if (updated) {
-            const hex = latest.world_map.position.join(",");
-            if (hex !== lastMapHex) {
-              const player = updated.querySelector(".survey-player");
-              if (player) {
-                const frame = updated.getBoundingClientRect();
-                const point = player.getBoundingClientRect();
-                updated.scrollLeft += point.left + point.width / 2 -
-                  frame.left - frame.width / 2;
-                updated.scrollTop += point.top + point.height / 2 -
-                  frame.top - frame.height / 2;
-              }
-              lastMapHex = hex;
-            } else {
-              updated.scrollLeft = left;
-              updated.scrollTop = top;
+      } else {
+        // SSE may be one clock revision ahead of the heavier private-map
+        // response. Accept its atlas for the same trip rather than starving
+        // map updates; never replace the newer public/player state.
+        if (latest.player.destination !== state.player.destination ||
+            latest.player.arrival_minute !== state.player.arrival_minute) return;
+        state.world_map = latest.world_map;
+      }
+      mapTravelSettlePending = false;
+      if (!state.player.destination) {
+        render();
+        return;
+      }
+      refreshLiveSurfaces();
+      const content = document.getElementById("main-content");
+      if (!content || tab !== "world") return;
+      const atlas = state.world_map;
+      const hex = atlas.position.join(",");
+      const previous = content.querySelector(".terrain-map-scroll");
+      const oldMarker = previous?.querySelector(".survey-player");
+      const previousTransform = oldMarker?.getAttribute("transform");
+      const fogChanged = !priorAtlas || priorAtlas.explored_count !== atlas.explored_count ||
+        priorAtlas.position.join(",") !== hex || lastMapHex !== hex;
+      if (fogChanged || !previous || !oldMarker) {
+        const left = previous?.scrollLeft || 0;
+        const top = previous?.scrollTop || 0;
+        content.innerHTML = renderWorld() + renderWilderness();
+        const updated = content.querySelector(".terrain-map-scroll");
+        if (updated) {
+          updated.scrollLeft = left;
+          updated.scrollTop = top;
+          const marker = updated.querySelector(".survey-player");
+          if (marker) {
+            moveMapMarker(marker, atlas, previousTransform);
+            const frame = updated.getBoundingClientRect();
+            const point = marker.getBoundingClientRect();
+            if (mapFollowPlayer && (point.left < frame.left + 30 || point.right > frame.right - 30 ||
+                point.top < frame.top + 30 || point.bottom > frame.bottom - 30)) {
+              updated.scrollLeft += point.left + point.width / 2 - frame.left - frame.width / 2;
+              updated.scrollTop += point.top + point.height / 2 - frame.top - frame.height / 2;
             }
           }
         }
+        lastMapHex = hex;
+      } else {
+        moveMapMarker(oldMarker, atlas);
       }
+      refreshJourneyProgress();
     } catch (error) {
       // Transient network failures should not erase an already working map.
     } finally {
@@ -2667,6 +2740,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   setInterval(() => {
     updateEasternClock();
     updateHoverTimers();
+    refreshJourneyProgress();
     refreshTravelMap();
     refreshFinishedUniversityCourse();
   }, 1000);

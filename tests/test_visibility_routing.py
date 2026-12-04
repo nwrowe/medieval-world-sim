@@ -83,6 +83,11 @@ class VisibilityRoutingTests(unittest.TestCase):
         actor = world.actors["hero"]
         for place in (city, site):
             actor.explored_hexes.add(place.y * world.geography.width + place.x)
+        # Isolated sightings are not enough: chart the connecting corridor.
+        quoted = map_projection(world, actor)["steps"]
+        self.assertNotIn(site.name, {step["label"] for step in quoted})
+        self.assertNotIn(city.name, {step["label"] for step in quoted})
+        actor.explored_hexes.update(range(len(world.geography.tiles)))
         quoted = map_projection(world, actor)["steps"]
         self.assertIn(site.name, {step["label"] for step in quoted})
         self.assertIn(city.name, {step["label"] for step in quoted})

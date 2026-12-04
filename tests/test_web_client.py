@@ -1,5 +1,5 @@
 """Web-client contract: real authorized engine actions, JSON saves and local HTTP."""
-from realm_fixtures import GOLDMEADOW
+from realm_fixtures import scout_session, GOLDMEADOW
 
 from contextlib import contextmanager
 import http.client
@@ -161,7 +161,7 @@ class WebSessionTests(unittest.TestCase):
         self.assertTrue(view["started"])
         self.assertEqual(view["player"]["gold"], 240)
         self.assertEqual(view["player"]["city"], "crownreach")
-        self.assertEqual(len(view["cities"]), len(self.game.world.cities))
+        self.assertEqual([c["id"] for c in view["cities"]], ["crownreach"])
         self.assertEqual(len(view["magic_nodes"]), 37)
         self.assertEqual(view["player"]["cargo_limit"], 12)
         self.assertTrue(self.save.exists())
@@ -171,6 +171,7 @@ class WebSessionTests(unittest.TestCase):
     def test_action_journal_survives_restart_and_remains_authoritative(self):
         self.game.create("Alin Marlow")
         initial_gold = self.game.world.initial_gold
+        scout_session(self.game, GOLDMEADOW)
         self.game.action("travel", {"destination": GOLDMEADOW}, "to-fields")
         complete_session_trip(self.game)
         self.game.action("gather", {"item": "grain", "quantity": 2}, "gather-1")
@@ -189,6 +190,7 @@ class WebSessionTests(unittest.TestCase):
 
     def test_saved_command_id_is_not_charged_twice(self):
         self.game.create("Eryn Vale")
+        scout_session(self.game, GOLDMEADOW)
         self.game.action("travel", {"destination": GOLDMEADOW}, "buy-fields")
         complete_session_trip(self.game)
         args = {"item": "grain", "quantity": 2}
@@ -306,6 +308,7 @@ class WebHTTPTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(data["state"]["name"], "Carin Moss")
             self.assertEqual(data["state"]["player"]["city"], "crownreach")
+            scout_session(self.game, GOLDMEADOW)
             status, data, _ = api(port, "POST", "/api/action",
                                   {"action": "travel",
                                    "params": {"destination": GOLDMEADOW},

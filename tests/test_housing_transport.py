@@ -1,4 +1,5 @@
 """Housing, practical training and travel vehicles; finite payments and road rules."""
+from realm_fixtures import charted_world
 from realm_fixtures import IRONVALE
 
 import unittest
@@ -12,7 +13,7 @@ from medieval_world_sim.content.housing import HOMES, HOME_ORDER, FACILITIES, VE
 
 class HousingTests(unittest.TestCase):
     def world(self):
-        return WorldEngine([
+        return charted_world([
             Actor("owner", "human", city=CAPITAL, gold=20000),
             Actor("worker", "npc", city=CAPITAL, gold=3000),
             Actor("visitor", "human", city=IRONVALE, gold=1000),

@@ -168,6 +168,9 @@ class WildernessEngineTests(unittest.TestCase):
 
     def test_automatic_road_journeys_do_not_trigger_optional_encounters(self):
         w = self.world()
+        actor = w.actors["scout"]
+        actor.explored_hexes.update(range(len(w.geography.tiles)))
+        actor.discovered_cities.update(w.cities)
         other = next(x for x in w.travel.available_destinations(w.actors["scout"])
                      if x != CAPITAL)
         start = w.actors["scout"].stamina

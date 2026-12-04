@@ -103,9 +103,8 @@ class MultiplayerGame:
                 os.chmod(self.db_path, 0o600)
             self._load_world()
             if self.dev_fast_forward:
-                # The explicit local test override uses a manually accelerated
-                # timeline. Do not also accrue elapsed wall time while it is on:
-                # otherwise switching to secure mode would count time twice.
+                # Manual dev sessions do not accrue offline wall time. In the
+                # combined seconds mode the trusted clock runs during journeys.
                 self._clock_anchor = int(time.time())
                 self.db.execute(
                     "UPDATE world_meta SET value=? WHERE name='clock_anchor'",
@@ -307,6 +306,15 @@ class MultiplayerGame:
             "SELECT kind, action, payload, result_json FROM durable_receipts "
             "WHERE actor_id=? AND request_id=?", (actor_id, request_id)).fetchone()
 
+    @property
+    def automatic_clock(self) -> bool:
+        return not self.dev_fast_forward or self.dev_travel_seconds
+
+    def _active_journey_end(self) -> int | None:
+        return max((actor.arrival_minute for actor_id, actor in self.world.actors.items()
+                    if actor_id in self.names and actor.arrival_minute is not None),
+                   default=None)
+
     def _tick_world_clock(self) -> None:
         """Reconcile trusted server wall time in capped, replayable increments.
 
@@ -314,18 +322,31 @@ class MultiplayerGame:
         untrusted HTTP request. The development override retains historical
         fast-forward behavior so existing demos/tests can move time quickly.
         """
-        if self.dev_fast_forward:
+        if not self.automatic_clock:
             return
         with self._lock:
             if not self.names:
                 return
             now = int(time.time())
+            # Preserve manual control of idle playtest time, but automatically
+            # move travelers in the combined seconds/fast-forward mode.
+            active_end = self._active_journey_end() if self.dev_fast_forward else None
+            if self.dev_fast_forward and active_end is None:
+                if now != self._clock_anchor:
+                    self.db.execute("UPDATE world_meta SET value=? WHERE name='clock_anchor'",
+                                    (str(now).encode(),))
+                    self._clock_anchor = now
+                return
             tick = 1 if self.dev_travel_seconds else 60
             minutes = min(max(0, now - self._clock_anchor) // tick, ADVANCE_LIMIT)
+            if active_end is not None:
+                minutes = min(minutes, max(0, active_end - self.world.minute))
             if minutes == 0:
                 return
             old_anchor = self._clock_anchor
             new_anchor = old_anchor + minutes * tick
+            if active_end is not None and self.world.minute + minutes >= active_end:
+                new_anchor = now  # Do not count idle time after the last arrival.
             actor_id = next(iter(self.names))
             prior_events = len(self.world.events)
             timestamp = datetime.now(timezone.utc).isoformat()
@@ -501,7 +522,8 @@ class MultiplayerGame:
         return social.social_view(self, actor_id, projection)
 
     def _next_world_tick_seconds(self) -> int | None:
-        if self.dev_fast_forward:
+        if not self.automatic_clock or (self.dev_fast_forward and
+                                        self._active_journey_end() is None):
             return None
         tick = 1 if self.dev_travel_seconds else 60
         return max(1, tick - min(tick - 1, max(0, int(time.time()) - self._clock_anchor)))

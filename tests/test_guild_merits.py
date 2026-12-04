@@ -1,5 +1,5 @@
 """Guild and merit foundations: authority, replay, accounting and safe war schema."""
-from realm_fixtures import GOLDMEADOW
+from realm_fixtures import scout_session, GOLDMEADOW
 
 from pathlib import Path
 import tempfile
@@ -81,6 +81,10 @@ class MeritReplayTests(unittest.TestCase):
             self.command("claim_merit", {"achievement": "spellbound"}, "not-yet")
         self.command("unlock_magic", {"node_id": "restoration.soothe_wounds"}, "learn")
         self.command("claim_merit", {"achievement": "spellbound"}, "spell")
+        scout_session(self.session, GOLDMEADOW)
+        # Return to the starting settlement before buying the perk.
+        self.command("travel", {"destination": "crownreach"}, "back-to-capital")
+        self.session.advance(self.session.world.actors["hero"].arrival_minute - self.session.world.minute)
         before = self.session.world.estimated_travel_minutes("hero", GOLDMEADOW)
         self.command("buy_merit_upgrade", {"perk": "roadcraft_1"}, "roadcraft")
         self.assertEqual(self.session.snapshot()["merits"]["balance"], 1)

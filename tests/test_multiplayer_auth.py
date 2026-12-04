@@ -1,5 +1,5 @@
 """Authenticated local multi-account server and durable shared-world journal tests."""
-from realm_fixtures import GOLDMEADOW
+from realm_fixtures import chart_multiplayer, GOLDMEADOW
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -76,6 +76,7 @@ class MultiAccountPersistenceTests(unittest.TestCase):
             self.assertNotIn("gold", person)
             self.assertNotIn("strength", person)
             self.assertNotIn("defense", person)
+        chart_multiplayer(self.game, alice)
         self.game.action(alice, "travel",
                          {"destination": GOLDMEADOW}, "to-fields")
         arrive_in_chunks(self.game, bob, alice, "arrive-fields")
@@ -153,6 +154,7 @@ class MultiAccountPersistenceTests(unittest.TestCase):
     def test_reused_request_id_mismatched_payload_and_cross_account_isolation(self):
         _, _, alice = self.register("alice", "Alice River")
         _, _, bob = self.register("bob", "Bryn Stone")
+        chart_multiplayer(self.game, alice, bob)
         self.game.action(alice, "travel", {"destination": GOLDMEADOW}, "trip-a")
         self.game.action(bob, "travel", {"destination": GOLDMEADOW}, "trip-b")
         arrive_in_chunks(self.game, alice, alice, "arrive-both")
@@ -235,6 +237,7 @@ class MultiAccountHTTPTests(unittest.TestCase):
                 headers={"Cookie": alice_cookie, "X-CSRF-Token": csrf})
             self.assertEqual(status, 400)
             self.assertIn("Invalid action request fields", forged["error"])
+            chart_multiplayer(self.game, alice_actor_id)
             status, _, _ = api(port, "POST", "/api/action", {
                 "action": "travel", "params": {"destination": GOLDMEADOW},
                 "id": "trip-to-fields"

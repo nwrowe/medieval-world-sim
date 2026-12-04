@@ -1,5 +1,5 @@
 """Recovered Phase 4 SSE cache and presence protocol safety regressions."""
-from realm_fixtures import GOLDMEADOW
+from realm_fixtures import chart_multiplayer, GOLDMEADOW
 
 import http.client
 import json
@@ -100,6 +100,7 @@ class RecoveredActivityTests(unittest.TestCase):
         self.assertLess(len(json.dumps(delta).encode("utf-8")), 256)
         # Movement affects city and combat eligibility and requires a new
         # authorized roster, never a misleading presence-only patch.
+        chart_multiplayer(self.game, self.bob)
         self.game.action(self.bob, "travel", {
             "destination": GOLDMEADOW}, "bob-travel")
         after_move = self.game.social_snapshot(self.alice)

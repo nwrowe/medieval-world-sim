@@ -1015,7 +1015,7 @@ h1, h2, h3, .brand, .hero-title { font-family: Georgia, "Times New Roman", serif
 .terrain-atlas .survey-towns .map-destination:focus circle { stroke: #fff1a6; stroke-width: 2.6; }
 .terrain-atlas .survey-sites .map-destination:hover path,
 .terrain-atlas .survey-sites .map-destination:focus path { stroke: #fff1a6; stroke-width: 2.4; }
-.terrain-atlas .survey-player { filter: drop-shadow(0 0 4px #fff4b2); }
+.terrain-atlas .survey-player { filter: drop-shadow(0 1px 1px #1b2a23aa); transform-origin:0 0; transform-box:view-box; }
 .map-hotlist { margin:12px 0 18px;padding:10px 14px;background:#f8f4e9;
   border:1px solid #d9d0bd;border-radius:9px; }
 .map-hotlist>summary { font-size:13px;font-weight:700;cursor:pointer; }
@@ -1576,3 +1576,76 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 /* The hex grid remains a travel target, not a permanent cartographic border. */
 .terrain-atlas .hex-step-target { stroke: transparent; }
 .terrain-atlas .hex-step-target:hover, .terrain-atlas .hex-step-target:focus { stroke: #fff6a2; stroke-width: 1.8; fill: #f7e7ad; fill-opacity: .22; }
+
+/* Journey controls stay above the map; route previews never obscure terrain. */
+.journey {padding:12px 16px;margin-bottom:12px}
+.journey h3,.travel-route-preview h2 {font-size:18px;margin:3px 0 5px}
+.journey p {margin:4px 0}
+.journey .meter {width:100%;height:8px;margin:6px 0;background:#19362d}
+.journey .meter::-webkit-progress-bar {background:#19362d}
+.journey .meter::-webkit-progress-value {background:#e5c479;transition:width .3s linear}
+.journey .meter::-moz-progress-bar {background:#e5c479}
+.journey .travel-confirm-actions {margin-top:10px;justify-content:flex-end}
+.journey .travel-confirm-actions .button {flex:0 1 auto;min-height:34px}
+
+/* Keep map controls in the same place at rest, during confirmation, on the
+   road and while paused. The container width (not the trip state) determines
+   whether zoom controls share the row or get their own row. */
+.terrain-atlas { container-type:inline-size; }
+.terrain-map-toolbar {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:12px;
+}
+.map-zoom-controls {
+  display:flex; align-items:center; justify-content:flex-end; gap:8px;
+  white-space:nowrap;
+}
+.map-journey-slot { height:68px; min-width:0; }
+.map-journey-slot .journey {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  height:100%; margin:0; padding:8px 12px; border-radius:8px;
+}
+.map-journey-slot .journey-summary { flex:1; min-width:0; }
+.map-journey-slot .journey-status {
+  display:flex; align-items:baseline; gap:5px; white-space:nowrap; min-width:0;
+}
+.map-journey-slot .journey-status > span { flex:none; font-size:11px; color:#d7e6d7; }
+.map-journey-slot .journey h2, .map-journey-slot .journey h3 {
+  margin:0; min-width:0; font-size:15px; line-height:1.25; color:#f4e1b8;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.map-journey-slot .journey p {
+  margin:3px 0 0; font-size:11px; line-height:1.3;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.map-journey-slot .journey .meter { display:block; margin:4px 0 3px; height:6px; }
+.map-journey-slot .travel-confirm-actions { flex:none; flex-wrap:nowrap; gap:6px; margin:0; }
+.map-journey-slot .travel-confirm-actions .button {
+  min-height:32px; min-width:0; padding:6px 9px; font-size:11px; white-space:nowrap;
+}
+.map-journey-slot .travel-confirm-actions .button.secondary {
+  color:#f4e1b8; background:#365447; border-color:#748c79;
+}
+.map-journey-slot .travel-confirm-actions .button.secondary:hover:not(:disabled) { background:#496a59; }
+@container (max-width:790px) {
+  .terrain-map-toolbar { grid-template-columns:minmax(0,1fr); gap:6px; }
+  .map-zoom-controls { justify-content:flex-end; flex-wrap:wrap; }
+}
+@container (max-width:460px) {
+  .map-journey-slot { height:100px; }
+  .map-journey-slot .journey { flex-direction:column; align-items:stretch; justify-content:center; gap:6px; }
+  .map-journey-slot .journey-summary { flex:none; }
+  .map-journey-slot .travel-confirm-actions { justify-content:flex-end; }
+}
+/* On narrow screens the activity chips occupy a separate header row. Reserve
+   that row on the map even when empty so the travel chip cannot shift it. */
+@media(max-width:640px) {
+  .shell:has(.map-journey-slot) .activity-strip { display:flex; min-height:34px; }
+  .shell:has(.map-journey-slot) .activity-strip:empty { border-color:transparent; }
+}
+
+/* Use the grab affordance without changing the normal click targets. */
+.terrain-map-scroll .terrain-atlas-svg { cursor:grab; user-select:none; -webkit-user-select:none; }
+.terrain-map-scroll.is-panning, .terrain-map-scroll.is-panning * { cursor:grabbing!important; }

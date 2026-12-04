@@ -56,7 +56,11 @@ class CombatSystem:
 
     def equip(self, actor_id: str, gear_id: int) -> None:
         actor = self.world._actor(actor_id)
-        self.world._at_city(actor)
+        if actor.hp <= 0 or actor.defeated_until is not None:
+            raise ActionError("Cannot act while recovering")
+        if any(actor.id in (d.attacker_id, d.defender_id)
+               for d in self.world.state.duels.values()):
+            raise ActionError("Finish your duel first")
         if gear_id not in actor.gear_ids:
             raise ActionError("Actor does not own equipment")
         gear = self.world.gear[gear_id]
@@ -69,7 +73,11 @@ class CombatSystem:
 
     def unequip(self, actor_id: str, slot: str) -> None:
         actor = self.world._actor(actor_id)
-        self.world._at_city(actor)
+        if actor.hp <= 0 or actor.defeated_until is not None:
+            raise ActionError("Cannot act while recovering")
+        if any(actor.id in (d.attacker_id, d.defender_id)
+               for d in self.world.state.duels.values()):
+            raise ActionError("Finish your duel first")
         if slot not in actor.equipped:
             raise ActionError("Slot already empty")
         del actor.equipped[slot]
