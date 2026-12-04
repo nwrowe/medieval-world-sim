@@ -118,3 +118,27 @@ class CaravanNetworkTests(unittest.TestCase):
                                    dev_travel_seconds=True)
             self.assertEqual(game.snapshot(actor)["world_map"]["caravans"],during["caravans"])
             game.close()
+
+    def test_live_playtest_clock_preserves_manual_controls_and_no_offline_catchup(self):
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "medieval_world_sim.web.multiplayer.time.time"
+        ) as clock:
+            clock.return_value = 1_700_000_000
+            path = Path(tmp)/"caravans.sqlite"
+            game = MultiplayerGame(path,require_invites=False,npc_enabled=False,
+                                   dev_fast_forward=True,dev_travel_seconds=True)
+            actor = game.register("walker","testing-password-123","Journey Walker")
+            before = game.snapshot(actor)
+            game.close()
+            clock.return_value += 3600
+            game = MultiplayerGame(path,require_invites=False,npc_enabled=False,
+                                   dev_fast_forward=True,dev_travel_seconds=True,
+                                   dev_live_caravans=True)
+            self.assertEqual(game.snapshot(actor)["minute"],before["minute"])
+            clock.return_value += 1
+            active = game.snapshot(actor)
+            self.assertEqual(active["minute"],before["minute"]+1)
+            self.assertNotEqual(active["world_map"]["caravans"],before["world_map"]["caravans"])
+            game.advance(actor,5,"manual")
+            self.assertEqual(game.snapshot(actor)["minute"],active["minute"]+5)
+            game.close()

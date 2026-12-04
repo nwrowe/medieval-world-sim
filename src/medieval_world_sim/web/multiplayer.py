@@ -62,10 +62,14 @@ class MultiplayerGame:
                  require_invites: bool = True,
                  dev_fast_forward: bool = False,
                  dev_travel_seconds: bool = False,
+                 dev_live_caravans: bool = False,
                  npc_enabled: bool = False):
         self.require_invites = require_invites
         self.dev_fast_forward = dev_fast_forward
         self.dev_travel_seconds = dev_travel_seconds
+        if dev_live_caravans and not (dev_fast_forward and dev_travel_seconds):
+            raise ValueError("Live caravan playtesting requires both development clock flags")
+        self.dev_live_caravans = dev_live_caravans
         if type(npc_enabled) is not bool:
             raise ValueError("npc_enabled must be a boolean")
         self.npc_enabled = npc_enabled
@@ -330,8 +334,9 @@ class MultiplayerGame:
             now = int(time.time())
             # Preserve manual control of idle playtest time, but automatically
             # move travelers in the combined seconds/fast-forward mode.
-            active_end = self._active_journey_end() if self.dev_fast_forward else None
-            if self.dev_fast_forward and active_end is None:
+            manual_idle = self.dev_fast_forward and not self.dev_live_caravans
+            active_end = self._active_journey_end() if manual_idle else None
+            if manual_idle and active_end is None:
                 if now != self._clock_anchor:
                     self.db.execute("UPDATE world_meta SET value=? WHERE name='clock_anchor'",
                                     (str(now).encode(),))
@@ -522,7 +527,7 @@ class MultiplayerGame:
         return social.social_view(self, actor_id, projection)
 
     def _next_world_tick_seconds(self) -> int | None:
-        if not self.automatic_clock or (self.dev_fast_forward and
+        if not self.automatic_clock or (self.dev_fast_forward and not self.dev_live_caravans and
                                         self._active_journey_end() is None):
             return None
         tick = 1 if self.dev_travel_seconds else 60

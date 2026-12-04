@@ -529,6 +529,8 @@ def main(argv=None):
                         help="LOCAL TEST ONLY: one game minute per real second; with fast-forward, live time runs during journeys")
     parser.add_argument("--dev-fast-forward", action="store_true",
                         help="UNSAFE for public use: allow users to advance shared time manually")
+    parser.add_argument("--dev-live-caravans", action="store_true",
+                        help="LOCAL TEST ONLY: keep the accelerated clock moving while idle, with both development clock flags")
     parser.add_argument("--no-npcs", action="store_true",
                         help="Pause autonomous NPC decisions in multiplayer (existing world/NPCs remain)")
     parser.add_argument("--access-token", default=None,
@@ -540,6 +542,8 @@ def main(argv=None):
     parser.add_argument("--email-auth", action="store_true",
                         help="Enable verified email signup/recovery with configured SMTP (localhost)")
     args = parser.parse_args(argv)
+    if args.dev_live_caravans and not (args.dev_fast_forward and args.dev_seconds_travel):
+        parser.error("--dev-live-caravans requires --dev-fast-forward and --dev-seconds-travel")
     preview_dir = None
     delivery = None
     if args.onboarding_preview:
@@ -582,6 +586,7 @@ def main(argv=None):
             args.multiplayer_db, require_invites=not args.dev_open_registration,
             dev_fast_forward=args.dev_fast_forward,
             dev_travel_seconds=args.dev_seconds_travel,
+            dev_live_caravans=args.dev_live_caravans,
             npc_enabled=not args.no_npcs)
         try:
             if args.issue_invites:

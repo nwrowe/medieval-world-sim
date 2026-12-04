@@ -25,15 +25,17 @@
 
 ## Local playtest
 
-Use the same Phase 9B realm database and launch the accelerated trusted clock
-without `--dev-fast-forward` so the realm advances while you are stationary:
+Use the same Phase 9B realm database and add `--dev-live-caravans` to the
+existing accelerated/manual playtest flags so the realm advances while you
+are stationary. This keeps manual time controls and prevents offline
+wall-time catchup when restarting the test server:
 
 ```powershell
-python -m medieval_world_sim.web --multiplayer-db "$HOME\.medieval-world-sim\travel-r1.sqlite3" --port 8766 --dev-open-registration --dev-seconds-travel
+python -m medieval_world_sim.web --multiplayer-db "$HOME\.medieval-world-sim\travel-r1.sqlite3" --port 8766 --dev-open-registration --dev-fast-forward --dev-seconds-travel --dev-live-caravans
 ```
 
-As before, the manual fast-forward flag together with the seconds flag
-advances time automatically only during a player journey. In that mode,
+Without the new flag, the manual fast-forward and seconds combination still
+advances time automatically only during player journeys. In that mode,
 stationary caravans update when world time is manually advanced. Real-time
 production clock semantics are unchanged.
 
