@@ -120,11 +120,37 @@ takes 60 real seconds.
   a caravan, keep an eye on HP/stamina, and let it travel. Not every
   journey is raided. No new commands or database needed.
 
+## 9C.4 — Player raids and shared PvP defense
+
+- Click a visible caravan and select Plan raid or Join raid. The server
+  finds a reachable, already-discovered roadside rendezvous; no remote
+  fighting or attacks inside settlements. Raiders have at least three
+  world minutes from initial planning to assemble, if a rendezvous is
+  available. Parties have tier + 1 slots.
+- Each raider commits 2 × tier + 1 gold. Cancel before the fight to get
+  the stake back, but a 60-world-minute cooldown and the same-consignment
+  allegiance restriction still apply. Existing escorts fight automatically,
+  even offline. All participants use the same combat engine and outcome.
+  One resolved player raid per consignment, even if the caravan survives.
+- Successful surviving raiders recover their stake. Additional spoils
+  come from the origin treasury and are capped by the virtual cargo value
+  and the ratio of NPC guard power to total attacker power. A stronger
+  attacking party gets proportionally less. Surviving defenders share a
+  difficulty-weighted portion of lost stakes; the rest goes to the city.
+  Both pools reward damage contribution rather than attendance.
+- Same-guild opposing commitments are blocked; players cannot change
+  sides on the same caravan; repeat opposing pairs within 24 world hours
+  halve raid spoils and receive no defensive bonus. No gold or gear is
+  minted, and player inventories are not looted. NPC guards and associated
+  escorts automatically defend; a destroyed convoy vanishes permanently
+  for that departure, with unearned escort payments refunded.
+- Raid commitments, escrow, cooldowns and outcome records survive restart
+  and journal replay. Existing saves need no reset. Chronicle records
+  personal outcomes. Physical cargo delivery and market impact remain
+  deferred to 9C.5.
+
 ## Later phases
 
-9C.4 — Player raids, PvP defense, difficulty-weighted rewards, and
-anti-collusion safeguards. Combat XP/raid loot and physical cargo delivery
-remain deferred rather than minting assets from simulated manifests. 9C.5 — regional
-market flows, merchant reputation, and guild-owned caravans.
+9C.5 — regional market flows, merchant reputation, and guild-owned caravans.
 9C.6 — community world events: special traveling forces such as royal
 convoys or invading armies, shared encounters and contribution rewards.

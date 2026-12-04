@@ -297,6 +297,8 @@ class TravelSystem:
     def stop(self, actor_id):
         if actor_id in self.world.state.caravan_escorts:
             return self.world.caravans.abandon(actor_id)
+        if actor_id in self.world.state.caravan_raid_orders:
+            return self.world.caravans.abandon_player_raid(actor_id)
         return self._stop(actor_id)
 
     def _stop(self, actor_id):
@@ -349,7 +351,8 @@ class TravelSystem:
         boundaries = set(range((self.world.minute // HOUR + 1) * HOUR, end + 1, HOUR))
         boundaries.update(time for time, _ in arrivals)
         raid_moments = self.world.caravans.pending_raids(start_minute, end)
-        boundaries.update(raid_moments)
+        player_raid_moments = self.world.caravans.player_raid_boundaries(start_minute,end)
+        boundaries.update(raid_moments | player_raid_moments)
         boundaries.update(self.world.caravans.boundaries(start_minute, end))
         regen_start = start_minute
         boundaries.update(record[2] for record in self.world.state.active_contracts.values()
@@ -394,12 +397,15 @@ class TravelSystem:
                     a.travel.route_revealed_index = 0
                     a.travel.hex_target = None
             self.world.caravans.settle(moment)
-            if moment in raid_moments:
+            if moment in raid_moments or moment in player_raid_moments:
                 # Recover only up to the battle, then apply its damage and
                 # stamina cost before recovering the rest of this time advance.
                 self._regenerate(regen_start, moment)
                 regen_start = moment
-                self.world.caravans.resolve_raids(moment)
+                if moment in player_raid_moments:
+                    self.world.caravans.resolve_player_raids(moment)
+                if moment in raid_moments:
+                    self.world.caravans.resolve_raids(moment)
         self.world.minute = end
         for actor in self.world.actors.values():
             if actor.destination is not None:
@@ -407,6 +413,7 @@ class TravelSystem:
         self.world.curriculum_system.settle(end)
         self._regenerate(regen_start, end)
         self.world.caravans.prune_raids(end)
+        self.world.caravans.prune_player_raids(end)
         self.world.war_system.settle(start_minute, end)
         self.world.assert_invariants()
 

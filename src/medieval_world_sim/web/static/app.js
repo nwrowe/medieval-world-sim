@@ -395,14 +395,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     setTimeout(() => { if (alert.isConnected) alert.remove(); }, 4300);
   }
   function notifyCaravanEncounter(previous, next) {
-    const isEncounter = e => e.kind === "caravan_raid" || e.kind === "caravan_escort_failed";
+    const isEncounter = e => ["caravan_raid","caravan_escort_failed","caravan_player_battle","caravan_raid_cancelled"].includes(e.kind);
     const report = (next || []).find(isEncounter);
     const prior = (previous || []).find(isEncounter);
     if (report && report.id > (prior?.id || 0)) {
       caravanRefreshPending = true;
-      notify(report.kind === "caravan_raid" ?
-        "Caravan ambush resolved — see Chronicle." : "Caravan escort failed — see Chronicle.",
-        report.kind === "caravan_escort_failed");
+      notify(report.kind === "caravan_raid_cancelled" ? "Raid cancelled — stake refunded." :
+        report.kind === "caravan_escort_failed" ? "Caravan escort failed — see Chronicle." :
+        "Caravan battle resolved — see Chronicle.", report.kind === "caravan_escort_failed");
     }
   }
   function nextId() {
@@ -533,7 +533,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     pending = true;
     mapMutation++;
     const journeyCommand = path === "/api/action" &&
-      ["explore_hex", "travel", "stop_travel", "resume_travel", "cancel_travel", "escort_caravan", "abandon_escort"].includes(body?.action);
+      ["explore_hex", "travel", "stop_travel", "resume_travel", "cancel_travel", "escort_caravan", "abandon_escort", "raid_caravan", "abandon_raid"].includes(body?.action);
     // Do not tear down the map before a journey command returns.
     if (journeyCommand) {
       for (const el of root.querySelectorAll(".journey button, .map-hotlist button, .travel-route-preview button, .caravan-inspector button"))
@@ -1472,6 +1472,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
       if (state.world_map && "caravan_escort" in update) {
         state.world_map.escort = update.caravan_escort;
+        caravanRefreshPending = true;
+      }
+      if (state.world_map && "caravan_raid_order" in update) {
+        state.world_map.raid = update.caravan_raid_order;
         caravanRefreshPending = true;
       }
       if (state.world_map && "caravan_departures" in update) {
@@ -2426,6 +2430,22 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           action("escort_caravan", {caravan_id:element.dataset.caravanId}, null);
         }
         break;
+      case "caravan-raid":
+        if (!isBusy() && !state.world_map?.escort && !state.world_map?.raid) {
+          const contact = state.world_map.caravans.find(c=>c.id===element.dataset.caravanId);
+          if (!contact?.raid) break;
+          requestConfirmation({title:"Commit to caravan raid?",
+            description:"Intercept the caravan and attack automatically with the raid party. Your "+contact.raid.stake+"g stake is at risk, and combat may injure you.",
+            button:"Commit to raid",command:"raid_caravan",params:{caravan_id:contact.id},success:null});
+          hexIntent = travelIntent = null;
+          selectedCaravanId = contact.id;
+        }
+        break;
+      case "caravan-raid-abandon":
+        if (!pending && state.world_map?.raid) requestConfirmation({
+          title:"Abandon raid?",description:"Stop at your current location and reclaim your stake. The raid cooldown remains.",
+          button:"Abandon raid",command:"abandon_raid",params:{},success:null});
+        break;
       case "caravan-abandon":
         if (!pending && state.world_map?.escort) {
           requestConfirmation({
@@ -2765,10 +2785,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
     const toolbar = root.querySelector(".map-journey-slot");
     const escort = state.world_map.escort;
-    const phase = escort ? escort.id + ":" + escort.phase + ":" + escort.destination : "";
+    const raid = state.world_map.raid;
+    const phase = raid ? raid.id + ":" + raid.phase + ":" + raid.members :
+      escort ? escort.id + ":" + escort.phase + ":" + escort.destination : "";
     if (toolbar && toolbar.dataset.escortPhase !== phase) {
       // Do not replace an ordinary travel confirmation on unrelated updates.
-      if (escort || toolbar.dataset.escortPhase) toolbar.innerHTML = renderJourneyControls();
+      if (escort || raid || toolbar.dataset.escortPhase) toolbar.innerHTML = renderJourneyControls();
       toolbar.dataset.escortPhase = phase;
       if (escort?.phase === "escorting") root.querySelector(".survey-active-hex")?.remove();
       refreshJourneyProgress();
@@ -2821,6 +2843,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           caravans: state.world_map.caravans ?? latest.world_map.caravans,
           departures: state.world_map.departures ?? latest.world_map.departures,
           escort: state.world_map.escort,
+          raid: state.world_map.raid,
           marker_position: state.world_map.marker_position,
           marker_motion: state.world_map.marker_motion};
       }

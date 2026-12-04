@@ -25,7 +25,7 @@ class SkirmishResult:
     contributions: dict
 
 
-def resolve_skirmish(world, trip, escorts):
+def resolve_skirmish(world, trip, escorts, *, player_raiders=None, guard_count=None):
     """Resolve a single ambush; consumes only player vitals and gear wear.
 
     Stable initiative and per-swing rolls are scoped to this battle, so the
@@ -34,17 +34,20 @@ def resolve_skirmish(world, trip, escorts):
     key = (world.seed, trip.id)
     if world.caravans.raid_key:
         key += (world.caravans.raid_key,)
+    if player_raiders is not None:
+        key += ("player-raid",)
     count = trip.guards + battle_roll(key, "numbers") % 3 - 1
     def npc(role, i, strength, defense, hp):
         a = Actor(f"{trip.id}:{role}:{i}", "npc", gold=0)
         a.strength, a.defense, a.hp, a.max_hp = strength, defense, hp, hp
         return a
     tier = trip.tier
-    guards = [npc("guard", i, 2+tier, 2+tier, 14+4*tier) for i in range(trip.guards)]
-    raiders = [npc("raider", i, 2+tier, 1+tier, 14+4*tier) for i in range(count)]
+    guards = [npc("guard", i, 2+tier, 2+tier, 14+4*tier) for i in range(trip.guards if guard_count is None else guard_count)]
+    raiders = [npc("raider", i, 2+tier, 1+tier, 14+4*tier) for i in range(count)] if player_raiders is None else sorted(player_raiders, key=lambda a: a.id)
     players = sorted(escorts, key=lambda a: a.id)
     sides = [guards + players, raiders]
-    contributions = {a.id: {"damage": 0, "taken": 0, "stamina": 0} for a in players}
+    human_fighters = players if player_raiders is None else players + raiders
+    contributions = {a.id: {"damage": 0, "taken": 0, "stamina": 0} for a in human_fighters}
     rounds = 0
     for round_no in range(1, 11):
         if not all(any(a.hp > 0 for a in team) for team in sides):

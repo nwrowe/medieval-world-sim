@@ -218,6 +218,7 @@ def map_projection(world, actor: entities.Actor) -> dict:
         "steps": steps, "journey": journey,
         "caravans": world.caravans.visible(actor, visible),
         "escort": world.caravans.assignment(actor),
+        "raid": world.caravans.raid_assignment(actor),
         "departures": world.caravans.upcoming(actor),
         "explored_percent": explored_percent,
         "width": geography.width, "height": geography.height, "cell_km": geography.cell_km,

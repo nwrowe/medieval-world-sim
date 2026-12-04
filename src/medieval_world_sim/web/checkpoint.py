@@ -22,7 +22,7 @@ from ..content.catalog import CitySpec
 from ..core.cities import CityState
 from ..core.entities import (Actor, Company, Cooldowns, DuelState, HousingState,
                              MagicState, Offer, Progression, TravelState, Vitals,
-                             Wage, WorkStats, WorldEvent, EscortContract)
+                             Wage, WorkStats, WorldEvent, EscortContract, CaravanRaidOrder)
 from ..core.state import WorldState
 from ..equipment import GearItem
 from ..systems.chat import ChatMessage, ChatRoom
@@ -41,7 +41,7 @@ MAX_DEPTH = 70
 _MODEL_CLASSES = (WorldState, Actor, Company, Cooldowns, DuelState,
                   HousingState, MagicState, Offer, Progression, TravelState,
                   Vitals, Wage, WorkStats, WorldEvent, CitySpec, CityState,
-                  GearItem, ChatMessage, ChatRoom, CourseEnrollment, EscortContract,
+                  GearItem, ChatMessage, ChatRoom, CourseEnrollment, EscortContract, CaravanRaidOrder,
                   Guild, WarRecord, TradeAssets, TradeProposal)
 _MODELS = {model.__name__: model for model in _MODEL_CLASSES}
 if len(_MODELS) != len(_MODEL_CLASSES):
@@ -97,7 +97,8 @@ def _decode(value, depth=0):
             # Cosmetic-only addition; older verified checkpoints use lineage defaults.
             value = {**value, "values": {**value["values"], "appearance": {"tag": "dict", "items": []}}}
             present = expected
-        if cls is WorldState and expected - present <= {"caravan_escorts", "caravan_raid_results"} and present <= expected:
+        if cls is WorldState and expected - present <= {"caravan_escorts", "caravan_raid_results", "caravan_raid_orders",
+                "caravan_player_raid_results", "caravan_sides", "caravan_raid_cooldowns", "caravan_pvp_pairs"} and present <= expected:
             # Additive caravan schema migrations; no change to prior assets.
             value = {**value, "values": {**value["values"], **{
                 name: {"tag": "dict", "items": []} for name in expected - present}}}

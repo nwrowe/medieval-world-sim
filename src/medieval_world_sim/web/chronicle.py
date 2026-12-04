@@ -7,14 +7,14 @@ from __future__ import annotations
 TRADE_EVENTS = {"trade_proposed", "trade_settled", "trade_closed"}
 COMBAT_EVENTS = {"duel_started", "duel_round",
                  "duel_finished", "duel_fled", "duel_defender_fled",
-                 "duel_draw", "duel_flee_attempt", "combat", "spell_cast", "caravan_raid"}
+                 "duel_draw", "duel_flee_attempt", "combat", "spell_cast", "caravan_raid", "caravan_player_battle"}
 UNIVERSITY_EVENTS = {"course_started", "course_tuition_paid", "course_completed",
                      "school_graduated", "school_capstone_perk", "school_martial_perk"}
 TRAVEL_EVENTS = {"travel_started", "arrived", "hex_explored",
                  "hex_journey_started", "hex_arrived", "travel_stopped", "travel_cancelled",
                  "wilderness_gathered", "site_investigated",
                  "caravan_escort_accepted", "caravan_escort_joined",
-                 "caravan_escort_completed", "caravan_escort_abandoned", "caravan_escort_failed"}
+                 "caravan_escort_completed", "caravan_escort_abandoned", "caravan_escort_failed", "caravan_raid_committed", "caravan_raid_cancelled"}
 GUILD_EVENTS = {"guild_founded", "guild_invited", "guild_joined",
                 "guild_role_changed", "guild_left"}
 EQUIPMENT_EVENTS = {"gear_created", "gear_broken", "starter_purchase",
@@ -106,6 +106,18 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         "caravan_escort_failed": (
             "Caravan escort failed · " + ("defeated in battle" if info.get("reason") == "defeated"
                                        else "convoy destroyed") + " · payment forfeited"),
+        "caravan_raid_committed": f"Committed to a caravan raid · {info.get('stake')}g at risk",
+        "caravan_raid_cancelled": f"Raid cancelled ({info.get('reason')}) · stake refunded",
+        "caravan_player_battle": (
+            f"{info.get('name')} · {'Raider' if info.get('side') == 'raid' else 'Defender'} · "
+            + ("convoy defended" if info.get("survived") else "convoy seized")
+            + (" · you were defeated" if info.get("defeated") else "")
+            + f" · {info.get('attackers')} raiders vs {info.get('escorts')} escorts and "
+              f"{info.get('guards_before')} guards · {info.get('rounds')} rounds · "
+              f"{info.get('damage')} damage dealt, {info.get('taken')} taken, "
+              f"{info.get('stamina')} stamina spent · {info.get('gold')}g reward "
+              f"({info.get('fairness')}% difficulty multiplier)"
+            + (" · repeat-opponent reward reduced" if info.get("repeated") else "")),
         "caravan_raid": (
             f"{info.get('name')} ambushed · "
             + ("caravan defended" if info.get("survived") else "caravan destroyed")

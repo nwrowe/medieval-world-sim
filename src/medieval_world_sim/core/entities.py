@@ -93,6 +93,19 @@ class EscortContract:
     phase: str  # pending or escorting
 
 
+@dataclass(frozen=True)
+class CaravanRaidOrder:
+    trip_id: str
+    origin: str
+    destination: str
+    departure: int
+    rendezvous: tuple[int, int]
+    join_minute: int
+    walk_end: int
+    arrival_minute: int
+    stake: int
+
+
 @dataclass
 class Cooldowns:
     """Absolute simulation minute when each independent cooldown expires."""

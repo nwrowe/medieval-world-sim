@@ -183,7 +183,9 @@ export function createWorldViews(ctx) {
     if (!caravan) return "";
     const plan = caravan.escort;
     const assignment = ctx.getState().world_map?.escort;
-    const canAccept = plan && !assignment && !isBusy();
+    const raidOrder = ctx.getState().world_map?.raid;
+    const raid = caravan.raid;
+    const canAccept = plan && !assignment && !raidOrder && !isBusy();
     const controls = assignment?.id === caravan.id ?
       '<div class="caravan-escort-options"><p class="small">Your current escort assignment</p>' +
       button("Abandon escort", 'data-ui="caravan-abandon"'+disabled(ctx.getPending()), "secondary")+'</div>' :
@@ -198,6 +200,14 @@ export function createWorldViews(ctx) {
         '<p class="small">' + (isBusy() ? 'Finish your current journey first.' :
           !caravan.slots ? 'All escort slots are filled.' : 'No reachable, funded rendezvous in sight.') +
         '</p>') + '</div>';
+    const raidControls = raidOrder?.id === caravan.id ?
+      '<div class="caravan-escort-options"><p>Raid party · '+esc(raidOrder.members)+' committed</p>'+
+      button("Abandon raid",'data-ui="caravan-raid-abandon"'+disabled(ctx.getPending()),"secondary")+'</div>' :
+      raid && !assignment && !raidOrder && !isBusy() ?
+      '<div class="caravan-escort-options"><p><strong>Raid party '+esc(raid.members)+'/'+esc(raid.capacity)+'</strong> · in '+esc(travelTime(raid.meet_minutes))+'</p>'+
+      '<p>Stake '+esc(raid.stake)+'g · up to '+esc(raid.max_spoils)+'g shared spoils before difficulty adjustment</p>'+
+      button(raid.members?"Join raid":"Plan raid",'data-ui="caravan-raid" data-caravan-id="'+esc(caravan.id)+'"',"secondary")+
+      '</div>' : caravan.player_raid_resolved ? '<p class="small">Player raid already resolved</p>' : "";
     const cargo = Object.entries(caravan.cargo || {}).map(([good, count]) =>
       '<span>' + esc(pretty(good)) + ' <strong>' + esc(count) + '</strong></span>').join("");
     return '<aside class="caravan-inspector" aria-label="Spotted caravan">' +
@@ -209,7 +219,7 @@ export function createWorldViews(ctx) {
       '</strong> guards</span><span><strong>' + esc(travelTime(caravan.remaining_minutes)) +
       '</strong> to arrival</span></div>' +
       (caravan.raid_survived ? '<p class="small">Survived a road ambush</p>' : '') +
-      '<div class="caravan-cargo">' + cargo + '</div>' + controls + '</aside>';
+      '<div class="caravan-cargo">' + cargo + '</div>' + controls + raidControls + '</aside>';
   }
   function worldMap(journey) {
     const state = ctx.getState();
@@ -297,6 +307,7 @@ export function createWorldViews(ctx) {
     const selectedHex = ctx.getHexIntent?.();
     const selectedTown = !selectedHex && atlas.towns.find(t=>t.id===ctx.getTravelIntent?.());
     const activeTarget = !state.player.destination ? (selectedHex || selectedTown) :
+      atlas.raid ? {x:atlas.raid.rendezvous[0],y:atlas.raid.rendezvous[1]} :
       atlas.escort && atlas.escort.phase !== "escorting" ?
         {x:atlas.escort.rendezvous[0],y:atlas.escort.rendezvous[1]} : null;
     const outline = activeTarget && (state.player.destination ||
@@ -329,7 +340,8 @@ export function createWorldViews(ctx) {
     return '<section class="terrain-atlas" aria-label="Oathmere exploration map">' +
       '<div class="terrain-map-toolbar">' +
       '<div class="map-journey-slot" aria-label="Journey controls" data-escort-phase="'+
-      esc(atlas.escort ? atlas.escort.id+":"+atlas.escort.phase+":"+atlas.escort.destination : "")+'">'+journey+'</div>' +
+      esc(atlas.raid ? atlas.raid.id+":"+atlas.raid.phase+":"+atlas.raid.members :
+      atlas.escort ? atlas.escort.id+":"+atlas.escort.phase+":"+atlas.escort.destination : "")+'">'+journey+'</div>' +
       '<div class="map-zoom-controls">' +
       '<span>Map zoom</span>' +
       button("−", 'data-ui="map-zoom-out" aria-label="Zoom out"'
@@ -425,6 +437,18 @@ export function createWorldViews(ctx) {
   function renderJourneyControls() {
     const state=ctx.getState();
     const pending=ctx.getPending(), escort=state.world_map?.escort;
+    const raid = state.world_map?.raid;
+    if (raid) {
+      const remaining = Math.max(0,raid.join_minute-state.minute);
+      const duration = Math.max(1,state.world_map.journey?.duration || remaining);
+      return '<section class="journey"><div class="journey-summary">'+
+        '<div class="journey-status"><span>'+(raid.phase==="waiting"?"Ambush ready":"Intercepting")+'</span><h3>'+esc(raid.name)+'</h3></div>'+
+        '<progress class="meter journey-progress" aria-label="Raid rendezvous progress" value="'+Math.max(0,duration-remaining)+'" max="'+duration+'"></progress>'+
+        '<p><span data-journey-remaining>'+esc(travelTime(remaining))+'</span> to attack · '+esc(raid.members)+' raiders · '+esc(raid.stake)+'g at risk</p></div>'+
+        '<div class="travel-confirm-actions">'+button("Abandon raid",'data-ui="caravan-raid-abandon"'+disabled(pending),"secondary")+
+        (!ctx.getSecureWorldClock()?button("Advance time",'data-ui="advance" data-minutes="'+Math.max(1,remaining)+'"'+disabled(pending),"secondary"):"")+
+        '</div></section>';
+    }
     if (escort) {
       const traveling = escort.phase === "escorting";
       const milestone=traveling?escort.arrival_minute:escort.join_minute;
@@ -479,10 +503,10 @@ export function createWorldViews(ctx) {
   }
   function renderCaravanBattle() {
     const events = ctx.getState().events || [];
-    const report = events.find(e => e.kind === "caravan_raid" || e.kind === "caravan_escort_failed");
+    const report = events.find(e => ["caravan_raid","caravan_escort_failed","caravan_player_battle","caravan_raid_cancelled"].includes(e.kind));
     if (!report) return "";
     const battle = report.kind === "caravan_escort_failed" ?
-      events.find(e => e.kind === "caravan_raid" && e.minute === report.minute) || report : report;
+      events.find(e => (e.kind === "caravan_raid" || e.kind === "caravan_player_battle") && e.minute === report.minute) || report : report;
     return '<aside class="caravan-battle-report" aria-label="Latest caravan encounter">' +
       '<strong>Latest caravan encounter</strong><p>' + esc(battle.text) +
       '</p><small>Full history in Chronicle</small></aside>';
@@ -493,7 +517,7 @@ export function createWorldViews(ctx) {
     return heading("", "Map", "") + worldMap(renderJourneyControls()) +
       '<div class="caravan-battle-report-slot">'+renderCaravanBattle()+'</div>'+
       '<details class="map-hotlist caravan-departures"'+(departures?'':' hidden')+'><summary>Caravan departures</summary>'+
-      '<p class="small">Reserve a slot at your current settlement, or intercept a caravan already on the road. Escorts automatically defend against ambushes using their equipped weapon and stamina.</p>'+
+      '<p class="small">Reserve a slot at your current settlement, or intercept a caravan already on the road. Escorts automatically defend against NPC and player ambushes using their equipment and stamina.</p>'+
       '<div class="map-hotlist-rows" data-caravan-departures>'+departures+'</div></details>'+
 
       discoveredCityHotlist() +

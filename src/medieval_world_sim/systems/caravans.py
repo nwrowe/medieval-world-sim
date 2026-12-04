@@ -14,6 +14,7 @@ from itertools import accumulate
 from collections import OrderedDict
 
 from .caravan_combat import resolve_skirmish
+from .caravan_player_raids import PlayerRaidMixin
 from .combat import DEFEAT_RECOVERY_MINUTES
 
 from ..catalog import CAPITAL, CITIES, GOODS, GEOGRAPHY_FINGERPRINT
@@ -75,7 +76,7 @@ def _number(*parts) -> int:
                                  digest_size=8).digest(), "big")
 
 
-class CaravanSystem:
+class CaravanSystem(PlayerRaidMixin):
     def __init__(self, world):
         self.world = world
         self._geography = None
@@ -189,6 +190,9 @@ class CaravanSystem:
         return self._npc_raid_cache[trip.id]
 
     def raid_status(self, trip, minute):
+        player = self.world.state.caravan_player_raid_results.get(trip.id)
+        if player and player[1] <= minute:
+            return player[2], player[3]
         moment = self.raid_minute(trip)
         if moment is None or minute < moment:
             return trip.guards, True
@@ -232,7 +236,11 @@ class CaravanSystem:
                                       "target": marker_center(trip.lane.path[leg+2])}
             slots, escort = self._quote(actor, trip, seen)
             raid_minute = self.raid_minute(trip)
+            raid_plan = self._raid_plan(actor, trip, seen)
             result.append({
+                "raid": raid_plan,
+                "raid_party": len(self._raid_orders(trip.id)),
+                "player_raid_resolved": trip.id in self.world.state.caravan_player_raid_results,
                 "slots": slots, "escort": escort,
                 "id": trip.id, "name": trip.name, "tier": trip.tier,
                 "origin": city_name(trip.lane.origin),
@@ -240,7 +248,8 @@ class CaravanSystem:
                 "position": list(point), "marker_position": marker, "marker_motion": motion,
                 "cargo": dict(trip.cargo), "guards": self.raid_status(trip, self.world.minute)[0],
                 "remaining_minutes": trip.arrival_minute - self.world.minute,
-                "raid_survived": raid_minute is not None and raid_minute <= self.world.minute,
+                "raid_survived": (trip.id in self.world.state.caravan_player_raid_results or
+                                  raid_minute is not None and raid_minute <= self.world.minute),
             })
         return sorted(result, key=lambda item: item["id"])
 
@@ -276,7 +285,8 @@ class CaravanSystem:
         return max(0, trip.tier + 1 - occupied)
 
     def _eligible(self, actor):
-        if actor.id in self.world.state.caravan_escorts or actor.kind != "human":
+        if (actor.id in self.world.state.caravan_escorts or
+                actor.id in self.world.state.caravan_raid_orders or actor.kind != "human"):
             return False
         try:
             self.world.travel.ensure_available(actor)
@@ -326,7 +336,7 @@ class CaravanSystem:
     def _quote(self, actor, trip, seen, *, scheduled=False):
         slots = self.slots(trip)
         plan = None
-        if slots and self._eligible(actor):
+        if slots and self._eligible(actor) and self.can_escort_side(actor, trip):
             if scheduled:
                 plan = {"target": list(trip.lane.path[0]), "meet_minute": trip.departure_minute,
                         "walk_minutes": 0, "meet_minutes": trip.departure_minute - self.world.minute,
@@ -407,14 +417,27 @@ class CaravanSystem:
         meet = plan["meet_minute"]
         point = tuple(plan["target"])
         reward = plan["reward"]
-        # Walk the normal route, then wait at its endpoint if we arrive early.
-        # A zero-distance hold is the only deliberate repeated route hex.
-        walk_end = now + plan["walk_minutes"]
-        if plan["walk_minutes"]:
+        walk_end = now+plan["walk_minutes"]
+        self._approach(actor, point, meet, walk_end)
+        world.cities[trip.lane.origin].gold -= reward
+        world.state.caravan_escorts[actor.id] = EscortContract(
+            trip.id, trip.lane.origin, trip.lane.destination, trip.departure_minute,
+            point, meet, walk_end, trip.arrival_minute, reward, "pending")
+        self._remember_side(actor.id, trip, "escort")
+        world._emit("caravan_escort_accepted", actor.id, trip.id, reward, meet)
+        if meet == now:
+            self._attach(actor, world.state.caravan_escorts[actor.id])
+        return self.assignment(actor)
+
+    def _approach(self, actor, point, meet, walk_end):
+        world = self.world
+        now = world.minute
+        walk = walk_end-now
+        if walk:
             actual = world.travel._start(actor, point, wait=meet-walk_end)
             if actual != meet-now:
                 raise AssertionError("Rendezvous route changed during acceptance")
-        if meet > walk_end and not plan["walk_minutes"]:
+        if meet > walk_end and not walk:
             travel = actor.travel
             if any(actor.id in war.present and war.status == "live"
                    for war in world.state.wars.values()):
@@ -427,14 +450,6 @@ class CaravanSystem:
             travel.paused_target = travel.paused_city = None
             actor.destination = actor.city
             actor.arrival_minute = meet
-        world.cities[trip.lane.origin].gold -= reward
-        world.state.caravan_escorts[actor.id] = EscortContract(
-            trip.id, trip.lane.origin, trip.lane.destination, trip.departure_minute,
-            point, meet, walk_end, trip.arrival_minute, reward, "pending")
-        world._emit("caravan_escort_accepted", actor.id, trip.id, reward, meet)
-        if meet == now:
-            self._attach(actor, world.state.caravan_escorts[actor.id])
-        return self.assignment(actor)
 
     def _attach(self, actor, c):
         world = self.world
@@ -479,6 +494,7 @@ class CaravanSystem:
         if actor.destination is not None:
             world.travel._stop(actor_id)
         actor.travel.paused_city = actor.travel.paused_target = None
+        self._remember_side(actor_id,self._trip_for(c),"escort")
         del world.state.caravan_escorts[actor_id]
         world.cities[c.origin].gold += c.reward
         world._emit("caravan_escort_abandoned", actor_id, c.trip_id)
@@ -486,8 +502,8 @@ class CaravanSystem:
 
     def pending_raids(self, start, end):
         trips = {}
-        for c in self.world.state.caravan_escorts.values():
-            if c.trip_id not in trips:
+        for c in (*self.world.state.caravan_escorts.values(), *self.world.state.caravan_raid_orders.values()):
+            if c.trip_id not in trips and c.trip_id not in self.world.state.caravan_player_raid_results:
                 trips[c.trip_id] = self._trip_for(c)
         return {moment for trip in trips.values()
                 if (moment := self.raid_minute(trip)) is not None and start < moment <= end}
@@ -513,8 +529,12 @@ class CaravanSystem:
             trip = self._trip_for(c)
             if self.raid_minute(trip) == minute:
                 groups.setdefault(trip, []).append((actor_id, c))
+        for c in world.state.caravan_raid_orders.values():
+            trip = self._trip_for(c)
+            if self.raid_minute(trip) == minute:
+                groups.setdefault(trip, [])
         for trip, assignments in sorted(groups.items(), key=lambda item: item[0].id):
-            if trip.id in world.state.caravan_raid_results:
+            if trip.id in world.state.caravan_raid_results or trip.id in world.state.caravan_player_raid_results:
                 continue
             players = [world.actors[actor_id] for actor_id, c in assignments if c.phase == "escorting"]
             result = resolve_skirmish(world, trip, players)
@@ -531,6 +551,7 @@ class CaravanSystem:
                 elif not result.survived:
                     self._fail(actor.id, "destroyed")
             if not result.survived:
+                self._cancel_raid_party(trip.id,"destroyed")
                 for actor_id, c in assignments:
                     if c.phase == "pending":
                         self._fail(actor_id, "destroyed")
@@ -556,6 +577,7 @@ class CaravanSystem:
                 del records[trip_id]
 
     def assert_valid(self):
+        self.assert_player_raids()
         for trip_id, record in self.world.state.caravan_raid_results.items():
             if (not isinstance(trip_id, str) or not trip_id.startswith("caravan-")
                     or type(record) is not tuple or len(record) != 3
@@ -584,7 +606,7 @@ class CaravanSystem:
                     or c.join_minute >= c.arrival_minute):
                 raise AssertionError("Invalid caravan commitment")
             trip = self._trip_for(c)
-            if c.trip_id in self.world.state.caravan_raid_results and not self.world.state.caravan_raid_results[c.trip_id][2]:
+            if not self.raid_status(trip, self.world.minute)[1]:
                 raise AssertionError("Assignment retained for destroyed caravan")
             if (trip.id != c.trip_id or trip.arrival_minute != c.arrival_minute
                     or self.reward(trip, c.join_minute) != c.reward

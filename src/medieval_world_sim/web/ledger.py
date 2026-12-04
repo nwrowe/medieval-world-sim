@@ -84,6 +84,8 @@ def current_rows(world) -> list[tuple[str, str, str, str, str, int]]:
         world.state.contract_escrow_gold)
     for actor_id, contract in world.state.caravan_escorts.items():
         add("escrow", "caravan:" + contract.trip_id, actor_id, "gold", "gold", contract.reward)
+    for actor_id, order in world.state.caravan_raid_orders.items():
+        add("escrow", "raid:" + order.trip_id, actor_id, "gold", "gold", order.stake)
     for actor in world.actors.values():
         add("actor", actor.id, "", "gold", "gold", actor.gold)
         bag("actor", actor.id, "", actor.inventory)
