@@ -76,6 +76,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             participants = (
                 (data.get("maker_id"), data.get("recipient_id"))
                 if event.kind in TRADE_EVENTS else
+                (data.get("actor_id"),) if event.kind == "caravan_raid" else
                 (data.get("attacker_id"), data.get("defender_id"),
                  data.get("winner_id"), data.get("loser_id"))
                 if event.kind in COMBAT_EVENTS else

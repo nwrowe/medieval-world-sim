@@ -1,4 +1,4 @@
-"""Phase 9C.1: autonomous, deterministic merchant traffic.
+"""Phase 9C: autonomous merchant traffic, escort commitments and ambushes.
 
 A trip is an immutable consignment with a stable ID, manifest and departure.
 The durable world minute determines which trips are active. Paid escort
@@ -11,6 +11,10 @@ from bisect import bisect_right
 from dataclasses import dataclass, replace
 from hashlib import blake2b
 from itertools import accumulate
+from collections import OrderedDict
+
+from .caravan_combat import resolve_skirmish
+from .combat import DEFEAT_RECOVERY_MINUTES
 
 from ..catalog import CAPITAL, CITIES, GOODS, GEOGRAPHY_FINGERPRINT
 from ..core.entities import EscortContract
@@ -78,6 +82,13 @@ class CaravanSystem:
         self._lanes: tuple[CaravanLane, ...] = ()
         self._active_minute: int | None = None
         self._active: tuple[CaravanTrip, ...] = ()
+        # Multiplayer records the historical cutover minute in world_meta so
+        # replay of a pre-9C.3 realm never retroactively introduces raids.
+        self.raid_epoch = 0
+        # A private realm key salts raid schedules and swings in multiplayer.
+        # Standalone simulations retain deterministic seed-based fixtures.
+        self.raid_key = b""
+        self._npc_raid_cache = OrderedDict()
 
     def lanes(self) -> tuple[CaravanLane, ...]:
         """One traffic lane per direction of each connected settlement road."""
@@ -111,6 +122,7 @@ class CaravanSystem:
         self._geography = self.world.geography
         self._lanes = tuple(lanes)
         self._active_minute = None
+        self._npc_raid_cache.clear()
         return self._lanes
 
     def trip(self, lane: CaravanLane, departure: int) -> CaravanTrip:
@@ -140,7 +152,7 @@ class CaravanSystem:
         now = self.world.minute if minute is None else minute
         lanes = self.lanes()
         if now == self._active_minute:
-            return self._active
+            return self._available_trips(now)
         trips = []
         for lane in lanes:
             if now < lane.phase:
@@ -149,7 +161,42 @@ class CaravanSystem:
             if now < departure + lane.duration:
                 trips.append(self.trip(lane, departure))
         self._active_minute, self._active = now, tuple(trips)
-        return self._active
+        return self._available_trips(now)
+
+    def raid_minute(self, trip):
+        """At most one NPC ambush per consignment, at an interior hex boundary."""
+        key = (self.world.seed, trip.id)
+        if self.raid_key:
+            key += (self.raid_key,)
+        if len(trip.lane.leg_ends) < 2 or _number(*key, "raid-chance") % 100 >= 50 + trip.tier*5:
+            return None
+        # Avoid the first and final few legs where settlement guards patrol.
+        n = len(trip.lane.leg_ends)
+        lo, hi = max(0, n//5), min(n-2, max(0, n*4//5))
+        index = lo + _number(*key, "raid-location") % (hi-lo+1)
+        moment = trip.departure_minute + trip.lane.leg_ends[index]
+        # Do not introduce retroactive battles into an existing saved realm.
+        return moment if moment > self.raid_epoch else None
+
+    def _npc_raid(self, trip):
+        # Bounded per-realm cache, never retains another WorldEngine.
+        if trip.id not in self._npc_raid_cache:
+            result = resolve_skirmish(self.world, trip, ())
+            self._npc_raid_cache[trip.id] = (result.guards, result.survived)
+            if len(self._npc_raid_cache) > 256:
+                self._npc_raid_cache.popitem(last=False)
+        self._npc_raid_cache.move_to_end(trip.id)
+        return self._npc_raid_cache[trip.id]
+
+    def raid_status(self, trip, minute):
+        moment = self.raid_minute(trip)
+        if moment is None or minute < moment:
+            return trip.guards, True
+        record = self.world.state.caravan_raid_results.get(trip.id)
+        return (record[1], record[2]) if record else self._npc_raid(trip)
+
+    def _available_trips(self, minute):
+        return tuple(t for t in self._active if self.raid_status(t, minute)[1])
 
     def visible(self, actor, visible_indices=None) -> list[dict]:
         """Only live contacts in current sight; never publish a route or future position."""
@@ -184,14 +231,16 @@ class CaravanSystem:
                     motion["next"] = {"end_minute": trip.departure_minute + trip.lane.leg_ends[leg+1],
                                       "target": marker_center(trip.lane.path[leg+2])}
             slots, escort = self._quote(actor, trip, seen)
+            raid_minute = self.raid_minute(trip)
             result.append({
                 "slots": slots, "escort": escort,
                 "id": trip.id, "name": trip.name, "tier": trip.tier,
                 "origin": city_name(trip.lane.origin),
                 "destination": city_name(trip.lane.destination),
                 "position": list(point), "marker_position": marker, "marker_motion": motion,
-                "cargo": dict(trip.cargo), "guards": trip.guards,
+                "cargo": dict(trip.cargo), "guards": self.raid_status(trip, self.world.minute)[0],
                 "remaining_minutes": trip.arrival_minute - self.world.minute,
+                "raid_survived": raid_minute is not None and raid_minute <= self.world.minute,
             })
         return sorted(result, key=lambda item: item["id"])
 
@@ -435,9 +484,56 @@ class CaravanSystem:
         world._emit("caravan_escort_abandoned", actor_id, c.trip_id)
         return {"position": current_hex(world, actor)}
 
+    def pending_raids(self, start, end):
+        trips = {}
+        for c in self.world.state.caravan_escorts.values():
+            if c.trip_id not in trips:
+                trips[c.trip_id] = self._trip_for(c)
+        return {moment for trip in trips.values()
+                if (moment := self.raid_minute(trip)) is not None and start < moment <= end}
+
     def boundaries(self, start, end):
         return {t for c in self.world.state.caravan_escorts.values()
                 for t in (c.join_minute, c.arrival_minute) if start < t <= end}
+
+    def _fail(self, actor_id, reason):
+        world = self.world
+        c = world.state.caravan_escorts.pop(actor_id)
+        actor = world.actors[actor_id]
+        if actor.destination is not None:
+            world.travel._stop(actor_id)
+        actor.travel.paused_city = actor.travel.paused_target = None
+        world.cities[c.origin].gold += c.reward
+        world._emit("caravan_escort_failed", actor_id, c.trip_id, reason)
+
+    def resolve_raids(self, minute):
+        world = self.world
+        groups = {}
+        for actor_id, c in sorted(world.state.caravan_escorts.items()):
+            trip = self._trip_for(c)
+            if self.raid_minute(trip) == minute:
+                groups.setdefault(trip, []).append((actor_id, c))
+        for trip, assignments in sorted(groups.items(), key=lambda item: item[0].id):
+            if trip.id in world.state.caravan_raid_results:
+                continue
+            players = [world.actors[actor_id] for actor_id, c in assignments if c.phase == "escorting"]
+            result = resolve_skirmish(world, trip, players)
+            world.state.caravan_raid_results[trip.id] = (trip.arrival_minute, result.guards, result.survived)
+            for actor in players:
+                stats = result.contributions[actor.id]
+                defeated = actor.hp <= 0
+                world._emit("caravan_raid", actor.id, trip.id, trip.name, result.survived,
+                            defeated, len(players), trip.guards, result.guards, result.raiders,
+                            result.raiders_before, result.rounds, stats["damage"], stats["taken"], stats["stamina"])
+                if defeated:
+                    actor.defeated_until = minute + DEFEAT_RECOVERY_MINUTES
+                    self._fail(actor.id, "defeated")
+                elif not result.survived:
+                    self._fail(actor.id, "destroyed")
+            if not result.survived:
+                for actor_id, c in assignments:
+                    if c.phase == "pending":
+                        self._fail(actor_id, "destroyed")
 
     def settle(self, minute):
         world = self.world
@@ -453,7 +549,31 @@ class CaravanSystem:
                 actor.gold += c.reward
                 world._emit("caravan_escort_completed", actor_id, c.trip_id, c.reward)
 
+    def prune_raids(self, minute):
+        records = self.world.state.caravan_raid_results
+        for trip_id, record in tuple(records.items()):
+            if record[0] <= minute:
+                del records[trip_id]
+
     def assert_valid(self):
+        for trip_id, record in self.world.state.caravan_raid_results.items():
+            if (not isinstance(trip_id, str) or not trip_id.startswith("caravan-")
+                    or type(record) is not tuple or len(record) != 3
+                    or type(record[0]) is not int or record[0] <= self.world.minute
+                    or type(record[1]) is not int or not 0 <= record[1] <= 8
+                    or type(record[2]) is not bool):
+                raise AssertionError("Invalid caravan raid result")
+            trip = None
+            for lane in self.lanes():
+                departure = record[0] - lane.duration
+                if departure >= lane.phase and (departure-lane.phase) % lane.period == 0:
+                    candidate = self.trip(lane, departure)
+                    if candidate.id == trip_id:
+                        trip = candidate
+                        break
+            if (trip is None or (moment := self.raid_minute(trip)) is None
+                    or moment > self.world.minute or record[1] > trip.guards):
+                raise AssertionError("Raid result does not match an active consignment")
         counts = {}
         for actor_id, c in self.world.state.caravan_escorts.items():
             actor = self.world.actors.get(actor_id)
@@ -464,6 +584,8 @@ class CaravanSystem:
                     or c.join_minute >= c.arrival_minute):
                 raise AssertionError("Invalid caravan commitment")
             trip = self._trip_for(c)
+            if c.trip_id in self.world.state.caravan_raid_results and not self.world.state.caravan_raid_results[c.trip_id][2]:
+                raise AssertionError("Assignment retained for destroyed caravan")
             if (trip.id != c.trip_id or trip.arrival_minute != c.arrival_minute
                     or self.reward(trip, c.join_minute) != c.reward
                     or not trip.departure_minute <= c.join_minute

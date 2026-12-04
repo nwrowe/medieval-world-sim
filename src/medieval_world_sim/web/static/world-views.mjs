@@ -192,6 +192,7 @@ export function createWorldViews(ctx) {
       ' escort slots available</p>' + (canAccept ?
         '<p><strong>' + esc(plan.reward) + 'g</strong> on delivery · ' +
         (plan.meet_minutes ? 'Rendezvous in ' + esc(travelTime(plan.meet_minutes)) : 'Rendezvous now') +
+        (caravan.raid_survived ? '' : '<br><span class="small">Ambushes are possible; you defend automatically.</span>') +
         '</p>' + button(plan.meet_minutes ? "Intercept & escort" : "Join escort",
           'data-ui="caravan-escort" data-caravan-id="'+esc(caravan.id)+'"', "gold") :
         '<p class="small">' + (isBusy() ? 'Finish your current journey first.' :
@@ -206,7 +207,9 @@ export function createWorldViews(ctx) {
       esc(caravan.origin) + ' → ' + esc(caravan.destination) + '</p>' +
       '<div class="caravan-inspector-stats"><span><strong>' + esc(caravan.guards) +
       '</strong> guards</span><span><strong>' + esc(travelTime(caravan.remaining_minutes)) +
-      '</strong> to arrival</span></div><div class="caravan-cargo">' + cargo + '</div>' + controls + '</aside>';
+      '</strong> to arrival</span></div>' +
+      (caravan.raid_survived ? '<p class="small">Survived a road ambush</p>' : '') +
+      '<div class="caravan-cargo">' + cargo + '</div>' + controls + '</aside>';
   }
   function worldMap(journey) {
     const state = ctx.getState();
@@ -474,12 +477,23 @@ export function createWorldViews(ctx) {
     return traveling || defeated ? journey :
       renderHexConfirmation() || renderTravelConfirmation() || journey;
   }
+  function renderCaravanBattle() {
+    const events = ctx.getState().events || [];
+    const report = events.find(e => e.kind === "caravan_raid" || e.kind === "caravan_escort_failed");
+    if (!report) return "";
+    const battle = report.kind === "caravan_escort_failed" ?
+      events.find(e => e.kind === "caravan_raid" && e.minute === report.minute) || report : report;
+    return '<aside class="caravan-battle-report" aria-label="Latest caravan encounter">' +
+      '<strong>Latest caravan encounter</strong><p>' + esc(battle.text) +
+      '</p><small>Full history in Chronicle</small></aside>';
+  }
   function renderWorld() {
     const state=ctx.getState(), p=state.player;
     const departures=renderCaravanDepartures();
     return heading("", "Map", "") + worldMap(renderJourneyControls()) +
+      '<div class="caravan-battle-report-slot">'+renderCaravanBattle()+'</div>'+
       '<details class="map-hotlist caravan-departures"'+(departures?'':' hidden')+'><summary>Caravan departures</summary>'+
-      '<p class="small">Reserve a slot at your current settlement, or intercept a caravan already on the road.</p>'+
+      '<p class="small">Reserve a slot at your current settlement, or intercept a caravan already on the road. Escorts automatically defend against ambushes using their equipped weapon and stamina.</p>'+
       '<div class="map-hotlist-rows" data-caravan-departures>'+departures+'</div></details>'+
 
       discoveredCityHotlist() +
@@ -797,6 +811,6 @@ export function createWorldViews(ctx) {
   }
 
 
-  return { renderWorld, renderTravelConfirmation, renderHexConfirmation, renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderJourneyControls,
+  return { renderWorld, renderTravelConfirmation, renderHexConfirmation, renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderCaravanBattle, renderJourneyControls,
     renderMarket, renderMagic, renderHome };
 }

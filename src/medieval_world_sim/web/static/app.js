@@ -394,6 +394,17 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     document.body.appendChild(alert);
     setTimeout(() => { if (alert.isConnected) alert.remove(); }, 4300);
   }
+  function notifyCaravanEncounter(previous, next) {
+    const isEncounter = e => e.kind === "caravan_raid" || e.kind === "caravan_escort_failed";
+    const report = (next || []).find(isEncounter);
+    const prior = (previous || []).find(isEncounter);
+    if (report && report.id > (prior?.id || 0)) {
+      caravanRefreshPending = true;
+      notify(report.kind === "caravan_raid" ?
+        "Caravan ambush resolved — see Chronicle." : "Caravan escort failed — see Chronicle.",
+        report.kind === "caravan_escort_failed");
+    }
+  }
   function nextId() {
     if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
     return "web:" + Date.now() + ":" + Math.random().toString(36).slice(2);
@@ -1216,7 +1227,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   // View modules receive a narrow interface rather than owning networking,
   // action execution or the mutable simulation state.
   const { renderWorld, renderTravelConfirmation, renderHexConfirmation,
-    renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderJourneyControls, renderMarket, renderMagic, renderHome } =
+    renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderCaravanBattle, renderJourneyControls, renderMarket, renderMagic, renderHome } =
     createWorldViews({
       getState: () => state,
       getPending: () => pending,
@@ -1489,7 +1500,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         state.users = state.users.map(user => presenceById.has(user.id) ?
           { ...user, presence: presenceById.get(user.id) } : user);
       }
-      if (Array.isArray(update.events)) state.events = update.events;
+      if (Array.isArray(update.events)) {
+        notifyCaravanEncounter(state.events, update.events);
+        state.events = update.events;
+      }
       if (update.player_status) {
         const wasTraveling = Boolean(state.player.destination);
         Object.assign(state.player, update.player_status);
@@ -2744,6 +2758,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       if (rows.innerHTML !== next) rows.innerHTML = next;
       departures.hidden = !next;
     }
+    const battleSlot = root.querySelector(".caravan-battle-report-slot");
+    if (battleSlot) {
+      const report = renderCaravanBattle();
+      if (battleSlot.innerHTML !== report) battleSlot.innerHTML = report;
+    }
     const toolbar = root.querySelector(".map-journey-slot");
     const escort = state.world_map.escort;
     const phase = escort ? escort.id + ":" + escort.phase + ":" + escort.destination : "";
@@ -2789,6 +2808,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       const priorAtlas = state.world_map;
       const newer = (latest.activity_revision || 0) >= (state.activity_revision || 0);
       if (newer) {
+        notifyCaravanEncounter(state.events, latest.events);
         state = latest;
       } else {
         // SSE may be one clock revision ahead of the heavier private-map

@@ -64,6 +64,8 @@ class EscortTests(unittest.TestCase):
 
     def test_departure_reservation_slot_limit_and_forfeiture(self):
         w=self.world(7)
+        # Exercise the peaceful delivery/slot accounting in isolation.
+        w.caravans.raid_epoch = 10**9
         hero=w.actors["hero"]
         dep=w.caravans.upcoming(hero)[0]
         trip_id=dep["id"]
@@ -141,6 +143,8 @@ class EscortTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"escort.sqlite"
             game=MultiplayerGame(path,require_invites=False,npc_enabled=False,dev_fast_forward=True)
+            game.world.caravans.raid_epoch = 10**9
+            game.db.execute("UPDATE world_meta SET value=? WHERE name='caravan_raid_epoch'", (b"1000000000",))
             actor=game.register("walker","secure password 123","Walker River")
             initial=game.snapshot(actor)
             dep=initial["world_map"]["departures"][0]

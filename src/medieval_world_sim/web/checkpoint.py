@@ -97,10 +97,10 @@ def _decode(value, depth=0):
             # Cosmetic-only addition; older verified checkpoints use lineage defaults.
             value = {**value, "values": {**value["values"], "appearance": {"tag": "dict", "items": []}}}
             present = expected
-        if cls is WorldState and present == expected - {"caravan_escorts"}:
-            # Prior realms had no caravan contracts or associated escrow.
-            value = {**value, "values": {**value["values"],
-                      "caravan_escorts": {"tag": "dict", "items": []}}}
+        if cls is WorldState and expected - present <= {"caravan_escorts", "caravan_raid_results"} and present <= expected:
+            # Additive caravan schema migrations; no change to prior assets.
+            value = {**value, "values": {**value["values"], **{
+                name: {"tag": "dict", "items": []} for name in expected - present}}}
             present = expected
         if present != expected:
             raise ValueError("Checkpoint class schema has changed; "

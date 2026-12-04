@@ -7,14 +7,14 @@ from __future__ import annotations
 TRADE_EVENTS = {"trade_proposed", "trade_settled", "trade_closed"}
 COMBAT_EVENTS = {"duel_started", "duel_round",
                  "duel_finished", "duel_fled", "duel_defender_fled",
-                 "duel_draw", "duel_flee_attempt", "combat", "spell_cast"}
+                 "duel_draw", "duel_flee_attempt", "combat", "spell_cast", "caravan_raid"}
 UNIVERSITY_EVENTS = {"course_started", "course_tuition_paid", "course_completed",
                      "school_graduated", "school_capstone_perk", "school_martial_perk"}
 TRAVEL_EVENTS = {"travel_started", "arrived", "hex_explored",
                  "hex_journey_started", "hex_arrived", "travel_stopped", "travel_cancelled",
                  "wilderness_gathered", "site_investigated",
                  "caravan_escort_accepted", "caravan_escort_joined",
-                 "caravan_escort_completed", "caravan_escort_abandoned"}
+                 "caravan_escort_completed", "caravan_escort_abandoned", "caravan_escort_failed"}
 GUILD_EVENTS = {"guild_founded", "guild_invited", "guild_joined",
                 "guild_role_changed", "guild_left"}
 EQUIPMENT_EVENTS = {"gear_created", "gear_broken", "starter_purchase",
@@ -103,6 +103,18 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         "caravan_escort_joined": "Rendezvoused with caravan and began escorting",
         "caravan_escort_completed": f"Safely delivered caravan · earned {info.get('reward')}g",
         "caravan_escort_abandoned": "Abandoned caravan escort · payment forfeited",
+        "caravan_escort_failed": (
+            "Caravan escort failed · " + ("defeated in battle" if info.get("reason") == "defeated"
+                                       else "convoy destroyed") + " · payment forfeited"),
+        "caravan_raid": (
+            f"{info.get('name')} ambushed · "
+            + ("caravan defended" if info.get("survived") else "caravan destroyed")
+            + (" · you were defeated" if info.get("defeated") else "")
+            + f" · {info.get('escorts')} player escorts, {info.get('rounds')} rounds · "
+              f"{info.get('guards')}/{info.get('guards_before')} guards survived · "
+              f"{info.get('raiders_before', 0) - info.get('raiders', 0)}/{info.get('raiders_before')} raiders defeated · "
+              f"{info.get('damage')} damage dealt, {info.get('taken')} taken, "
+              f"{info.get('stamina')} stamina spent"),
         "travel_started": f"Departed for {info.get('destination')}",
         "arrived": f"Arrived in {info.get('city')}",
         "hex_explored": f"Explored hex {info.get('x')}, {info.get('y')}",

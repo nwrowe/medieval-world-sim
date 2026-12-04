@@ -301,3 +301,12 @@ state={...state,minute:14,player:{...state.player,arrival_minute:30},world_map:{
 assert.match(views.renderWorld(), /Escorting/);
 assert.match(views.renderCaravanInspector(), /data-ui="caravan-abandon">Abandon escort/);
 assert.doesNotMatch(views.renderWorld(), /class="survey-active-hex"/);
+
+// Escort battles update independently without changing the map toolbar height.
+state={...state,events:[{id:102,kind:"caravan_raid",minute:14,
+  text:"Merchant caravan ambushed · caravan defended · 2 player escorts"}]};
+assert.match(views.renderWorld(), /Latest caravan encounter/);
+assert.match(views.renderCaravanBattle(), /caravan defended/);
+state.world_map.caravans[0].raid_survived=true;
+assert.match(views.renderCaravanInspector(), /Survived a road ambush/);
+assert.match(appSource, /renderCaravanBattle\(\)/);

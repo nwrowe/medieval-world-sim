@@ -348,7 +348,10 @@ class TravelSystem:
         )
         boundaries = set(range((self.world.minute // HOUR + 1) * HOUR, end + 1, HOUR))
         boundaries.update(time for time, _ in arrivals)
+        raid_moments = self.world.caravans.pending_raids(start_minute, end)
+        boundaries.update(raid_moments)
         boundaries.update(self.world.caravans.boundaries(start_minute, end))
+        regen_start = start_minute
         boundaries.update(record[2] for record in self.world.state.active_contracts.values()
                           if start_minute < record[2] <= end)
         for moment in sorted(boundaries):
@@ -391,6 +394,23 @@ class TravelSystem:
                     a.travel.route_revealed_index = 0
                     a.travel.hex_target = None
             self.world.caravans.settle(moment)
+            if moment in raid_moments:
+                # Recover only up to the battle, then apply its damage and
+                # stamina cost before recovering the rest of this time advance.
+                self._regenerate(regen_start, moment)
+                regen_start = moment
+                self.world.caravans.resolve_raids(moment)
+        self.world.minute = end
+        for actor in self.world.actors.values():
+            if actor.destination is not None:
+                reveal_travel_progress(self.world, actor)
+        self.world.curriculum_system.settle(end)
+        self._regenerate(regen_start, end)
+        self.world.caravans.prune_raids(end)
+        self.world.war_system.settle(start_minute, end)
+        self.world.assert_invariants()
+
+    def _regenerate(self, start_minute, end):
         # Regeneration is computed from elapsed discrete world-minute boundaries
         # and is independent of whether time is advanced in one or many steps.
         regen_ticks = end // STAMINA_REGEN_MINUTES - start_minute // STAMINA_REGEN_MINUTES
@@ -398,11 +418,6 @@ class TravelSystem:
         # Health recovers even during hospitalization; the lock has its own timer.
         interval = HEALTH_REGEN_MINUTES
         health_ticks = end // interval - start_minute // interval
-        self.world.minute = end
-        for actor in self.world.actors.values():
-            if actor.destination is not None:
-                reveal_travel_progress(self.world, actor)
-        self.world.curriculum_system.settle(end)
         for actor in self.world.actors.values():
             until = self.world.state.tavern_room_until.get(actor.id, 0)
             extra_stamina = bonus_ticks(start_minute, end, until, STAMINA_REGEN_MINUTES)
@@ -420,6 +435,3 @@ class TravelSystem:
             if actor.defeated_until is not None and actor.defeated_until <= end:
                 actor.defeated_until = None
                 self.world._emit("recovered", actor.id)
-        self.world.war_system.settle(start_minute, end)
-        self.world.assert_invariants()
-

@@ -30,6 +30,10 @@ EVENT_FIELDS = {
     "caravan_escort_joined": ["actor_id", "caravan_id"],
     "caravan_escort_completed": ["actor_id", "caravan_id", "reward"],
     "caravan_escort_abandoned": ["actor_id", "caravan_id"],
+    "caravan_escort_failed": ["actor_id", "caravan_id", "reason"],
+    "caravan_raid": ["actor_id", "caravan_id", "name", "survived", "defeated",
+                     "escorts", "guards_before", "guards", "raiders", "raiders_before", "rounds",
+                     "damage", "taken", "stamina"],
     "hex_arrived": ["actor_id", "x", "y"],
     "recovered": [
         "actor_id"
