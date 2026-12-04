@@ -94,7 +94,7 @@ takes 60 real seconds.
 - All physically attached player escorts and the convoy's guards defend
   as a party. Reservations/interception approaches do not fight remotely.
   Up to ten automatic combat rounds use each player's actual equipped
-  weapon, armor, lineage, HP, stamina, gear wear, and existing melee
+  weapon, armor, lineage, HP, gear wear, and existing melee
   damage formula. NPC forces scale with caravan tier; a low-level
   character should start with smaller wagons. The stronger remaining
   force holds the field after the round cap (ties favor the defense).
@@ -109,7 +109,7 @@ takes 60 real seconds.
 - The inspector displays surviving guard count and a completed-ambush
   status. A private encounter summary appears beneath the map and in
   Chronicle (Combat), with the number of escorts, guards and raiders,
-  rounds, personal damage and stamina consumed. Failed approaches
+  rounds, personal damage and stamina consumed (zero for defenders). Failed approaches
   receive a separate contract failure entry.
 - Prior saved realms retain their historic peaceful deliveries. A
   durable cutover minute disables retroactive ambushes during journal
@@ -117,7 +117,7 @@ takes 60 real seconds.
   convoy outcomes persist through restart until scheduled arrival, then
   expire; personal Chronicle records persist.
 - For playtesting, use the same launch flags above. Reserve or intercept
-  a caravan, keep an eye on HP/stamina, and let it travel. Not every
+  a caravan, keep an eye on HP, and let it travel. Not every
   journey is raided. No new commands or database needed.
 
 ## 9C.4 — Player raids and shared PvP defense
@@ -148,6 +148,27 @@ takes 60 real seconds.
   and journal replay. Existing saves need no reset. Chronicle records
   personal outcomes. Physical cargo delivery and market impact remain
   deferred to 9C.5.
+
+## 9C.4 playtest refinements — caravan notices and battle logs
+
+- Escorts counterattack with their actual equipped weapon at no stamina or mana
+  cost, even when their stamina is exhausted. Players who initiate raids still
+  pay offensive swing costs. Existing battle outcomes, vitals, and event IDs
+  are retained on replay via a persisted cutover minute.
+- A global caravan dispatch stays visible until explicitly acknowledged; pending
+  reports appear on any gameplay page, including after reconnecting to the same
+  browser/account. Live defensive hits highlight the Life meter individually,
+  with the recorded remaining HP and a negative HP value. Caravan combat
+  still resolves atomically; the client presents the authoritative hits at
+  short intervals, then restores the current server HP. Ordinary PvP defense
+  uses the same feedback. Unseen historical hits are not replayed on login.
+  Successful deliveries include the actual gold payment; failures and cancelled
+  raids also receive persistent dispatches. Acknowledgements are browser-local.
+- Every new shared battle records each swing, round, weapon, participant, hit or
+  miss, critical, applied damage, remaining target HP, and offensive stamina.
+  Participants can expand or copy the report in Chronicle or directly in the
+  dispatch. Caravan reports remain searchable beyond the regular 500-event window.
+  Historical summaries do not invent missing individual strikes.
 
 ## Later phases
 

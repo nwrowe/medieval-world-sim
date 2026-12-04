@@ -220,6 +220,12 @@ EVENT_FIELDS = {
 
 def event_payload(kind: str, details: tuple) -> dict[str, object]:
     labels = EVENT_FIELDS.get(kind)
+    # New caravan reports carry their complete shared battle log. Historical
+    # journal/checkpoint events retain the original payload and event IDs.
+    if kind in ("caravan_raid", "caravan_player_battle") and len(details) == len(labels) + 1:
+        labels = [*labels, "battle_log"]
+    if kind in ("duel_round", "duel_flee_attempt") and len(details) == len(labels) + 1:
+        labels = [*labels, "defender_hits"]
     if labels is None or len(labels) != len(details):
         raise ValueError(f"Missing or incorrect event schema: {kind}")
     return dict(zip(labels, details))

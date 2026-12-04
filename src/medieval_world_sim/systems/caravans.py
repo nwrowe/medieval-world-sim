@@ -86,6 +86,7 @@ class CaravanSystem(PlayerRaidMixin):
         # Multiplayer records the historical cutover minute in world_meta so
         # replay of a pre-9C.3 realm never retroactively introduces raids.
         self.raid_epoch = 0
+        self.defense_epoch = -1
         # A private realm key salts raid schedules and swings in multiplayer.
         # Standalone simulations retain deterministic seed-based fixtures.
         self.raid_key = b""
@@ -544,7 +545,8 @@ class CaravanSystem(PlayerRaidMixin):
                 defeated = actor.hp <= 0
                 world._emit("caravan_raid", actor.id, trip.id, trip.name, result.survived,
                             defeated, len(players), trip.guards, result.guards, result.raiders,
-                            result.raiders_before, result.rounds, stats["damage"], stats["taken"], stats["stamina"])
+                            result.raiders_before, result.rounds, stats["damage"], stats["taken"], stats["stamina"],
+                            *((result.log,) if minute > self.defense_epoch else ()))
                 if defeated:
                     actor.defeated_until = minute + DEFEAT_RECOVERY_MINUTES
                     self._fail(actor.id, "defeated")

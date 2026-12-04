@@ -200,7 +200,7 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
             f"(+{info.get('gold')}g, +{info.get('xp')} XP)"
         ),
     }
-    return {
+    projected = {
         "id": event.event_id,
         "kind": event.kind,
         "category": event_category(event.kind),
@@ -209,3 +209,32 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         # Legacy records have no wall-time metadata. Never invent timestamps.
         "recorded_at": recorded_at,
     }
+    if event.kind in ("caravan_raid", "caravan_player_battle"):
+        projected["damage_taken"] = info.get("taken", 0)
+        projected["side"] = info.get("side", "escort")
+        projected["defeated"] = info.get("defeated", False)
+        def combatant(identifier):
+            prefix = info.get("caravan_id", "") + ":"
+            if identifier.startswith(prefix):
+                role, _, number = identifier[len(prefix):].partition(":")
+                if role in ("guard", "raider") and number.isdigit():
+                    return ("Caravan guard" if role == "guard" else "Bandit") + " " + str(int(number)+1)
+            return "You" if identifier == info.get("actor_id") else who(identifier)
+        actions = []
+        for index, strike in enumerate(info.get("battle_log", ())):
+            attacker, target = combatant(strike["attacker"]), combatant(strike["target"])
+            outcome = strike["outcome"]
+            detail = (f"hit {target} for {strike['damage']} damage"
+                      + (" (critical)" if strike["critical"] else "")
+                      + f" · {target}: {strike['remaining_hp']} HP"
+                      if outcome == "hit" else f"missed {target}" if outcome == "miss"
+                      else "was too exhausted to attack")
+            if outcome == "hit" and strike["remaining_hp"] == 0:
+                detail += " · defeated"
+            actions.append({"id": f"{event.event_id}-{index}", "minute": event.minute,
+                            "recorded_at": recorded_at, "category": "Combat",
+                            "text": f"Round {strike['round']} · {attacker} ({strike['weapon']}) {detail}"
+                                    + (f" · {strike['stamina']} stamina" if strike["stamina"] else "")})
+        if actions:
+            projected["actions"] = actions
+    return projected

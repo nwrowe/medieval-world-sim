@@ -502,13 +502,13 @@ export function createWorldViews(ctx) {
       renderHexConfirmation() || renderTravelConfirmation() || journey;
   }
   function renderCaravanBattle() {
-    const events = ctx.getState().events || [];
-    const report = events.find(e => ["caravan_raid","caravan_escort_failed","caravan_player_battle","caravan_raid_cancelled"].includes(e.kind));
+    const events = ctx.getState().caravan_notices || ctx.getState().events || [];
+    const report = events.find(e => ["caravan_raid","caravan_escort_failed","caravan_player_battle","caravan_raid_cancelled","caravan_escort_completed"].includes(e.kind));
     if (!report) return "";
     const battle = report.kind === "caravan_escort_failed" ?
       events.find(e => (e.kind === "caravan_raid" || e.kind === "caravan_player_battle") && e.minute === report.minute) || report : report;
     return '<aside class="caravan-battle-report" aria-label="Latest caravan encounter">' +
-      '<strong>Latest caravan encounter</strong><p>' + esc(battle.text) +
+      '<strong>' + (battle.kind === 'caravan_escort_completed' ? 'Latest caravan delivery' : 'Latest caravan encounter') + '</strong><p>' + esc(battle.text) +
       '</p><small>Full history in Chronicle</small></aside>';
   }
   function renderWorld() {
@@ -517,7 +517,7 @@ export function createWorldViews(ctx) {
     return heading("", "Map", "") + worldMap(renderJourneyControls()) +
       '<div class="caravan-battle-report-slot">'+renderCaravanBattle()+'</div>'+
       '<details class="map-hotlist caravan-departures"'+(departures?'':' hidden')+'><summary>Caravan departures</summary>'+
-      '<p class="small">Reserve a slot at your current settlement, or intercept a caravan already on the road. Escorts automatically defend against NPC and player ambushes using their equipment and stamina.</p>'+
+      '<p class="small">Reserve a slot at your current settlement, or intercept a caravan already on the road. Escorts automatically defend against NPC and player ambushes using their equipment, without spending stamina or mana.</p>'+
       '<div class="map-hotlist-rows" data-caravan-departures>'+departures+'</div></details>'+
 
       discoveredCityHotlist() +

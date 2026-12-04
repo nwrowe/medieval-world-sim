@@ -139,6 +139,12 @@ def create_schema(game: MultiplayerGame) -> None:
             "SELECT payload FROM world_journal WHERE kind='advance'"))
         game.db.execute("INSERT INTO world_meta(name,value) VALUES('caravan_raid_epoch',?)",
                         (str(epoch).encode(),))
+    # Preserve old combat costs and exact event payloads during historical replay.
+    if game.db.execute("SELECT 1 FROM world_meta WHERE name='caravan_defense_epoch'").fetchone() is None:
+        epoch = sum(json.loads(row[0])["minutes"] for row in game.db.execute(
+            "SELECT payload FROM world_journal WHERE kind='advance'"))
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('caravan_defense_epoch',?)",
+                        (str(epoch).encode(),))
     # RNG secrets are never returned to clients or committed to source.
     game.db.execute(
         "INSERT OR IGNORE INTO world_meta(name,value) VALUES('rng_key', ?)",
@@ -171,6 +177,8 @@ def load_world(game: MultiplayerGame) -> None:
     game.world.caravans.raid_key = game._rng_key
     game.world.caravans.raid_epoch = int(game.db.execute(
         "SELECT value FROM world_meta WHERE name='caravan_raid_epoch'").fetchone()[0])
+    game.world.caravans.defense_epoch = int(game.db.execute(
+        "SELECT value FROM world_meta WHERE name='caravan_defense_epoch'").fetchone()[0])
     game.names = {}
     game.event_times = {}
     # A checkpoint restores the owned world and account projection; replay

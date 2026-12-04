@@ -12,6 +12,7 @@ from medieval_world_sim.systems.caravan_combat import SkirmishResult
 from medieval_world_sim.systems.caravan_player_raids import fairness, allocate
 from medieval_world_sim.web.multiplayer import MultiplayerGame
 from medieval_world_sim.web import ledger
+from medieval_world_sim.web.projection import activity_projection
 
 
 class PlayerRaidTests(unittest.TestCase):
@@ -37,6 +38,17 @@ class PlayerRaidTests(unittest.TestCase):
         reports = [e for e in w.events if e.kind == "caravan_player_battle"]
         self.assertEqual({e.data["actor_id"] for e in reports}, {"a","b","d"})
         self.assertTrue(all(e.minute == moment for e in reports))
+        defender = next(e.data for e in reports if e.data["actor_id"] == "d")
+        self.assertEqual(defender["stamina"], 0)
+        self.assertTrue(any(e.data["stamina"] > 0 for e in reports if e.data["side"] == "raid"))
+        self.assertTrue(defender["battle_log"])
+        self.assertTrue(all(e.data["battle_log"] == defender["battle_log"] for e in reports))
+        for actor in ("a", "b", "d", "observer"):
+            events, _, _ = activity_projection(w, actor, actor, {}, {}, {}, True)
+            hit_events = [e for e in events if e.get("defensive_hits")]
+            expected = [hit for hit in defender["battle_log"] if hit["target"] == "d" and hit["damage"] > 0]
+            self.assertEqual(sum(len(e["defensive_hits"]) for e in hit_events),
+                             len(expected) if actor == "d" else 0)
         self.assertEqual(current_hex(w,w.actors["a"]),point)
         self.assertEqual(w.total_gold,gold)
         self.assertIn(c["id"],w.state.caravan_player_raid_results)

@@ -8,6 +8,8 @@ import { createWildernessViews } from "/wilderness-views.mjs";
 import { createEconomyViews } from "/economy-views.mjs";
 import { createEconomyActions } from "/economy-actions.mjs";
 import { groupCombatChronicle } from "/chronicle-views.mjs";
+import { createDefensiveHitPlayback } from "/defensive-hits.mjs";
+import { caravanNoticeTitle, unreadCaravanNotices, caravanChronicleEvents, caravanNoticeKey } from "/caravan-notices.mjs";
 import { travelJustArrived, activeCourseEnded } from "/live-transitions.mjs";
 import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
 
@@ -158,6 +160,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let chronicleQuery = "";
   let chronicleVisibleCount = 50;
   const chronicleOpenEncounters = new Set();
+  let renderedChronicleNotices = null;
   let renderedChronicleEvents = null;
   let renderedChronicleFilterKey = "";
   let chatOpen = false;
@@ -394,16 +397,91 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     document.body.appendChild(alert);
     setTimeout(() => { if (alert.isConnected) alert.remove(); }, 4300);
   }
-  function notifyCaravanEncounter(previous, next) {
-    const isEncounter = e => ["caravan_raid","caravan_escort_failed","caravan_player_battle","caravan_raid_cancelled"].includes(e.kind);
-    const report = (next || []).find(isEncounter);
-    const prior = (previous || []).find(isEncounter);
-    if (report && report.id > (prior?.id || 0)) {
-      caravanRefreshPending = true;
-      notify(report.kind === "caravan_raid_cancelled" ? "Raid cancelled — stake refunded." :
-        report.kind === "caravan_escort_failed" ? "Caravan escort failed — see Chronicle." :
-        "Caravan battle resolved — see Chronicle.", report.kind === "caravan_escort_failed");
+  // A notice is acknowledged explicitly, never by rendering or by a timer.
+  const caravanReadMemory = new Map();
+  let defensiveHitStartedAt = 0;
+  const defensivePlayback = createDefensiveHitPlayback({onChange: showDefensiveHit});
+  function observeDefensiveHits() {
+    if (!state?.started || offline || authNeeded) {
+      defensivePlayback.reset();
+      return;
     }
+    defensivePlayback.observe(caravanNoticeKey(state),
+      caravanChronicleEvents(state.events, state.caravan_notices),
+      document.visibilityState !== "hidden");
+  }
+  function showDefensiveHit(hit) {
+    defensiveHitStartedAt = hit ? performance.now() : 0;
+    const vital = root.querySelector(".vital-health");
+    if (!vital || !state?.started) return;
+    // Re-render only the caption/meter, not the header or tooltip.
+    refreshVital(vital, "Life", state.player.hp, state.player.max_hp,
+      "health", state.player.health_next_sim_seconds);
+    vital.classList.remove("defensive-impact");
+    vital.style.removeProperty("animation-delay");
+    if (hit) {
+      void vital.offsetWidth;
+      vital.classList.add("defensive-impact");
+    }
+  }
+  function paintDefensiveHit(vital) {
+    if (!vital) return;
+    const hit = defensivePlayback.current;
+    let badge = vital.querySelector(".defensive-hit-value");
+    if (!hit) {
+      if (badge) badge.remove();
+      vital.classList.remove("defensive-impact");
+      return;
+    }
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "defensive-hit-value";
+      badge.setAttribute("aria-live", "polite");
+      vital.appendChild(badge);
+    }
+    const text = "−" + hit.damage + " HP";
+    if (badge.textContent !== text) badge.textContent = text;
+  }
+  function caravanReadMarker() {
+    const key = caravanNoticeKey(state);
+    let saved = 0;
+    try { saved = Number(localStorage.getItem(key)) || 0; } catch {}
+    return Math.max(saved, caravanReadMemory.get(key) || 0);
+  }
+  function acknowledgeCaravanNotice(id) {
+    const first = unreadCaravanNotices(state.caravan_notices, caravanReadMarker())[0];
+    if (!first || first.id !== id) return;
+    const key = caravanNoticeKey(state);
+    caravanReadMemory.set(key, id);
+    try { localStorage.setItem(key, String(id)); } catch {}
+    refreshCaravanNotices();
+  }
+  function refreshCaravanNotices() {
+    const slot = root.querySelector(".caravan-notice-slot");
+    if (!slot || !state?.started) return;
+    const unread = unreadCaravanNotices(state.caravan_notices, caravanReadMarker());
+    const notice = unread[0];
+    if (!notice) { slot.replaceChildren(); delete slot.dataset.noticeKey; return; }
+    const viewKey = notice.id + ":" + unread.length;
+    if (slot.dataset.noticeKey === viewKey) return;
+    const wasOpen = slot.querySelector("details")?.open;
+    const priorId = slot.dataset.noticeKey?.split(":")[0];
+    slot.dataset.noticeKey = viewKey;
+    const battle = ["caravan_raid","caravan_player_battle"].includes(notice.kind);
+    const tone = battle || notice.kind === "caravan_escort_failed" ? "danger" :
+      notice.kind === "caravan_escort_completed" ? "success" : "neutral";
+    slot.innerHTML = '<aside class="caravan-notice ' + tone + '" aria-label="Caravan notice">' +
+      '<div class="caravan-notice-heading" role="status"><span>' + esc(caravanNoticeTitle(notice)) +
+      '</span><small>' + unread.length + ' unread</small></div>' +
+      '<p>' + esc(notice.text) + '</p><small>' + esc(eventTime(notice)) + '</small>' +
+      (notice.actions?.length ? '<details><summary>View battle log (' + notice.actions.length +
+        ' actions)</summary><ol class="caravan-notice-log">' + notice.actions.map(a =>
+        '<li>' + esc(a.text) + '</li>').join("") + '</ol>' +
+        chronicleCopyButton(notice) + '</details>' : '') +
+      '<div class="caravan-notice-controls">' +
+      button("Acknowledge", 'data-ui="caravan-notice-ack" data-id="' + esc(notice.id) + '"', "gold") +
+      '</div></aside>';
+    if (wasOpen && priorId === String(notice.id)) slot.querySelector("details").open = true;
   }
   function nextId() {
     if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
@@ -837,6 +915,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function refreshVital(old, label, value, maximum, kind, next) {
     if (!old) return;
+    const hit = kind === "health" ? defensivePlayback.current : null;
+    if (hit) {
+      value = hit.remaining_hp;
+      maximum = hit.max_hp ?? maximum;
+    }
     // Preserve the hovered/focused DOM node across each world tick. Replacing
     // it with outerHTML dismisses the CSS tooltip and causes flashing.
     const wrapper = document.createElement("div");
@@ -857,6 +940,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       oldProgress.max = newProgress.max;
       oldProgress.value = newProgress.value;
     }
+    if (kind === "health") paintDefensiveHit(old);
   }
   function offlinePage() {
     return '<div class="entry" role="alert"><div class="entry-card">' +
@@ -1072,7 +1156,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<svg viewBox="0 0 40 40" fill="none"><path d="M20 2 38 20 20 38 2 20Z" stroke="currentColor" stroke-width="1.6"/><path d="M20 5 23 17 35 20 23 23 20 35 17 23 5 20 17 17Z" fill="currentColor"/><path d="M20 2V38M2 20H38" stroke="#fff0c0" stroke-opacity=".35"/></svg>' +
       '</div><span>OATHMERE</span></div>' +
       '<div class="statbar" aria-label="Character vitals">' +
-      meterStat("Life", p.hp, p.max_hp, "health", p.health_next_sim_seconds) +
+      meterStat("Life", defensivePlayback.current?.remaining_hp ?? p.hp,
+        defensivePlayback.current?.max_hp ?? p.max_hp, "health", p.health_next_sim_seconds) +
       meterStat("Stamina", p.stamina, p.max_stamina, "stamina", p.stamina_next_sim_seconds) +
       meterStat("Mana", p.mana, p.max_mana, "mana", p.mana_next_sim_seconds) +
       '<div class="gold-total"><strong>' +
@@ -1107,7 +1192,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<main class="page" id="main-content">' +
       (tab === "character" && !(state.duel && state.duel.role !== "defender") ?
         '<section class="immersive-scene"><div class="immersive-scene-copy"><span>' + esc(place) + '</span><h1>Home</h1><div class="immersive-rule" aria-hidden="true"></div></div></section>' : "") + view() +
-      '</main></div></div></div>';
+      '</main></div></div><div class="caravan-notice-slot"></div></div>';
   }
 
   function inventoryPanel() {
@@ -1127,7 +1212,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     "Guild", "Progression", "Other"];
   function chronicleEvents() {
     const query = chronicleQuery.trim().toLowerCase();
-    return groupCombatChronicle(state.events || []).filter(event =>
+    return groupCombatChronicle(caravanChronicleEvents(state.events, state.caravan_notices)).filter(event =>
       (chronicleCategory === "all" || event.category === chronicleCategory) &&
       (!query || [event.text, event.kind, event.category,
         ...(event.actions || []).map(action => action.text)].some(value =>
@@ -1167,7 +1252,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function chronicleItems(events) {
     const rows = groupCombatChronicle(events);
     return rows.length ? '<ul class="activity">' +
-      rows.map(e => e.kind === "combat_encounter" ?
+      rows.map(e => e.kind === "combat_encounter" || e.actions?.length ?
         '<li class="activity-encounter"><details data-encounter-id="' +
         esc(e.id) + '"' + (chronicleOpenEncounters.has(String(e.id)) ? ' open' : '') +
         '><summary><span class="encounter-title">' +
@@ -1193,8 +1278,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const matches = chronicleEvents();
     const shown = Math.min(chronicleVisibleCount, matches.length);
     return '<p class="chronicle-count">Showing ' + shown + ' of ' +
-      matches.length + ' matching entries · Search covers the 500 most recent ' +
-      'events in this view</p>' +
+      matches.length + ' matching entries · Recent activity and caravan history</p>' +
       chronicleItems(matches.slice(0, shown)) +
       (shown < matches.length ? button("Show 50 more",
         'data-ui="chronicle-more"', "secondary") : '');
@@ -1213,10 +1297,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function refreshChronicleList() {
     const list = document.getElementById("chronicle-list");
     if (!list || (renderedChronicleEvents === state.events &&
+                  renderedChronicleNotices === state.caravan_notices &&
                   renderedChronicleFilterKey === chronicleFilterKey())) return;
     rememberChronicleExpansion(list);
     list.innerHTML = chronicleResults();
     renderedChronicleEvents = state.events;
+    renderedChronicleNotices = state.caravan_notices;
     renderedChronicleFilterKey = chronicleFilterKey();
   }
   function activityPanel(showTitle = true) {
@@ -1311,6 +1397,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function renderChronicle() {
     renderedChronicleEvents = state.events;
+    renderedChronicleNotices = state.caravan_notices;
     renderedChronicleFilterKey = chronicleFilterKey();
     const options = ['<option value="all">All categories</option>'].concat(
       chronicleCategories.map(category => '<option value="' + esc(category) + '"' +
@@ -1504,9 +1591,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         state.users = state.users.map(user => presenceById.has(user.id) ?
           { ...user, presence: presenceById.get(user.id) } : user);
       }
-      if (Array.isArray(update.events)) {
-        notifyCaravanEncounter(state.events, update.events);
-        state.events = update.events;
+      if (Array.isArray(update.events)) state.events = update.events;
+      if (Array.isArray(update.caravan_notices)) {
+        state.caravan_notices = update.caravan_notices;
+        caravanRefreshPending = true;
       }
       if (update.player_status) {
         const wasTraveling = Boolean(state.player.destination);
@@ -1590,6 +1678,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function refreshLiveSurfaces() {
     if (!state || !state.started) return;
+    observeDefensiveHits();
+    refreshCaravanNotices();
     const strip = document.querySelector(".activity-strip");
     if (strip) refreshActivityStrip(strip);
     // Pushed clock ticks also change the health, stamina and mana values.
@@ -1804,6 +1894,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       if (current && refreshOnboardingAppearance(current, playerVisual(state),
           state.actor_id || "hero", Boolean(pending || queuedOnboardingAppearance))) return;
     }
+    observeDefensiveHits();
     const priorCharacter = root.querySelector("oathmere-character");
     // Preserve native <details> expansion before a full shell replacement.
     rememberChronicleExpansion(root);
@@ -1825,6 +1916,18 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<p>Opening the city gates…</p></main>';
     restoreCharacterElement(root, priorCharacter);
     observeImmersiveHeader();
+    if (defensivePlayback.current) {
+      const vital = root.querySelector(".vital-health");
+      paintDefensiveHit(vital);
+      // A page rerender during a hit resumes its pulse instead of starting
+      // another one for the same recorded strike.
+      const elapsed = performance.now() - defensiveHitStartedAt;
+      if (vital && elapsed < 380) {
+        vital.style.animationDelay = "-" + Math.max(0, elapsed) + "ms";
+        vital.classList.add("defensive-impact");
+      }
+    }
+    refreshCaravanNotices();
     const map = root.querySelector(".terrain-map-scroll");
     if (map && state && state.world_map) {
       refreshMapMotion();
@@ -2114,6 +2217,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const item = element.dataset.item;
     const node = element.dataset.node;
     switch (ui) {
+      case "caravan-notice-ack":
+        acknowledgeCaravanNotice(Number(element.dataset.id)); break;
       case "game-confirm-cancel":
         confirmationIntent = null; render(); break;
       case "game-confirm-accept": {
@@ -2830,8 +2935,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       const priorAtlas = state.world_map;
       const newer = (latest.activity_revision || 0) >= (state.activity_revision || 0);
       if (newer) {
-        notifyCaravanEncounter(state.events, latest.events);
         state = latest;
+        refreshCaravanNotices();
       } else {
         // SSE may be one clock revision ahead of the heavier private-map
         // response. Accept its atlas for the same trip rather than starving
@@ -2926,6 +3031,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   setInterval(checkServerConnection, 5000);
   window.addEventListener("online", checkServerConnection);
   document.addEventListener("visibilitychange", () => {
+    observeDefensiveHits();
     if (document.visibilityState === "visible") checkServerConnection();
   });
   setInterval(() => {

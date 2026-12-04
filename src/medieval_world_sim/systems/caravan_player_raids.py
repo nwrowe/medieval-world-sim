@@ -252,7 +252,8 @@ class PlayerRaidMixin:
                 factor = raid_factor if side=="raid" else defend_factor
                 w._emit("caravan_player_battle",a.id,trip.id,trip.name,side,result.survived,defeated,
                         len(attackers),len(defenders),guards,result.guards,result.rounds,
-                        data["damage"],data["taken"],data["stamina"],amount,factor,repeated)
+                        data["damage"],data["taken"],data["stamina"],amount,factor,repeated,
+                        *((result.log,) if minute > self.defense_epoch else ()))
                 if defeated:
                     a.defeated_until = minute+DEFEAT_RECOVERY_MINUTES
                 if side=="escort" and (defeated or not result.survived):

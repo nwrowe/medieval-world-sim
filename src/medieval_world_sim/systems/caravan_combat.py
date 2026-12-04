@@ -23,6 +23,7 @@ class SkirmishResult:
     raiders_before: int
     rounds: int
     contributions: dict
+    log: tuple = ()
 
 
 def resolve_skirmish(world, trip, escorts, *, player_raiders=None, guard_count=None):
@@ -48,6 +49,13 @@ def resolve_skirmish(world, trip, escorts, *, player_raiders=None, guard_count=N
     sides = [guards + players, raiders]
     human_fighters = players if player_raiders is None else players + raiders
     contributions = {a.id: {"damage": 0, "taken": 0, "stamina": 0} for a in human_fighters}
+    modern = world.minute > world.caravans.defense_epoch
+    log = []
+    def record(actor, target, round_no, label, cost, outcome, damage=0, critical=False):
+        if modern and human_fighters:
+            log.append({"round": round_no, "attacker": actor.id, "target": target.id,
+                        "weapon": label, "outcome": outcome, "damage": damage,
+                        "critical": critical, "remaining_hp": target.hp, "max_hp": target.max_hp, "stamina": cost})
     rounds = 0
     for round_no in range(1, 11):
         if not all(any(a.hp > 0 for a in team) for team in sides):
@@ -63,22 +71,31 @@ def resolve_skirmish(world, trip, escorts, *, player_raiders=None, guard_count=N
             if not targets:
                 break
             target = min(targets, key=lambda a: (battle_roll(key, round_no, actor.id, a.id, "target"), a.id))
-            slot = "weapon"
+            slot, label, cost = "weapon", "Fists", 0
             if actor.id in contributions:
-                _, slot, cost = world.combat.melee_option(actor, "strike")
-                if actor.stamina < cost:
-                    slot, cost = None, SWING_STAMINA["fists"]
-                if actor.stamina < cost:
-                    continue
+                label, slot, cost = world.combat.melee_option(actor, "strike")
+                # Escorted players did not initiate the encounter. They may
+                # counterattack with their actual weapon even at zero stamina.
+                if modern and side == 0:
+                    cost = 0
+                else:
+                    if actor.stamina < cost:
+                        label, slot, cost = "Fists", None, SWING_STAMINA["fists"]
+                    if actor.stamina < cost:
+                        record(actor, target, round_no, label, 0, "exhausted")
+                        continue
                 actor.stamina -= cost
                 contributions[actor.id]["stamina"] += cost
             roll = battle_roll(key, round_no, actor.id, target.id, "strike")
             if roll % 100 < 10:
+                record(actor, target, round_no, label, cost, "miss")
                 continue
             before = target.hp
+            critical = (roll//4100)%100 < 10
             world.combat._strike(actor, target, slot, damage_percent=80+(roll//100)%41,
-                                 critical=(roll//4100)%100 < 10)
+                                 critical=critical)
             damage = before - target.hp
+            record(actor, target, round_no, label, cost, "hit", damage, critical)
             if actor.id in contributions:
                 contributions[actor.id]["damage"] += damage
             if target.id in contributions:
@@ -90,4 +107,4 @@ def resolve_skirmish(world, trip, escorts, *, player_raiders=None, guard_count=N
     defense_hp, raid_hp = (sum(a.hp for a in team) for team in sides)
     return SkirmishResult(defense_hp > 0 and defense_hp >= raid_hp,
                           sum(a.hp > 0 for a in guards),
-                          sum(a.hp > 0 for a in raiders), len(raiders), rounds, contributions)
+                          sum(a.hp > 0 for a in raiders), len(raiders), rounds, contributions, tuple(log))

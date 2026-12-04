@@ -1697,3 +1697,34 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 }
 .caravan-battle-report p { margin:5px 0; }
 .caravan-battle-report small { opacity:.76; }
+
+/* Caravan dispatches are persistent and separate from transient action toasts.
+   Per-hit feedback is presented separately in the Life meter. */
+.caravan-notice-slot {position:fixed;top:calc(var(--immersive-header-height,90px) + 10px);right:16px;
+  z-index:80;width:min(390px,calc(100vw - 32px));pointer-events:none}
+.caravan-notice {pointer-events:auto;background:var(--paper);color:var(--ink);
+  border:1px solid var(--line);border-left:5px solid var(--gold-dark);border-radius:9px;
+  padding:14px;box-shadow:0 8px 24px #0006;max-height:calc(100dvh - var(--immersive-header-height,90px) - 26px);overflow:auto}
+.caravan-notice.danger {border-left-color:#bb5949}
+.caravan-notice.success {border-left-color:#57966a}
+.caravan-notice-heading {display:flex;justify-content:space-between;align-items:center;gap:12px;
+  font:700 17px Georgia,serif;margin-bottom:8px}
+.caravan-notice p {font-size:13px;line-height:1.5;margin:0 0 5px}
+.caravan-notice small {font:12px system-ui,sans-serif;color:var(--muted)}
+.caravan-notice details {margin-top:10px;font-size:13px}
+.caravan-notice summary {cursor:pointer;font-weight:600}
+.caravan-notice-log {padding-left:20px;font-size:12px;line-height:1.5;max-height:230px;overflow:auto}
+.caravan-notice-log li {padding:4px 0;border-bottom:1px solid var(--line)}
+.caravan-notice-controls {display:flex;justify-content:flex-end;margin-top:12px}
+/* Each positive incoming hit gets its own highlight and explicit HP delta. */
+.vital-health.defensive-impact {animation:defensive-impact 380ms ease-out}
+.defensive-hit-value {position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);
+  font:bold 12px system-ui,sans-serif;white-space:nowrap;padding:3px 7px;border-radius:4px;
+  background:#872f29;color:#fff2e8;box-shadow:0 2px 5px #0006;pointer-events:none;z-index:5}
+@keyframes defensive-impact {
+  0%,25% {outline:2px solid #e57660;box-shadow:0 0 18px #c84c38;filter:brightness(1.45)}
+  100% {outline-color:transparent;box-shadow:none;filter:none}
+}
+@media(prefers-reduced-motion:reduce) {
+  .vital-health.defensive-impact {animation:none;outline:2px solid #b95d4b}
+}

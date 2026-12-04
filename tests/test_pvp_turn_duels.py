@@ -92,6 +92,36 @@ class MultiplayerDuelTests(unittest.TestCase):
                          "opponent_fled")
         self.game.world.assert_invariants()
 
+    def test_exact_private_defensive_hits_for_duel_and_failed_escape(self):
+        self.begin()
+        bob = self.game.world.actors[self.bob]
+        before = bob.hp
+        self.command(self.alice, "duel_turn", {"move": "fists", "node_id": ""}, "damage-1")
+        actual = bob.hp
+        self.assertLess(actual, before)
+        expected = [{"damage": before - actual, "remaining_hp": actual, "max_hp": bob.max_hp}]
+        for projection in (self.game.snapshot(self.bob), self.game.social_snapshot(self.bob)):
+            hit = next(e for e in projection["events"] if e["kind"] == "duel_round")
+            self.assertEqual(hit["defensive_hits"], expected)
+        for player in (self.alice, self.carol):
+            self.assertFalse(any(e.get("defensive_hits") for e in self.game.snapshot(player)["events"]))
+        self.command(self.alice, "duel_turn", {"move": "guard", "node_id": ""}, "guard")
+        self.assertNotIn("defensive_hits", next(e for e in self.game.snapshot(self.bob)["events"]
+                                                  if e["kind"] == "duel_round"))
+        before = bob.hp
+        with patch("medieval_world_sim.web.multiplayer.secrets.randbits", return_value=0):
+            self.command(self.bob, "flee_duel", {}, "failed-escape")
+        actual = bob.hp
+        self.assertLess(actual, before)
+        hit = next(e for e in self.game.snapshot(self.bob)["events"] if e["kind"] == "duel_flee_attempt")
+        self.assertEqual(hit["defensive_hits"], [{"damage": before - actual,
+                                                   "remaining_hp": actual, "max_hp": bob.max_hp}])
+        self.game.create_checkpoint()
+        self.game.close()
+        self.game = MultiplayerGame(self.path, require_invites=False, dev_fast_forward=True)
+        restored = next(e for e in self.game.snapshot(self.bob)["events"] if e["kind"] == "duel_flee_attempt")
+        self.assertEqual(restored["defensive_hits"], hit["defensive_hits"])
+
     def test_tenth_round_draw_no_gold_hospital_or_infinite_encounter(self):
         before = self.game.world.total_gold
         self.begin()

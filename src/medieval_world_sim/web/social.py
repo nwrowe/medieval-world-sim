@@ -29,11 +29,12 @@ def cached_activity(game: MultiplayerGame, actor_id: str) -> dict:
     """
     cached = game._live_activity_cache.get(actor_id)
     if cached is None or cached[0] != game._journal_count:
+        caravan_notices = []
         events, duel, users = activity_projection(
             game.world, actor_id, game.names[actor_id], game.npc_names,
-            game.names, game.event_times, True)
+            game.names, game.event_times, True, caravan_notices)
         fresh = {
-            "events": events, "duel": duel,
+            "events": events, "caravan_notices": caravan_notices, "duel": duel,
             "last_duel": (
                 {**game.world.state.last_duels[actor_id],
                  "log": _named_duel_log(game.world.state.last_duels[actor_id]["log"],
@@ -86,6 +87,7 @@ def social_view(game: MultiplayerGame, actor_id: str,
         projection = {
             "users": [dict(user) for user in activity["users"]],
             "events": list(activity["events"]),
+            "caravan_notices": activity["caravan_notices"],
             "duel": activity["duel"],
             "last_duel": activity["last_duel"],
             "player": {
@@ -138,6 +140,7 @@ def social_view(game: MultiplayerGame, actor_id: str,
         "map_clock": game._map_clock(),
         "player_map_marker": player_map_marker(game.world, actor),
         "users": projection["users"], "events": projection["events"],
+        "caravan_notices": projection.get("caravan_notices", []),
         "duel": projection["duel"], "last_duel": projection["last_duel"],
         "course_active": game.world.curriculum_system.view(actor_id)["active"],
         "player_status": {

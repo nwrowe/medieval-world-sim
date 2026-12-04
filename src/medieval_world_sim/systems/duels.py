@@ -130,6 +130,12 @@ class DuelSystem:
         attacker, defender = w.actors[duel.attacker_id], w.actors[duel.defender_id]
         if attacker.hp <= 0 or defender.hp <= 0:
             raise ActionError("Duel has invalid combatants")
+        defender_hits = []
+        def record_defender_hit(before):
+            if defender.hp < before:
+                defender_hits.append({"damage": before - defender.hp,
+                                      "remaining_hp": defender.hp, "max_hp": defender.max_hp})
+        defender_before = defender.hp
         protection = 0
         stamina_spent = 0
         if move in ("strike", "fists", "dagger"):
@@ -139,9 +145,12 @@ class DuelSystem:
             attacker.stamina -= stamina_spent
             damage, critical = w.combat.duel_strike(attacker, defender, slot or "unarmed")
             description = _attack_text(attacker, defender, label, damage, critical)
+            record_defender_hit(defender_before)
             if damage and duel.war_id and duel.assistants and defender.hp > 0:
                 assist_damage = min(defender.hp, 2 * len(duel.assistants))
+                prior_hp = defender.hp
                 defender.hp -= assist_damage
+                record_defender_hit(prior_hp)
                 damage += assist_damage
                 description += f"; guildmates added {assist_damage} damage"
         elif move == "guard":
@@ -164,6 +173,7 @@ class DuelSystem:
                 raise ActionError("Not enough stamina to cast this combat spell")
             attacker.stamina -= stamina_spent
             damage, protection, description = w.spell_system.combat_cast(attacker, defender, node_id)
+            record_defender_hit(defender_before)
             description = f"{_who(attacker)} cast {node_id.split('.')[-1].replace('_', ' ')}: {description} ({stamina_spent} stamina)"
         duel.round += 1
         if move in ("strike", "fists", "dagger") or (move == "cast" and damage > 0):
@@ -188,7 +198,7 @@ class DuelSystem:
         duel.log.append(f"Round {duel.round}: {description}." +
                         (f" {response}." if response else ""))
         duel.log = duel.log[-12:]
-        w._emit("duel_round", attacker_id, defender.id, duel.round, move, damage, retaliation)
+        w._emit("duel_round", attacker_id, defender.id, duel.round, move, damage, retaliation, tuple(defender_hits))
         if defender.hp == 0:
             return self._finish(duel, attacker, defender, "won")
         if attacker.hp == 0:
@@ -224,8 +234,11 @@ class DuelSystem:
         if roll is None:
             roll = bool(secrets.randbits(1))
         duel.round += 1
+        # Emit before the counterattack, preserving the event-count-seeded
+        # combat rolls. Populate the hit list before this action commits.
+        defender_hits = []
         w._emit("duel_flee_attempt", duel.attacker_id, duel.defender_id,
-                actor_id, duel.round, bool(roll))
+                actor_id, duel.round, bool(roll), defender_hits)
         if roll:
             duel.log.append(f"Round {duel.round}: {_who(fleeing)} escaped successfully.")
             duel.log = duel.log[-12:]
@@ -242,7 +255,11 @@ class DuelSystem:
                 "secondary" if pursuer.equipped.get("secondary") else "unarmed")
         gear_id = pursuer.equipped.get(slot)
         label = w.gear[gear_id].kind if gear_id is not None else "fists"
+        before_hp = fleeing.hp
         damage, critical = w.combat.duel_strike(pursuer, fleeing, slot)
+        if not attacker_fleeing and fleeing.hp < before_hp:
+            defender_hits.append({"damage": before_hp - fleeing.hp,
+                                  "remaining_hp": fleeing.hp, "max_hp": fleeing.max_hp})
         duel.log.append(
             f"Round {duel.round}: {_who(fleeing)} failed to escape. "
             + _attack_text(pursuer, fleeing, label, damage, critical) + "."

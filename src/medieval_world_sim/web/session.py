@@ -121,6 +121,7 @@ class GameSession:
             "created_at": self.created_at,
             "realm_fingerprint": GEOGRAPHY_FINGERPRINT,
             "start_city": self.start_city, "lineage": self.lineage,
+            "caravan_defense_epoch": self.world.caravans.defense_epoch,
             "records": self.records,
         }
 
@@ -160,6 +161,11 @@ class GameSession:
                 raise ValueError("Unknown lineage in save")
             self.name = data["name"]
             self.world = self._new_world()
+            epoch = data.get("caravan_defense_epoch", sum(
+                r["minutes"] for r in data["records"] if r.get("kind") == "advance"))
+            if type(epoch) is not int or epoch < -1:
+                raise ValueError("Invalid caravan defense epoch")
+            self.world.caravans.defense_epoch = epoch
             for record in data["records"]:
                 self._replay(record)
             self.world.assert_invariants()
@@ -283,7 +289,10 @@ class GameSession:
 
     def snapshot(self) -> dict:
         with self._lock:
-            return world_snapshot(self.world, PLAYER_ID, self.name, self.npc_names,
+            result = world_snapshot(self.world, PLAYER_ID, self.name, self.npc_names,
                                   {PLAYER_ID: self.name}, self.event_times, False,
                                   age_days=max(0, (int(time.time()) - self.created_at) // 86400))
+            if self.started:
+                result["notice_scope"] = str(self.created_at) + ":" + str(self.seed)
+            return result
 

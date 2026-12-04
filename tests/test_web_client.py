@@ -377,6 +377,8 @@ class WebHTTPTests(unittest.TestCase):
                 ("/", b'<script type="module" src="/app.js"'),
                 ("/app.js", b"createWorldViews"),
                 ("/world-views.mjs", b"school-overview"),
+                ("/caravan-notices.mjs", b"unreadCaravanNotices"),
+                ("/defensive-hits.mjs", b"createDefensiveHitPlayback"),
                 ("/community-views.mjs", b"createCommunityViews"),
                 ("/city-views.mjs", b"createCityViews"),
                 ("/character-views.mjs", b"createCharacterViews"),
