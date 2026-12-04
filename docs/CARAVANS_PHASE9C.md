@@ -132,16 +132,17 @@ takes 60 real seconds.
   fighting or attacks inside settlements. Raiders have at least three
   world minutes from initial planning to assemble, if a rendezvous is
   available. Parties have tier + 1 slots.
-- Each raider commits 2 × tier + 1 gold. Cancel before the fight to get
-  the stake back, but a 60-world-minute cooldown and the same-consignment
-  allegiance restriction still apply. Existing escorts fight automatically,
+- Raiding requires no gold stake, including for players with no gold.
+  Cancel before the fight without a gold cost; a 60-world-minute cooldown
+  and the same-consignment allegiance restriction still apply. Existing escorts fight automatically,
   even offline. All participants use the same combat engine and outcome.
   One resolved player raid per consignment, even if the caravan survives.
-- Successful surviving raiders recover their stake. Additional spoils
+- Successful surviving raiders earn spoils that
   come from the origin treasury and are capped by the virtual cargo value
   and the ratio of NPC guard power to total attacker power. A stronger
   attacking party gets proportionally less. Surviving defenders share a
-  difficulty-weighted portion of lost stakes; the rest goes to the city.
+  difficulty-weighted reward from the origin treasury, capped at 2 × tier
+  + 1 gold per participating raider before difficulty adjustment.
   Both pools reward damage contribution rather than attendance.
 - Same-guild opposing commitments are blocked; players cannot change
   sides on the same caravan; repeat opposing pairs within 24 world hours
@@ -149,8 +150,9 @@ takes 60 real seconds.
   minted, and player inventories are not looted. NPC guards and associated
   escorts automatically defend; a destroyed convoy vanishes permanently
   for that departure, with unearned escort payments refunded.
-- Raid commitments, escrow, cooldowns and outcome records survive restart
-  and journal replay. Existing saves need no reset. Chronicle records
+- Raid commitments, cooldowns and outcome records survive restart
+  and journal replay. Existing saves need no reset; outstanding legacy
+  escrow is refunded when the raid is cancelled or resolved. Chronicle records
   personal outcomes. Physical cargo delivery and market impact remain
   deferred to 9C.5.
 

@@ -87,6 +87,8 @@ class CaravanSystem(PlayerRaidMixin):
         # replay of a pre-9C.3 realm never retroactively introduces raids.
         self.raid_epoch = 0
         self.defense_epoch = -1
+        # Only historical journal replay uses the former raid stake rules.
+        self.legacy_raid_stakes = False
         # A private realm key salts raid schedules and swings in multiplayer.
         # Standalone simulations retain deterministic seed-based fixtures.
         self.raid_key = b""

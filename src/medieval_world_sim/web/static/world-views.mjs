@@ -256,8 +256,8 @@ export function createWorldViews(ctx) {
       caravan.slots == null ? "" :
       '<div class="caravan-escort-options"><p class="small">' + esc(caravan.slots) +
       ' escort slots available</p>' + (canAccept ?
-        '<p><strong>' + esc(plan.reward) + 'g</strong> on delivery · ' +
-        (plan.meet_minutes ? 'Rendezvous in ' + esc(travelTime(plan.meet_minutes)) : 'Rendezvous now') +
+        '<p><strong>' + esc(plan.reward) + 'g</strong> on delivery' +
+        (plan.meet_minutes ? ' · Rendezvous in ' + esc(travelTime(plan.meet_minutes)) : '') +
         (caravan.raid_survived ? '' : '<br><span class="small">Ambushes are possible; you defend automatically.</span>') +
         '</p>' + button(plan.meet_minutes ? "Intercept & escort" : "Join escort",
           'data-ui="caravan-escort" data-caravan-id="'+esc(caravan.id)+'"', "gold") :
@@ -269,7 +269,7 @@ export function createWorldViews(ctx) {
       button("Abandon raid",'data-ui="caravan-raid-abandon"'+disabled(ctx.getPending()),"secondary")+'</div>' :
       raid && !assignment && !raidOrder && !isBusy() ?
       '<div class="caravan-escort-options"><p><strong>Raid party '+esc(raid.members)+'/'+esc(raid.capacity)+'</strong> · in '+esc(travelTime(raid.meet_minutes))+'</p>'+
-      '<p>Stake '+esc(raid.stake)+'g · up to '+esc(raid.max_spoils)+'g shared spoils before difficulty adjustment</p>'+
+      '<p>Up to '+esc(raid.max_spoils)+'g shared spoils before difficulty adjustment</p>'+
       button(raid.members?"Join raid":"Plan raid",'data-ui="caravan-raid" data-caravan-id="'+esc(caravan.id)+'"',"secondary")+
       '</div>' : caravan.player_raid_resolved ? '<p class="small">Player raid already resolved</p>' : "";
     const cargo = Object.entries(caravan.cargo || {}).map(([good, count]) =>
@@ -282,7 +282,6 @@ export function createWorldViews(ctx) {
       '<div class="caravan-inspector-stats"><span><strong>' + esc(caravan.guards) +
       '</strong> guards</span><span><strong>' + esc(travelTime(caravan.remaining_minutes)) +
       '</strong> to arrival</span></div>' +
-      (caravan.raid_survived ? '<p class="small">Survived a road ambush</p>' : '') +
       '<div class="caravan-cargo">' + cargo + '</div>' + controls + raidControls + '</aside>';
   }
   function worldMap(journey, surveyOnly = false) {
@@ -527,7 +526,7 @@ export function createWorldViews(ctx) {
       return '<section class="journey"><div class="journey-summary">'+
         '<div class="journey-status"><span>'+(raid.phase==="waiting"?"Ambush ready":"Intercepting")+'</span><h3>'+esc(raid.name)+'</h3></div>'+
         '<progress class="meter journey-progress" aria-label="Raid rendezvous progress" value="'+Math.max(0,duration-remaining)+'" max="'+duration+'"></progress>'+
-        '<p><span data-journey-remaining>'+esc(travelTime(remaining))+'</span> to attack · '+esc(raid.members)+' raiders · '+esc(raid.stake)+'g at risk</p></div>'+
+        '<p><span data-journey-remaining>'+esc(travelTime(remaining))+'</span> to attack · '+esc(raid.members)+' raiders</p></div>'+
         '<div class="travel-confirm-actions">'+button("Abandon raid",'data-ui="caravan-raid-abandon"'+disabled(pending),"secondary")+
         (!ctx.getSecureWorldClock()?button("Advance time",'data-ui="advance" data-minutes="'+Math.max(1,remaining)+'"'+disabled(pending),"secondary"):"")+
         '</div></section>';

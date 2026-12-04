@@ -1,7 +1,7 @@
 /* Presentation-only defensive damage playback. A full snapshot or SSE delta
  * can contain multiple atomic hit records. Never change the player's true HP. */
 export function createDefensiveHitPlayback({onChange, schedule = setTimeout,
-    cancel = clearTimeout, interval = 430} = {}) {
+    cancel = clearTimeout, interval = 1000} = {}) {
   let scope = null, watermark = 0, current = null, queue = [], timer = null;
   function clear() {
     if (timer !== null) cancel(timer);

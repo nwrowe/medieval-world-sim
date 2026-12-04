@@ -106,8 +106,8 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         "caravan_escort_failed": (
             "Caravan escort failed · " + ("defeated in battle" if info.get("reason") == "defeated"
                                        else "convoy destroyed") + " · payment forfeited"),
-        "caravan_raid_committed": f"Committed to a caravan raid · {info.get('stake')}g at risk",
-        "caravan_raid_cancelled": f"Raid cancelled ({info.get('reason')}) · stake refunded",
+        "caravan_raid_committed": "Committed to a caravan raid",
+        "caravan_raid_cancelled": f"Raid cancelled ({info.get('reason')})",
         "caravan_player_battle": (
             f"{info.get('name')} · {'Raider' if info.get('side') == 'raid' else 'Defender'} · "
             + ("convoy defended" if info.get("survived") else "convoy seized")

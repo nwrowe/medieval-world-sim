@@ -32,7 +32,8 @@ class PlayerRaidTests(unittest.TestCase):
         self.assertEqual(orders["a"].rendezvous, orders["b"].rendezvous)
         self.assertEqual(orders["a"].join_minute, orders["b"].join_minute)
         point, moment = orders["a"].rendezvous, orders["a"].join_minute
-        self.assertEqual(w.actors["a"].gold, 100-c["raid"]["stake"])
+        self.assertEqual(w.actors["a"].gold, 100)
+        self.assertEqual(orders["a"].stake, 0)
         w.advance(moment)
         self.assertFalse(orders)
         reports = [e for e in w.events if e.kind == "caravan_player_battle"]
@@ -58,7 +59,7 @@ class PlayerRaidTests(unittest.TestCase):
         self.assertEqual(len([e for e in w.events if e.kind=="caravan_player_battle"]),3)
         self.assertEqual(w.total_gold,gold)
 
-    def test_cancel_refunds_stake_but_prevents_side_switch(self):
+    def test_cancel_costs_no_gold_but_prevents_side_switch(self):
         w,c = self.setup_world()
         gold = w.total_gold
         w.raid_caravan("a",c["id"])
@@ -70,6 +71,44 @@ class PlayerRaidTests(unittest.TestCase):
         with self.assertRaises(ActionError):
             w.raid_caravan("a",c["id"])
         self.assertFalse(w.state.caravan_raid_orders)
+
+    def test_raid_available_without_any_gold(self):
+        w,c = self.setup_world()
+        a = w.actors["a"]
+        w.cities[a.city].gold += a.gold
+        a.gold = 0
+        gold = w.total_gold
+        visible = next(t for t in w.caravans.visible(a) if t["id"] == c["id"])
+        self.assertIsNotNone(visible["raid"])
+        w.raid_caravan("a",c["id"])
+        self.assertEqual(a.gold,0)
+        self.assertEqual(w.state.caravan_raid_orders["a"].stake,0)
+        w.abandon_raid("a")
+        self.assertEqual(a.gold,0)
+        self.assertEqual(w.total_gold,gold)
+
+    def test_defense_bonus_paid_by_treasury_and_legacy_stake_refunded(self):
+        w,c = self.setup_world()
+        gold = w.total_gold
+        w.escort_caravan("d",c["id"])
+        w.caravans.legacy_raid_stakes = True
+        w.raid_caravan("a",c["id"])
+        self.assertGreater(w.state.caravan_raid_orders["a"].stake,0)
+        w.caravans.legacy_raid_stakes = False
+        w.raid_caravan("b",c["id"])
+        def defense(world,trip,defenders,player_raiders,guard_count):
+            for a in player_raiders:
+                a.hp = 0
+            return SkirmishResult(True,guard_count,0,2,3,{
+                a.id:{"damage":10,"taken":0,"stamina":0}
+                for a in defenders+player_raiders})
+        with patch("medieval_world_sim.systems.caravan_player_raids.resolve_skirmish",side_effect=defense):
+            w.advance(c["raid"]["meet_minutes"])
+        self.assertEqual(w.actors["a"].gold,100)
+        self.assertEqual(w.actors["b"].gold,100)
+        report = next(e.data for e in w.events if e.kind=="caravan_player_battle" and e.data["actor_id"]=="d")
+        self.assertGreater(report["gold"],0)
+        self.assertEqual(w.total_gold,gold)
 
     def test_destroyed_convoy_shares_actual_treasury(self):
         w,c = self.setup_world()
@@ -126,6 +165,38 @@ class PlayerRaidTests(unittest.TestCase):
             self.assertEqual(ledger.current_rows(game.world),rows)
             self.assertEqual([e.data for e in game.world.events if e.kind=="caravan_player_battle"],reports)
             self.assertIsNone(game.snapshot(aid)["world_map"]["raid"])
+            game.close()
+
+    def test_upgrade_preserves_legacy_commitment_and_replays_free_settlement(self):
+        with TemporaryDirectory() as tmp:
+            db=Path(tmp)/"legacy-raid.sqlite"
+            game=MultiplayerGame(db,require_invites=False,dev_fast_forward=True)
+            aid=game.register("raider","secure passphrase 123","Raid Test")
+            game.world.caravans.legacy_raid_stakes = True
+            for i in range(12):
+                c=next((c for c in game.world.caravans.visible(game.world.actors[aid]) if c["raid"]),None)
+                if c:
+                    break
+                game.advance(aid,10,f"wait-{i}")
+            self.assertIsNotNone(c)
+            game.action(aid,"raid_caravan",{"caravan_id":c["id"]},"commit")
+            self.assertGreater(game.world.state.caravan_raid_orders[aid].stake,0)
+            rows=ledger.current_rows(game.world)
+            game.db.execute("DELETE FROM world_checkpoints")
+            game.db.execute("DELETE FROM world_meta WHERE name='caravan_free_raids_after'")
+            game.close()
+            game=MultiplayerGame(db,require_invites=False,dev_fast_forward=True)
+            self.assertEqual(ledger.current_rows(game.world),rows)
+            self.assertFalse(game.world.caravans.legacy_raid_stakes)
+            game.advance(aid,c["raid"]["meet_minutes"],"battle")
+            reports=[e.data for e in game.world.events if e.kind=="caravan_player_battle"]
+            rows=ledger.current_rows(game.world)
+            game.db.execute("DELETE FROM world_checkpoints")
+            game.close()
+            game=MultiplayerGame(db,require_invites=False,dev_fast_forward=True)
+            self.assertEqual(ledger.current_rows(game.world),rows)
+            self.assertEqual([e.data for e in game.world.events if e.kind=="caravan_player_battle"],reports)
+            self.assertFalse(game.world.state.caravan_raid_orders)
             game.close()
 
 

@@ -7,7 +7,7 @@ let n = 0;
 const p = createDefensiveHitPlayback({
   onChange: hit => shown.push(hit),
   schedule: (fn, delay) => {
-    assert.equal(delay, 430);
+    assert.equal(delay, 1000);
     timers.set(++n, fn);
     return n;
   },

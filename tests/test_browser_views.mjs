@@ -289,6 +289,10 @@ selectedCaravan="caravan-test";
 assert.match(views.renderCaravanInspector(), /Intercept & escort|Intercept &amp; escort/);
 assert.match(views.renderCaravanInspector(), /data-ui="caravan-escort" data-caravan-id="caravan-test"/);
 assert.match(views.renderCaravanDepartures(), /Reserve escort/);
+state.world_map.caravans[0].escort.meet_minutes=0;
+assert.match(views.renderCaravanInspector(), /Join escort/);
+assert.doesNotMatch(views.renderCaravanInspector(), /Rendezvous now/);
+state.world_map.caravans[0].escort.meet_minutes=3;
 state={...state,minute:10,player:{...state.player,destination:"caravan",arrival_minute:14},
   world_map:{...state.world_map,journey:{duration:4},escort:{id:"caravan-test",
     name:"Merchant caravan",phase:"approaching",rendezvous:[1,0],join_minute:14,
@@ -308,7 +312,7 @@ state={...state,events:[{id:102,kind:"caravan_raid",minute:14,
 assert.match(views.renderWorld(), /Latest caravan encounter/);
 assert.match(views.renderCaravanBattle(), /caravan defended/);
 state.world_map.caravans[0].raid_survived=true;
-assert.match(views.renderCaravanInspector(), /Survived a road ambush/);
+assert.doesNotMatch(views.renderCaravanInspector(), /Survived a road ambush/);
 assert.match(appSource, /renderCaravanBattle\(\)/);
 
 // Player raids share a physical rendezvous and use a fixed activity slot.
@@ -316,12 +320,14 @@ state={...idle,world_map:{...idle.world_map,escort:null,raid:null,
   caravans:[{...idle.world_map.caravans[0],raid:{target:[1,0],meet_minutes:3,
     stake:5,max_spoils:20,members:0,capacity:3}}]}};
 assert.match(views.renderCaravanInspector(), /Plan raid/);
+assert.doesNotMatch(views.renderCaravanInspector(), /stake|at risk/i);
 state.world_map.caravans[0].raid.members=1;
 assert.match(views.renderCaravanInspector(), /Join raid/);
 state={...state,minute:10,player:{...state.player,destination:"caravan",arrival_minute:13},
   world_map:{...state.world_map,journey:{duration:3},raid:{id:"caravan-test",
     name:"Merchant caravan",phase:"approaching",rendezvous:[1,0],join_minute:13,stake:5,members:2}}};
 assert.match(views.renderWorld(), /2 raiders/);
+assert.doesNotMatch(views.renderWorld(), /at risk/);
 assert.match(views.renderWorld(), /class="survey-active-hex"/);
 assert.match(views.renderCaravanInspector(), /Abandon raid/);
 state={...state,events:[{id:103,kind:"caravan_player_battle",minute:13,text:"Raid defeated"}]};

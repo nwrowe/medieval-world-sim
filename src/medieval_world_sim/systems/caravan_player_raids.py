@@ -79,7 +79,7 @@ class PlayerRaidMixin:
         state = w.state
         orders = self._raid_orders(trip.id)
         sides = self._sides(trip.id)
-        stake = 2*trip.tier+1
+        stake = 2*trip.tier+1 if self.legacy_raid_stakes else 0
         if (not self._eligible(actor) or actor.gold < stake or
                 actor.stamina < 10 or state.caravan_raid_cooldowns.get(actor.id,0) > now or
                 actor.id in sides or self._allied(actor.id,[aid for aid,s in sides.items() if s == "escort"]) or
@@ -147,7 +147,7 @@ class PlayerRaidMixin:
             raise ActionError("Caravan is no longer in sight")
         plan = self._raid_plan(actor,trip,seen)
         if not plan:
-            raise ActionError("No eligible raid rendezvous: check stamina, stake, cooldown or opposing allegiance")
+            raise ActionError("No eligible raid rendezvous: check stamina, cooldown or opposing allegiance")
         meet,point = plan["meet_minute"],tuple(plan["target"])
         walk_end = w.minute+plan["walk_minutes"]
         self._approach(actor,point,meet,walk_end)
@@ -230,14 +230,22 @@ class PlayerRaidMixin:
             stakes = 0
             for a in attackers:
                 order = state.caravan_raid_orders.pop(a.id)
-                if not result.survived and a.hp>0:
+                if not self.legacy_raid_stakes or (not result.survived and a.hp>0):
+                    # Refund any remaining escrow from before free raids.
                     a.gold += order.stake
                 else:
                     stakes += order.stake
                 state.caravan_raid_cooldowns[a.id] = minute+RAID_COOLDOWN
             if result.survived:
-                shares = allocate(stakes*defend_factor//100,defenders,result.contributions)
-                treasury.gold += stakes-sum(shares.values())
+                if self.legacy_raid_stakes:
+                    shares = allocate(stakes*defend_factor//100,defenders,result.contributions)
+                    treasury.gold += stakes-sum(shares.values())
+                else:
+                    # Preserve the old maximum defense reward, paid by the merchant's
+                    # origin treasury rather than charging would-be raiders.
+                    pool = min(treasury.gold, len(attackers)*(2*trip.tier+1)*defend_factor//100)
+                    shares = allocate(pool,defenders,result.contributions)
+                    treasury.gold -= sum(shares.values())
             else:
                 treasury.gold += stakes
                 pool = min(treasury.gold,self._loot_cap(trip)*raid_factor//100)
@@ -285,7 +293,7 @@ class PlayerRaidMixin:
                     c.walk_end>c.join_minute or not a.travel.route_hexes or a.travel.route_hexes[-1]!=c.rendezvous):
                 raise AssertionError("Invalid raid commitment")
             trip = self._trip_for(c)
-            if (trip.id!=c.trip_id or trip.arrival_minute!=c.arrival_minute or c.stake!=2*trip.tier+1 or
+            if (trip.id!=c.trip_id or trip.arrival_minute!=c.arrival_minute or c.stake not in (0, 2*trip.tier+1) or
                     trip.position(c.join_minute)[0]!=c.rendezvous or c.trip_id in state.caravan_player_raid_results):
                 raise AssertionError("Invalid raid rendezvous")
             orders = self._raid_orders(trip.id)

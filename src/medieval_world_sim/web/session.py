@@ -67,6 +67,7 @@ class GameSession:
         self.lineage: str | None = None
         self.npc_names: dict[str, str] = {}
         self.records: list[dict] = []
+        self._free_raids_after = 0
         self.event_times: dict[int, str] = {}
         if self.save_path.exists():
             self._load()
@@ -122,6 +123,7 @@ class GameSession:
             "realm_fingerprint": GEOGRAPHY_FINGERPRINT,
             "start_city": self.start_city, "lineage": self.lineage,
             "caravan_defense_epoch": self.world.caravans.defense_epoch,
+            "caravan_free_raids_after": self._free_raids_after,
             "records": self.records,
         }
 
@@ -166,8 +168,14 @@ class GameSession:
             if type(epoch) is not int or epoch < -1:
                 raise ValueError("Invalid caravan defense epoch")
             self.world.caravans.defense_epoch = epoch
-            for record in data["records"]:
+            cutoff = data.get("caravan_free_raids_after", len(data["records"]))
+            if type(cutoff) is not int or not 0 <= cutoff <= len(data["records"]):
+                raise ValueError("Invalid caravan free raid cutover")
+            self._free_raids_after = cutoff
+            for i, record in enumerate(data["records"]):
+                self.world.caravans.legacy_raid_stakes = i < cutoff
                 self._replay(record)
+            self.world.caravans.legacy_raid_stakes = False
             self.world.assert_invariants()
             self.records = data["records"]
             # Older local saves don't have a creation timestamp. Use their

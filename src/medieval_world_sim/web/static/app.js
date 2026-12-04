@@ -2544,7 +2544,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           const contact = state.world_map.caravans.find(c=>c.id===element.dataset.caravanId);
           if (!contact?.raid) break;
           requestConfirmation({title:"Commit to caravan raid?",
-            description:"Intercept the caravan and attack automatically with the raid party. Your "+contact.raid.stake+"g stake is at risk, and combat may injure you.",
+            description:"Intercept the caravan and attack automatically with the raid party. Combat may injure you.",
             button:"Commit to raid",command:"raid_caravan",params:{caravan_id:contact.id},success:null});
           hexIntent = travelIntent = null;
           selectedCaravanId = contact.id;
@@ -2552,7 +2552,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         break;
       case "caravan-raid-abandon":
         if (!pending && state.world_map?.raid) requestConfirmation({
-          title:"Abandon raid?",description:"Stop at your current location and reclaim your stake. The raid cooldown remains.",
+          title:"Abandon raid?",description:"Stop at your current location. The raid cooldown remains.",
           button:"Abandon raid",command:"abandon_raid",params:{},success:null});
         break;
       case "caravan-abandon":
