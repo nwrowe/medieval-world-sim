@@ -14,17 +14,30 @@ export function zoomAnchorScroll(scroll, pointer, before, after) {
   return before > 0 ? scroll + pointer * (after / before - 1) : scroll;
 }
 
+// Shared presentation clock: interpolate between authoritative ticks, with
+// one extra tick of jitter tolerance, but never predict indefinitely.
+export function mapClockMinute(clock, now) {
+  if (!clock || !(clock.tick_ms > 0) ||
+      ![clock.minute, clock.elapsed_ms, clock.receivedAt, now].every(Number.isFinite))
+    return null;
+  return clock.minute + Math.min(2, Math.max(0,
+    (clock.elapsed_ms + now - clock.receivedAt) / clock.tick_ms));
+}
+
+export function journeyProgressAt(minute, arrival, duration, clock, now) {
+  const time = Math.max(minute, mapClockMinute(clock, now) ?? minute);
+  const remaining = Math.max(0, arrival - time);
+  return {remaining, value: Math.max(0, Math.min(duration, duration - remaining))};
+}
+
 // A bounded, visual-only prediction based on the server's known current leg.
 export function mapMarkerPosition(atlas, clock, now) {
   const start = atlas.marker_position || [
     atlas.position[0] + (atlas.position[1] % 2) * .5, atlas.position[1]];
   const motion = atlas.marker_motion;
-  if (!motion || !clock || !clock.tick_ms || !Number.isFinite(clock.receivedAt) ||
+  const time = mapClockMinute(clock, now);
+  if (!motion || time === null ||
       clock.minute < motion.minute || motion.end_minute <= motion.minute) return start;
-  // Allow one extra tick of network jitter, but never follow unknown legs or
-  // continue moving indefinitely if the stream disconnects.
-  const time = clock.minute + Math.min(2, Math.max(0,
-    (clock.elapsed_ms + now - clock.receivedAt) / clock.tick_ms));
   if (time > motion.end_minute && motion.next && motion.next.end_minute > motion.end_minute) {
     const f = Math.min(1, (time - motion.end_minute) / (motion.next.end_minute - motion.end_minute));
     return motion.target.map((v,i) => v + (motion.next.target[i] - v) * f);

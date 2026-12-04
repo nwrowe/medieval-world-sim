@@ -2,7 +2,7 @@ import {registerCharacterElement,restoreCharacterElement,playerVisual,characterM
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
-import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform } from "/world-views.mjs";
+import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt } from "/world-views.mjs";
 import { installMapDrag } from "/map-interactions.mjs";
 import { createWildernessViews } from "/wilderness-views.mjs";
 import { createEconomyViews } from "/economy-views.mjs";
@@ -2651,18 +2651,18 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
   });
 
-  function refreshJourneyProgress() {
+  function refreshJourneyProgress(now = performance.now()) {
     if (!state?.player?.destination) return;
     const meter = root.querySelector(".journey-progress");
     if (!meter) return;
-    const remaining = Math.max(0, state.player.arrival_minute - state.minute);
-    const duration = Number(meter.max) || 1;
-    const scale = state.dev_travel_seconds ? 1 : 60;
-    const seconds = timerSeconds(remaining * 60);
-    meter.value = Math.max(0, Math.min(duration, duration - seconds / scale));
+    const clock = reducedMapMotion.matches ? null : state.map_clock;
+    const progress = journeyProgressAt(state.minute, state.player.arrival_minute,
+      Number(meter.max) || 1, clock, now);
+    if (meter.value !== progress.value) meter.value = progress.value;
     const label = root.querySelector("[data-journey-remaining]");
-    if (label) label.textContent = state.dev_travel_seconds ?
-      Math.ceil(seconds) + "s" : dur(Math.ceil(seconds / 60));
+    const text = state.dev_travel_seconds ?
+      Math.ceil(progress.remaining) + "s" : dur(Math.ceil(progress.remaining));
+    if (label && label.textContent !== text) label.textContent = text;
   }
 
   const reducedMapMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -2701,6 +2701,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
 
   function animateMapFrame(now) {
+    if (tab === "world" && !offline && !authNeeded) refreshJourneyProgress(now);
     refreshMapMotion(now);
     requestAnimationFrame(animateMapFrame);
   }

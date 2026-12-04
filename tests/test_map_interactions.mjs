@@ -90,7 +90,7 @@ assert.equal(drag.isEngaged(),false);
 console.log("Map drag pans both axes, preserves clicks and native touch, and suppresses travel on release.");
 
 // Both moving entities share one clock-driven, constant-speed marker projection.
-const {mapMarkerPosition} = await import("../src/medieval_world_sim/web/static/world-views.mjs");
+const {mapMarkerPosition, journeyProgressAt} = await import("../src/medieval_world_sim/web/static/world-views.mjs");
 const contact = {marker_position:[0,0], marker_motion:{minute:10,end_minute:14,target:[1,0]}};
 for (const tick_ms of [1000,60000]) {
   const clock = {minute:10,tick_ms,elapsed_ms:0,receivedAt:100};
@@ -122,3 +122,21 @@ assert.deepEqual(mapMarkerPosition(turning,turnClock,1500),[1,.25]);
 assert.deepEqual(mapMarkerPosition(turning,turnClock,3000),[1,.5]);
 assert.deepEqual(mapMarkerPosition({...turning,marker_motion:{...turning.marker_motion,next:null}},
   turnClock,1500),[1,0]);
+
+// The progress meter uses the very same sub-minute clock as marker motion,
+// rather than updating only on the server's minute boundaries.
+for (const tick_ms of [1000,60000]) {
+  const clock={minute:10,tick_ms,elapsed_ms:0,receivedAt:100};
+  const progress=now=>journeyProgressAt(10,14,4,clock,now);
+  assert.deepEqual(progress(100),{remaining:4,value:0});
+  assert.deepEqual(progress(100+tick_ms*.25),{remaining:3.75,value:.25});
+  assert.deepEqual(progress(100+tick_ms*.5),{remaining:3.5,value:.5});
+  assert.deepEqual(progress(100+tick_ms*1.5),{remaining:2.5,value:1.5});
+  assert.deepEqual(progress(100+tick_ms*10),{remaining:2,value:2});
+  assert.deepEqual(journeyProgressAt(11,14,4,{...clock,minute:11,
+    receivedAt:100+tick_ms},100+tick_ms*1.5),{remaining:2.5,value:1.5});
+  assert.deepEqual(journeyProgressAt(13,14,4,{...clock,minute:13},
+    100+tick_ms*2),{remaining:0,value:4});
+  assert.deepEqual(journeyProgressAt(10,14,4,null,100+tick_ms),{remaining:4,value:0});
+}
+console.log("Journey progress interpolates in both clock modes, respects manual time and clamps at arrival.");

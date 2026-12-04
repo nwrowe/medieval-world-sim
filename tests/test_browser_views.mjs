@@ -271,6 +271,7 @@ assert.equal(zoomAnchorScroll(100, 250, 1000, 2000), 350);
 assert.equal(zoomAnchorScroll(350, 500, 2000, 1000), 100);
 assert.match(appSource,/!event.ctrlKey/);
 assert.match(appSource,/moveMapMarker\(motionSight, atlas, now\)/);
+assert.match(appSource,/function animateMapFrame\(now\) \{[^}]*refreshJourneyProgress\(now\)/);
 assert.match(appSource,/\{passive: false\}/);
 
 // Selected destinations stay outlined independently of hover; caravan
