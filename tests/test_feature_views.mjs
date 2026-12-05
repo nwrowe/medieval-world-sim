@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createCommunityViews } from "../src/medieval_world_sim/web/static/community-views.mjs";
 import { createCityViews } from "../src/medieval_world_sim/web/static/city-views.mjs";
-import { groupCombatChronicle } from "../src/medieval_world_sim/web/static/chronicle-views.mjs";
+import { groupCombatChronicle, groupChronicle } from "../src/medieval_world_sim/web/static/chronicle-views.mjs";
 import { createCharacterViews } from "../src/medieval_world_sim/web/static/character-views.mjs";
 import { createWorldViews } from "../src/medieval_world_sim/web/static/world-views.mjs";
 
@@ -54,6 +54,27 @@ assert.equal(encounterRows[0].actions[0].id, 1);
 assert.match(encounterRows[0].text, /Alden attacked Bryn.*Draw/);
 assert.equal(encounterRows[1].actions.length, 2);
 assert.match(encounterRows[1].text, /Carol attacked Dale.*retreated/);
+// Consecutive travel entries form expandable, chronological stacks; combat
+// actions between them stay boundaries even if moved into an earlier stack.
+const travelEvent = (id, text) => Object.freeze({id, category:"Travel",
+  kind:"hex_arrived", minute:id, recorded_at:"time-" + id, text});
+const travel1 = travelEvent(14, "Arrived at hex 3, 4");
+const travel2 = travelEvent(13, "Arrived at hex 2, 4");
+const travel3 = travelEvent(11, "Arrived at hex 1, 4");
+const travel4 = travelEvent(9, "Departed for Crownreach");
+const other = {id:8, category:"Trade", text:"Bought bread"};
+const combat = id => ({id, category:"Combat", kind:"duel_round",
+  encounter_id:42, text:"Strike"});
+const events = [combat(15), travel1, travel2, combat(12), travel3, combat(10), travel4, other];
+const travelRows = groupChronicle(events);
+assert.deepEqual(travelRows.map(e => e.id), ["encounter-42", "travel-13", 11, 9, 8]);
+assert.deepEqual(travelRows[1].actions, [travel2, travel1]);
+assert.equal(travelRows[1].category, "Travel");
+assert.equal(travelRows[1].text, travel1.text);
+assert.equal(travelRows[1].recorded_at, travel1.recorded_at);
+assert.equal(groupChronicle([travelEvent(16, "New arrival"), travel1, travel2])[0].id, "travel-13");
+assert.deepEqual(groupChronicle([travel1, other, travel2]), [travel1, other, travel2]);
+assert.deepEqual(groupChronicle([]), []);
 const helpers = {
   esc: value => String(value),
   pretty: value => String(value),

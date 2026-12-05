@@ -205,6 +205,8 @@ assert.match(appSource, /data-encounter-id/);
 assert.match(appSource, /chronicleOpenEncounters\.has/);
 assert.match(appSource, /chronicleVisibleCount = 50/);
 assert.match(appSource, /chronicle-more/);
+assert.match(appSource, /groupChronicle\(caravanChronicleEvents/);
+assert.match(appSource, /chronicleTag\(e.category\)/);
 assert.match(indexSource, /<title>Oathmere<\/title>/);
 assert.doesNotMatch(indexSource, /The Five Cities/);
 assert.match(stylesSource, /\.profile-magic-panel \{ margin-top:18px/);
@@ -286,7 +288,8 @@ assert.match(views.renderWorld(), /class="survey-active-hex"[^>]*pointer-events=
 hexIntent=null;
 assert.doesNotMatch(views.renderWorld(), /class="survey-active-hex"/);
 selectedCaravan="caravan-test";
-assert.match(views.renderCaravanInspector(), /Intercept & escort|Intercept &amp; escort/);
+assert.match(views.renderCaravanInspector(), />Escort<\/button>/);
+assert.doesNotMatch(views.renderCaravanInspector(), /Intercept &|Ambushes are possible|defend automatically/i);
 assert.match(views.renderCaravanInspector(), /data-ui="caravan-escort" data-caravan-id="caravan-test"/);
 assert.match(views.renderCaravanDepartures(), /Reserve escort/);
 state.world_map.caravans[0].escort.meet_minutes=0;
@@ -320,7 +323,7 @@ state={...idle,world_map:{...idle.world_map,escort:null,raid:null,
   caravans:[{...idle.world_map.caravans[0],raid:{target:[1,0],meet_minutes:3,
     stake:5,max_spoils:20,members:0,capacity:3}}]}};
 assert.match(views.renderCaravanInspector(), /Plan raid/);
-assert.doesNotMatch(views.renderCaravanInspector(), /stake|at risk/i);
+assert.doesNotMatch(views.renderCaravanInspector(), /stake|at risk|shared spoils|difficulty adjustment/i);
 state.world_map.caravans[0].raid.members=1;
 assert.match(views.renderCaravanInspector(), /Join raid/);
 state={...state,minute:10,player:{...state.player,destination:"caravan",arrival_minute:13},

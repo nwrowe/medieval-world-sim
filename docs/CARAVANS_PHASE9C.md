@@ -54,7 +54,7 @@ takes 60 real seconds.
 ## 9C.2 — Interception and escort contracts
 
 - Select an in-sight wagon to see remaining slots, the proposed rendezvous
-  time and the gold payable on delivery. **Intercept & escort** plans an
+  time and the gold payable on delivery. **Escort** plans an
   actual terrain-weighted approach through known hexes, choosing the earliest
   feasible meeting on the caravan's contiguous visible route. The player's
   projected arrival must be strictly before that caravan leaves the hex.

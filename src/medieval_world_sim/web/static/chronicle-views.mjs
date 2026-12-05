@@ -29,3 +29,35 @@ export function groupCombatChronicle(events) {
   for (const entry of grouped.values()) entry.actions.reverse();
   return result;
 }
+
+/* Group only adjacent Travel entries, before combat grouping or filtering can
+ * remove intervening events. Oldest action ID keeps an open stack stable as
+ * more travel events arrive. */
+export function groupChronicle(events) {
+  const rows = [];
+  let travel = [];
+  const flushTravel = () => {
+    if (travel.length === 1) {
+      rows.push(travel[0]);
+    } else if (travel.length > 1) {
+      const latest = travel[0];
+      rows.push({
+        id: "travel-" + travel[travel.length - 1].id,
+        kind: "travel_group", category: "Travel",
+        minute: latest.minute, recorded_at: latest.recorded_at,
+        text: latest.text, actions: travel.slice().reverse(),
+      });
+    }
+    travel = [];
+  };
+  for (const event of events || []) {
+    if (event.category === "Travel" && event.kind !== "travel_group" && !event.actions?.length) {
+      travel.push(event);
+    } else {
+      flushTravel();
+      rows.push(event);
+    }
+  }
+  flushTravel();
+  return groupCombatChronicle(rows);
+}

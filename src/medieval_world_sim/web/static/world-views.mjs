@@ -258,8 +258,7 @@ export function createWorldViews(ctx) {
       ' escort slots available</p>' + (canAccept ?
         '<p><strong>' + esc(plan.reward) + 'g</strong> on delivery' +
         (plan.meet_minutes ? ' · Rendezvous in ' + esc(travelTime(plan.meet_minutes)) : '') +
-        (caravan.raid_survived ? '' : '<br><span class="small">Ambushes are possible; you defend automatically.</span>') +
-        '</p>' + button(plan.meet_minutes ? "Intercept & escort" : "Join escort",
+        '</p>' + button(plan.meet_minutes ? "Escort" : "Join escort",
           'data-ui="caravan-escort" data-caravan-id="'+esc(caravan.id)+'"', "gold") :
         '<p class="small">' + (isBusy() ? 'Finish your current journey first.' :
           !caravan.slots ? 'All escort slots are filled.' : 'No reachable, funded rendezvous in sight.') +
@@ -269,7 +268,6 @@ export function createWorldViews(ctx) {
       button("Abandon raid",'data-ui="caravan-raid-abandon"'+disabled(ctx.getPending()),"secondary")+'</div>' :
       raid && !assignment && !raidOrder && !isBusy() ?
       '<div class="caravan-escort-options"><p><strong>Raid party '+esc(raid.members)+'/'+esc(raid.capacity)+'</strong> · in '+esc(travelTime(raid.meet_minutes))+'</p>'+
-      '<p>Up to '+esc(raid.max_spoils)+'g shared spoils before difficulty adjustment</p>'+
       button(raid.members?"Join raid":"Plan raid",'data-ui="caravan-raid" data-caravan-id="'+esc(caravan.id)+'"',"secondary")+
       '</div>' : caravan.player_raid_resolved ? '<p class="small">Player raid already resolved</p>' : "";
     const cargo = Object.entries(caravan.cargo || {}).map(([good, count]) =>

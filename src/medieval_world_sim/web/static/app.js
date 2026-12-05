@@ -7,7 +7,7 @@ import { installMapDrag } from "/map-interactions.mjs";
 import { createWildernessViews } from "/wilderness-views.mjs";
 import { createEconomyViews } from "/economy-views.mjs";
 import { createEconomyActions } from "/economy-actions.mjs";
-import { groupCombatChronicle } from "/chronicle-views.mjs";
+import { groupChronicle } from "/chronicle-views.mjs";
 import { createDefensiveHitPlayback } from "/defensive-hits.mjs";
 import { caravanNoticeTitle, unreadCaravanNotices, caravanChronicleEvents, caravanNoticeKey } from "/caravan-notices.mjs";
 import { travelJustArrived, activeCourseEnded } from "/live-transitions.mjs";
@@ -1216,7 +1216,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     "Guild", "Progression", "Other"];
   function chronicleEvents() {
     const query = chronicleQuery.trim().toLowerCase();
-    return groupCombatChronicle(caravanChronicleEvents(state.events, state.caravan_notices)).filter(event =>
+    return groupChronicle(caravanChronicleEvents(state.events, state.caravan_notices)).filter(event =>
       (chronicleCategory === "all" || event.category === chronicleCategory) &&
       (!query || [event.text, event.kind, event.category,
         ...(event.actions || []).map(action => action.text)].some(value =>
@@ -1253,14 +1253,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       notify("Log copied to clipboard");
     } catch { notify("Could not copy log", true); }
   }
-  function chronicleItems(events) {
-    const rows = groupCombatChronicle(events);
+  function chronicleItems(rows) {
     return rows.length ? '<ul class="activity">' +
       rows.map(e => e.kind === "combat_encounter" || e.actions?.length ?
         '<li class="activity-encounter"><details data-encounter-id="' +
         esc(e.id) + '"' + (chronicleOpenEncounters.has(String(e.id)) ? ' open' : '') +
         '><summary><span class="encounter-title">' +
-        '<span>' + chronicleTag("Combat") + ' ' + esc(e.text) +
+        '<span>' + chronicleTag(e.category) + ' ' + esc(e.text) +
         '</span><small class="encounter-disclosure"><span class="encounter-chevron" ' +
         'aria-hidden="true">▸</span> ' + e.actions.length + ' actions · ' +
         '<span class="when-closed">Click to expand</span>' +
@@ -1310,7 +1309,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     renderedChronicleFilterKey = chronicleFilterKey();
   }
   function activityPanel(showTitle = true) {
-    const body = chronicleItems((state.events || []).slice(0, 12));
+    const body = chronicleItems(groupChronicle((state.events || []).slice(0, 12)));
     return showTitle ? panel("Chronicle", "", body) :
       '<section class="panel chronicle-panel">' + body + '</section>';
   }
