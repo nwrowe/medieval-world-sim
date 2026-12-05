@@ -261,7 +261,7 @@ export function createCommunityViews(ctx) {
     const feedback = hit ? (hit.outcome === "hit" ?
       (hit.critical ? "Critical hit" : "Hit") + " · " + region + " · −" + hit.damage + " HP" :
       hit.outcome === "blocked" ? "Blocked" : "Miss") : "";
-    return panel(person.name, own ? "Your health" : "Target health",
+    return panel(person.name, "",
       characterMarkup(visual, "combat:" + id, esc, {front:true, impact:hit}) +
       progress(person.hp, person.max_hp) +
       '<p>' + person.hp + ' / ' + person.max_hp + ' HP' +
@@ -278,7 +278,23 @@ export function createCommunityViews(ctx) {
       combatantPortrait(target, state, impacts) + '</div>';
   }
 
+  function combatLog(lines) {
+    // Latest round first, with the strikes within each round in their
+    // original order. The full history remains scrollable in its own panel.
+    const rounds = [];
+    for (const line of lines || []) {
+      const number = /^Round (\d+):/.exec(line)?.[1];
+      const last = rounds.at(-1);
+      if (last && (!number || last.number === number)) last.lines.push(line);
+      else rounds.push({number, lines:[line]});
+    }
+    return '<ol class="combat-log">' + rounds.reverse().flatMap(group=>group.lines)
+      .map(line=>'<li>'+esc(line)+'</li>').join("") + '</ol>';
+  }
   function renderDuel() {
+    return '<div class="combat-screen">'+renderDuelContent()+'</div>';
+  }
+  function renderDuelContent() {
     const state = ctx.getState();
     const pending = ctx.getPending();
     const duel = state.duel;
@@ -332,14 +348,14 @@ export function createCommunityViews(ctx) {
         result.outcome === "draw" ? 'Both fighters survived ten rounds. No loot or incapacitation.' :
         result.outcome === "opponent_fled" ? 'Your opponent withdrew. No loot or incapacitation.' :
         'You escaped without loot or incapacitation.') : 'Search for someone to fight.';
-      const logs = result ? result.log.map(line => '<li>' + esc(line) + '</li>').join('') : '';
+      const logs = combatLog(result?.log);
       const finalTarget = result?.caravan ?
         result.targets?.find(t => t.id === result.last_target_id) :
         opponent;
       return heading("", title, text) +
         combatPortraits(state, finalTarget, result?.impacts) +
         panel("Battle report", result ? result.rounds + " rounds · " +
-          result.xp + " combat XP" : "", '<ol class="combat-log">' + logs + '</ol>');
+          result.xp + " combat XP" : "", logs);
     }
     const defending = duel.role === "defender";
     if (duel.caravan) {
@@ -364,6 +380,7 @@ export function createCommunityViews(ctx) {
       }).join("");
       return heading("", "Combat · " + duel.opponent_name, "") +
         combatPortraits(state, selected, duel.impacts) +
+        '<div class="combat-lower"><div class="combat-control-stack">' +
         panel("Choose your move", "", '<label for="caravan-raid-target">Target</label> ' +
           '<select class="field" id="caravan-raid-target"' + disabled(pending || p.hp <= 0 || duel.turns_remaining <= 0 || duel.withdrawn || !living.length) + '>' + targetOptions + '</select>' +
           '<div class="combat-actions">' + (state.combat_moves || []).map(option =>
@@ -374,8 +391,7 @@ export function createCommunityViews(ctx) {
           (casts ? '<div class="combat-actions">' + casts + '</div>' : '') +
           '<p>Turns remaining: ' + esc(duel.turns_remaining) + '</p>') +
         panel("Defenders", "", '<div class="combat-defender-list">' + targetRows + '</div>') +
-        '<div class="combat-round-chronicle">' + panel("Round-by-round chronicle", "", '<ol class="combat-log">' +
-        duel.log.map(line => '<li>' + esc(line) + '</li>').join("") + '</ol>') + '</div>';
+        '</div><div class="combat-round-chronicle">' + panel("Round-by-round chronicle", "", combatLog(duel.log)) + '</div></div>';
     }
     const learned = state.magic_nodes.filter(n => n.unlocked && n.active && n.tier > 0);
     const mainSwing = (state.combat_moves || []).find(m => m.move === "strike");
@@ -390,16 +406,16 @@ export function createCommunityViews(ctx) {
           p.stamina < magicStamina), "secondary");
     }).join('');
     const logs = duel.log.length ?
-      '<ol class="combat-log">' + duel.log.map(line => '<li>' + esc(line) +
-      '</li>').join('') + '</ol>' :
+      combatLog(duel.log) :
       '<p class="small">No combat rounds recorded yet.</p>';
     return heading("", "Combat · " + duel.opponent_name,
       (defending ? "Defending automatically · " : "Choose your move · ") +
       "Round " + (duel.round + 1) +
       (duel.max_rounds ? " of " + duel.max_rounds : "") +
-      " · the encounter is saved after every round") +
+      "") +
       combatPortraits(state, {id:duel.opponent_id || "opponent",
         name:duel.opponent_name, hp:duel.opponent_hp, max_hp:duel.opponent_max_hp}, duel.impacts) +
+      '<div class="combat-lower"><div class="combat-control-stack">' +
       (defending ?
         panel("Automatic defense",
           "Your character counterattacks every attacking move without spending stamina.",
@@ -407,7 +423,7 @@ export function createCommunityViews(ctx) {
           'or flee at any time; you do not need to respond manually.</p>' +
           button("Flee", 'data-ui="duel-flee" title="50% escape chance; a failed attempt invites a counterattack."' +
             disabled(pending), "secondary")) :
-      panel("Choose your move", "Attack stamina is paid once per swing. Defensive counterstrikes cost none.",
+      panel("Choose your move", "",
         '<div class="combat-actions">' +
         (state.combat_moves || []).map(option =>
           button(option.move === "strike" ? "Attack" : option.label,
@@ -419,13 +435,11 @@ export function createCommunityViews(ctx) {
             p.stamina < state.guard_stamina_cost), "secondary") +
         button("Flee", 'data-ui="duel-flee" title="50% escape chance; a failed attempt invites a counterattack."' +
             disabled(pending), "secondary") +
-        '</div><h4>Combat magic</h4>' +
-        '<div class="combat-actions">' +
-        (casts || '<p class="small">Unlock spells on the Magic page to use them here.</p>') +
-        '</div>' + (duel.pending_ward ? chip("Prepared ward: " +
+        '</div>' + (casts ? '<div class="combat-actions">' + casts + '</div>' : '') +
+        (duel.pending_ward ? chip("Prepared ward: " +
           duel.pending_ward + " damage") : ""))) +
-      '<div class="combat-round-chronicle">' +
-      panel("Round-by-round chronicle", "", logs) + '</div>';
+      '</div><div class="combat-round-chronicle">' +
+      panel("Round-by-round chronicle", "", logs) + '</div></div>';
   }
 
   return { renderPeople, renderProfile, renderTrade, renderDuel };

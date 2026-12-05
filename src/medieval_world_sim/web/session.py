@@ -19,6 +19,7 @@ import time
 import uuid
 
 from ..catalog import CAPITAL, CITIES, GEOGRAPHY_FINGERPRINT
+from ..content.catalog import PREVIOUS_GEOGRAPHY_FINGERPRINTS
 from ..core.engine import WorldEngine
 from ..core.commands import SINGLE_PLAYER_ACTIONS
 from ..core.entities import Actor
@@ -149,7 +150,7 @@ class GameSession:
             with self.save_path.open("r", encoding="utf-8") as handle:
                 data = json.load(handle)
             if (type(data) is not dict or data.get("version") != SAVE_VERSION
-                    or data.get("realm_fingerprint") != GEOGRAPHY_FINGERPRINT
+                    or data.get("realm_fingerprint") not in (GEOGRAPHY_FINGERPRINT, *PREVIOUS_GEOGRAPHY_FINGERPRINTS)
                     or type(data.get("seed")) is not int
                     or type(data.get("name")) is not str
                     or type(data.get("records")) is not list):
@@ -228,10 +229,12 @@ class GameSession:
                 self.world._flee_success = record["flee_success"]
             if set(record) != expected or name not in (UI_ACTIONS | {"complete_city_contract"}):
                 raise ValueError("Unsupported journal action")
+            self.world.wilderness.replaying = True
             try:
                 self.world.execute(PLAYER_ID, name, record["params"], record["id"])
             finally:
                 self.world._flee_success = None
+                self.world.wilderness.replaying = False
         else:
             raise ValueError("Unknown journal record")
         for event in self.world.events[before:]:

@@ -1,4 +1,4 @@
-import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
+import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,prewarmCombatPortrait,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
@@ -1572,6 +1572,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
       if (state.world_map && "caravan_raid_order" in update) {
         state.world_map.raid = update.caravan_raid_order;
+        if(state.world_map.raid){prewarmCombatPortrait(playerVisual(state));prewarmCombatPortrait({});}
         caravanRefreshPending = true;
       }
       if (state.world_map && "caravan_departures" in update) {
@@ -1917,6 +1918,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           state.actor_id || "hero", Boolean(pending || queuedOnboardingAppearance))) return;
     }
     observeDefensiveHits();
+    if(state?.world_map?.raid){prewarmCombatPortrait(playerVisual(state));prewarmCombatPortrait({});}
     const priorCharacter = [...root.querySelectorAll("oathmere-character")];
     // Preserve native <details> expansion before a full shell replacement.
     rememberChronicleExpansion(root);

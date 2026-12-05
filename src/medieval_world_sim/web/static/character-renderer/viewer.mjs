@@ -9,15 +9,19 @@ const assetBase=new URL("/character-art/"+ART_VERSION+"/",location.origin);
 const PROFILES={human:[.84,1.85],elf:[.93,2.03],dwarf:[.66,1.52],orc:[.99,2.15]};
 const HAIR={brown:0x523522,black:0x211d19,auburn:0x9d5535,blond:0xd0b078,silver:0xbeb9b2};
 const url=f=>new URL(f,assetBase).href;
+let manifestRequest;
+function getManifest(){
+ return manifestRequest??=fetch(url("manifest.json")).then(r=>{if(!r.ok)throw Error("Missing approved art");return r.json()}).catch(e=>{manifestRequest=null;throw e});
+}
 export async function createViewer(stage,{front=false,onResize=()=>{}}={}){
- const manifest=await fetch(url("manifest.json")).then(r=>{if(!r.ok)throw Error("Missing approved art");return r.json()});
+ const manifest=await getManifest();
  if(manifest.version!==ART_VERSION)throw Error("Unexpected art version");
  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:"high-performance"});
- renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.AgXToneMapping;renderer.toneMappingExposure=1;renderer.setClearColor(0,0);
+ renderer.setPixelRatio(front?1:Math.min(devicePixelRatio||1,2));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.AgXToneMapping;renderer.toneMappingExposure=1;renderer.setClearColor(0,0);
  const canvas=renderer.domElement;stage.append(canvas);
  const scene=new THREE.Scene(),root=new THREE.Group();scene.add(root);
  const camera=new THREE.OrthographicCamera(-1,1,1,-1,.1,30);
- const pmrem=new THREE.PMREMGenerator(renderer),room=new RoomEnvironment();scene.environment=pmrem.fromScene(room,.04).texture;room.dispose();pmrem.dispose();scene.environmentIntensity=0;
+ if(!front){const pmrem=new THREE.PMREMGenerator(renderer),room=new RoomEnvironment();scene.environment=pmrem.fromScene(room,.04).texture;room.dispose();pmrem.dispose();scene.environmentIntensity=0;}
  for(const [pos,color,intensity] of [[[-3,5,4],0xfff0dd,2.25],[[3,2,3],0xe4ecff,.7],[[1,4,-4],0xffe9ce,1.6]]){const l=new THREE.DirectionalLight(color,intensity);l.position.set(...pos);scene.add(l)}
  scene.add(new THREE.HemisphereLight(0xffffff,0x8b7966,.15));
  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder),textureLoader=new THREE.TextureLoader();
@@ -58,28 +62,31 @@ export async function createViewer(stage,{front=false,onResize=()=>{}}={}){
  async function update(input){
   const config=normalizeVisual(input),t=++revision,{gear,unavailable}=visualGear(config),lin=config.lineage;
   const sameBase=base?.lineage===lin;
-  const baseAsset=await load("models/"+lin+"/base.glb","steel");
+  const cloth=initialCloth();
+  const requested=ARMOR_SLOTS.flatMap(slot=>gear[slot]==="none"?[]:[["models/"+(gear[slot]==="steel"?lin:gear[slot])+"/"+slot+".glb",gear[slot]]]);
+  if(gear.body==="oath")for(const [part,enabled] of Object.entries(cloth))if(enabled)requested.push(["models/oath/"+part+".glb","oath"]);
+  const [baseAsset,pieces]=await Promise.all([
+   load("models/"+lin+"/base.glb","steel"),
+   Promise.all(requested.map(async ([path,set])=>[path,await load(path,set)]))
+  ]);
   if(disposed||t!==revision)return null;
   if(!skins.has(lin)){
    const p=installMakeHumanSkin({THREE,tracked:baseAsset.tracked,draw,lineage:lin,assetBase}).then(s=>{if(disposed){s.dispose();disposeGroup(baseAsset.group);throw Error("Viewer disposed")}return s}).catch(e=>{skins.delete(lin);throw e});
    skins.set(lin,p);
   }
-  const newSkin=await skins.get(lin);
-  if(disposed||t!==revision)return null;
-  const cloth=initialCloth();
-  const requested=ARMOR_SLOTS.flatMap(slot=>gear[slot]==="none"?[]:[["models/"+(gear[slot]==="steel"?lin:gear[slot])+"/"+slot+".glb",gear[slot]]]);
-  if(gear.body==="oath")for(const [part,enabled] of Object.entries(cloth))if(enabled)requested.push(["models/oath/"+part+".glb","oath"]);
-  const pieces=await Promise.all(requested.map(async ([path,set])=>[path,await load(path,set)]));
-  if(disposed||t!==revision)return null;
+  const skinRequest=skins.get(lin);
   // Derive actual head visibility from the approved base anatomy masks,
   // not merely from whether the player owns a helmet.
   const headVisible=baseAsset.tracked.some(i=>/reference.*head|continuous.*upper skin/i.test(i.name)&&visibleFor(i,gear,cloth));
   const hairVisible=headVisible&&gear.helm==="none"&&config.appearance.hair!=="bald";
   let eyes=null,hair=null,iris=null,mount=null;
+  let cosmeticsRequest=Promise.resolve([null,null,null,null]);
   if(headVisible){
    mounts??=fetch(url("cosmetics/mounts.json")).then(r=>{if(!r.ok)throw Error("Missing mounts");return r.json()});
-   [eyes,iris,mount,hair]=await Promise.all([load("cosmetics/eyes.glb"),getEyeTexture(config.appearance.eyeColor),mounts.then(m=>m[lin]),hairVisible?load("cosmetics/"+config.appearance.hair+".glb"):null]);
+   cosmeticsRequest=Promise.all([load("cosmetics/eyes.glb"),getEyeTexture(config.appearance.eyeColor),mounts.then(m=>m[lin]),hairVisible?load("cosmetics/"+config.appearance.hair+".glb"):null]);
   }
+  const [newSkin,loadedCosmetics]=await Promise.all([skinRequest,cosmeticsRequest]);
+  [eyes,iris,mount,hair]=loadedCosmetics;
   if(disposed||t!==revision)return null;
   // Commit a full appearance at once. Old pieces stay visible until ready.
   for(const part of active.values())root.remove(part.group);
@@ -115,5 +122,27 @@ export async function createViewer(stage,{front=false,onResize=()=>{}}={}){
   camera.updateMatrixWorld();point.project(camera);
   return {x:Math.max(8,Math.min(92,(point.x+1)*50)),y:Math.max(8,Math.min(92,(1-point.y)*50))};
  }
- return {update,dispose,impactPosition};
+ function capturePortrait(){
+  if(!front||!base)throw Error("Portrait not ready");
+  renderer.render(scene,camera);
+  const positions=Object.fromEntries(["head","chest","abdomen","left_arm","right_arm","left_leg","right_leg"].map(region=>[region,impactPosition(region,"hit")]));
+  positions.miss=impactPosition(null,"miss");
+  return {src:canvas.toDataURL("image/png"),width:canvas.width,height:canvas.height,positions};
+ }
+ return {update,dispose,impactPosition,capturePortrait};
+}
+
+// Render once at a fixed resolution, then release WebGL. Static combat images
+// use the exact approved appearance and camera, not a separate art pipeline.
+export async function renderCombatPortrait(visual){
+ const stage=document.createElement("div");
+ Object.assign(stage.style,{position:"fixed",left:"-10000px",top:"0",width:"320px",height:"400px",visibility:"hidden",pointerEvents:"none"});
+ document.body.append(stage);
+ let viewer;
+ try{
+  viewer=await createViewer(stage,{front:true});
+  const result=await viewer.update(visual);
+  if(!result)throw Error("Portrait cancelled");
+  return {...viewer.capturePortrait(),...result};
+ }finally{viewer?.dispose();stage.remove()}
 }

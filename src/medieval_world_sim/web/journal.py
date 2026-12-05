@@ -13,6 +13,7 @@ import time
 
 from ..core.commands import MULTIPLAYER_ACTIONS
 from ..catalog import GEOGRAPHY_FINGERPRINT
+from ..content.catalog import PREVIOUS_GEOGRAPHY_FINGERPRINTS
 from .session import ADVANCE_LIMIT, START_CITY
 from . import ledger, checkpoint, npc_runtime
 
@@ -99,8 +100,10 @@ def create_schema(game: MultiplayerGame) -> None:
         "SELECT value FROM world_meta WHERE name='realm_fingerprint'").fetchone()
     if recorded is not None:
         if recorded[0] != current:
-            raise ValueError("Realm geography changed; start a fresh database "
-                             "or explicitly migrate the authoritative world")
+            if recorded[0] not in tuple(f.encode("ascii") for f in PREVIOUS_GEOGRAPHY_FINGERPRINTS):
+                raise ValueError("Realm geography changed; start a fresh database "
+                                 "or explicitly migrate the authoritative world")
+            game.db.execute("UPDATE world_meta SET value=? WHERE name='realm_fingerprint'", (current,))
     else:
         active = game.db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
         journaled = game.db.execute("SELECT COUNT(*) FROM world_journal").fetchone()[0]
@@ -238,12 +241,14 @@ def load_world(game: MultiplayerGame) -> None:
                 raise ValueError("Unexpected saved flee roll")
             game.world._private_rng_key = (
                 game._rng_key if action in ("practice_magic", "race_horse", "investigate_site") else None)
+            game.world.wilderness.replaying = True
             try:
                 game.world.execute(actor_id, action, params, game._engine_id(
                     actor_id, request_id))
             finally:
                 game.world._flee_success = None
                 game.world._private_rng_key = None
+                game.world.wilderness.replaying = False
         elif kind == "advance":
             minutes = params.get("minutes")
             if (type(minutes) is not int or not 1 <= minutes <= ADVANCE_LIMIT

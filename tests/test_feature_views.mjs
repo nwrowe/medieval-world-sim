@@ -168,7 +168,7 @@ assert.match(inCombat, /Hit · left arm · −4 HP/);
 state = { ...state, duel: { caravan:true, role:"attacker", opponent_name:"Merchant caravan",
   turns_remaining:9, targets:[{id:"guard-1",name:"Guard 1",hp:12,max_hp:18},
     {id:"guard-2",name:"Guard 2",hp:18,max_hp:18},{id:"guard-3",name:"Guard 3",hp:0,max_hp:18}],
-  log:["Round 1: Sword hit Guard 1"], round:1 } };
+  log:["Round 1: Sword hit Guard 1","Round 2: Axe hit Guard 2","Round 2: Guard 2 countered"], round:2 } };
 const caravanCombat = battleViews.renderDuel();
 assert.match(caravanCombat, /id="caravan-raid-target"/);
 assert.match(caravanCombat, /<option value="guard-1" selected>/);
@@ -178,6 +178,9 @@ assert.match(caravanCombat, /data-ui="duel-swing" data-move="strike"/);
 assert.match(caravanCombat, /data-ui="duel-guard"/);
 assert.match(caravanCombat, /data-ui="duel-flee"/);
 assert.match(caravanCombat, /Sword hit Guard 1/);
+assert.match(caravanCombat, /class="combat-lower"/);
+assert.ok(caravanCombat.indexOf("Axe hit Guard 2") < caravanCombat.indexOf("Guard 2 countered"));
+assert.ok(caravanCombat.indexOf("Guard 2 countered") < caravanCombat.indexOf("Sword hit Guard 1"));
 assert.equal((caravanCombat.match(/data-view="front"/g)||[]).length, 2);
 state.duel = {...state.duel,last_target_id:"guard-3",
   impacts:[{id:"final-guard",target:"guard-3",outcome:"hit",region:"head",damage:3}]};

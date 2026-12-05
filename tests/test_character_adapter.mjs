@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {playerVisual,visualGear,normalizeVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance,restoreCharacterElement} from "../src/medieval_world_sim/web/static/character-renderer/adapter.mjs";
+import {playerVisual,visualGear,normalizeVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance,restoreCharacterElement,createPortraitCache,portraitImpactPosition} from "../src/medieval_world_sim/web/static/character-renderer/adapter.mjs";
 const state={player:{lineage:"human"},gear:[{id:1,kind:"plate_armor"},{id:2,kind:"leather_cap"},{id:3,kind:"iron_boots"}],equipped:{body:1,helm:2}};
 const visual=playerVisual(state);
 assert.deepEqual(visualGear(visual).gear,{helm:"leather",body:"steel",gloves:"none",greaves:"none",boots:"none"});
@@ -68,3 +68,23 @@ restoreCharacterElement({querySelectorAll:()=>[nextSelf,newTarget]},[self,foe]);
 assert.equal(newTarget.replacements.length,0);
 assert.equal(self.writes.length,1);
 console.log("Both combat renderers survive updates without restarting the hit animation.");
+
+// Concurrent identical character requests share one static portrait.
+// A new equipped item creates a new render; resize only moves anchors.
+let renders=0;
+const cached=createPortraitCache(async visual=>({visual,index:++renders}),2);
+const first=cached({lineage:"human"}),second=cached({lineage:"human"});
+assert.equal(first,second);
+assert.equal((await first).index,1);
+assert.equal((await cached({lineage:"human", worn:{helm:"iron_helm"}})).index,2);
+assert.equal((await cached({lineage:"human"})).index,1);
+assert.equal((await cached({lineage:"elf"})).index,3);
+assert.equal((await cached({lineage:"human",worn:{helm:"iron_helm"}})).index,4);
+let failures=0;
+const retry=createPortraitCache(async()=>{if(++failures===1)throw Error("temporary");return {}});
+await assert.rejects(retry({}));
+await retry({});
+const image={width:320,height:400,positions:{chest:{x:50,y:25},miss:{x:90,y:30}}};
+assert.deepEqual(portraitImpactPosition(image,"chest","hit",400,200),{x:50,y:25});
+assert.deepEqual(portraitImpactPosition(image,null,"miss",400,200),{x:66,y:30});
+console.log("Static portrait cache deduplicates render work and maintains hit anchors.");

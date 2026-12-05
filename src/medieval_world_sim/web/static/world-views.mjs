@@ -162,6 +162,7 @@ const landmarkColors={mountain_pass:"#674f7d",harbor:"#345977",lake_landing:"#43
 function mapSymbol(kind, angle=0) {
   if(kind==="bridge") return '<g class="map-bridge" transform="rotate('+angle.toFixed(1)+')"><path d="M-3.6 -2.6H3.6 M-3.6 2.6H3.6" fill="none" stroke="#302d29" stroke-width="1.2" stroke-linecap="round"/></g>';
   if(kind==="ford") return '<circle class="map-ford" r="2.6" fill="#ead8b0" stroke="#47606a" stroke-width="1.1"/>';
+  if(kind==="village") return '<circle r="5" fill="#d6b26c" stroke="#483a2d" stroke-width="1.3"/>';
   if(kind==="city") return '<circle r="8.5" fill="#d6b26c" stroke="#483a2d" stroke-width="1.5"/>';
   if(kind==="caravan") return '<g class="map-caravan-symbol" transform="translate(0 9)"><path d="M0 -9V-5" stroke="#f4dfb2" stroke-width="1.3"/><rect x="-9" y="-6" width="18" height="13" rx="3" fill="#304d43" stroke="#f1d195" stroke-width="1.1"/><path d="M-6 1V-2Q-6 -5 0 -5Q6 -5 6 -2V1Z" fill="#eee0b9" stroke="#604e30" stroke-width=".65"/><path d="M-7 1H7V3H-7Z" fill="#c5a36b" stroke="#614f31" stroke-width=".65"/><circle cx="-4" cy="4" r="1.9" fill="#443c2c" stroke="#e5c58a" stroke-width=".8"/><circle cx="4" cy="4" r="1.9" fill="#443c2c" stroke="#e5c58a" stroke-width=".8"/></g>';
   if(kind==="player") return '<path class="map-player-pin" d="M0 0 C-2.3-3.1-5.5-5.6-5.5-9 A5.5 5.5 0 0 1 5.5-9 C5.5-5.6 2.3-3.1 0 0Z" fill="#f6d77e" stroke="#263b34" stroke-width="1.25" stroke-linejoin="round"/><circle cy="-9" r="2.25" fill="#304b40" stroke="#fff1c4" stroke-width=".7"/>';
@@ -339,7 +340,7 @@ export function createWorldViews(ctx) {
         '" data-y="' + y + '" role="button" tabindex="0" aria-label="Travel to ' +
         esc(tile.sites[0].name) + '"' : ' pointer-events="none"';
       const kinds=[...new Set(tile.sites.map(s=>s.kind))];
-      const isLandmark=k=>k==="bridge"||k==="ford"||k in landmarkColors;
+      const isLandmark=k=>k==="bridge"||k==="ford"||k==="village"||k in landmarkColors;
       const symbols=kinds.filter(isLandmark).flatMap(k=>k==="bridge"?
         (approaches.get(tile.i)||[0]).map(angle=>mapSymbol(k,angle)):[mapSymbol(k)]);
       if(kinds.some(k=>!isLandmark(k))) symbols.push(mapSymbol("ruin"));
@@ -348,7 +349,8 @@ export function createWorldViews(ctx) {
         '"' + attrs + '><circle cx="' + cx.toFixed(1) + '" cy="' +
         cy.toFixed(1) + '" r="10" fill="transparent" pointer-events="' +
         (active ? 'all' : 'none') + '"/>' +
-        symbol + '<title>' +
+        symbol + tile.sites.filter(site=>site.kind==="village").map(site=>
+          '<text x="'+(cx+7).toFixed(1)+'" y="'+cy.toFixed(1)+'" dominant-baseline="middle" fill="#2d382d" stroke="#e7debb" stroke-width="2" paint-order="stroke" font-family="Georgia,serif" font-size="10">'+esc(site.name)+'</text>').join("") + '<title>' +
         esc(tile.sites.map(site=>site.name).join(", ")) + '</title></g>';
     }).join("");
     const towns = atlas.towns.map(city=>{

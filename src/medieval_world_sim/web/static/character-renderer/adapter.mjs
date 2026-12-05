@@ -63,6 +63,52 @@ export function refreshOnboardingAppearance(container, visual, key, saving) {
  next.disabled=saving;
  return true;
 }
+// A bounded, appearance-keyed cache shares pending and completed renders
+// across guards, encounters and target switches. Equipment/appearance changes
+// automatically get a new key; health/hit state never invalidates the art.
+export function createPortraitCache(render, limit=40) {
+ const cache=new Map();
+ return visual=>{
+  const data=normalizeVisual(visual),key=JSON.stringify(data);
+  if(cache.has(key)){const item=cache.get(key);cache.delete(key);cache.set(key,item);return item}
+  const promise=Promise.resolve().then(()=>render(data)).catch(error=>{
+   if(cache.get(key)===promise)cache.delete(key);
+   throw error;
+  });
+  cache.set(key,promise);
+  while(cache.size>limit)cache.delete(cache.keys().next().value);
+  return promise;
+ };
+}
+const combatPortrait=createPortraitCache(async visual=>{
+ const {renderCombatPortrait}=await import("./viewer.mjs");
+ return renderCombatPortrait(visual);
+});
+export function prewarmCombatPortrait(visual){void combatPortrait(visual).catch(()=>{})}
+export function portraitImpactPosition(portrait,region,outcome,width,height){
+ const position=portrait?.positions[outcome==="miss"?"miss":region]||portrait?.positions.chest;
+ if(!position||!width||!height)return null;
+ const scale=Math.min(width/portrait.width,height/portrait.height);
+ const w=portrait.width*scale,h=portrait.height*scale;
+ return {x:((width-w)/2+position.x*w/100)/width*100,
+         y:((height-h)/2+position.y*h/100)/height*100};
+}
+function createCombatPortraitViewer(stage,onResize){
+ const image=document.createElement("img");
+ image.className="combat-portrait-image";image.alt="";image.draggable=false;stage.append(image);
+ let current=null,revision=0,disposed=false;
+ const observer=new ResizeObserver(onResize);observer.observe(stage);
+ return {
+  async update(visual){
+   const ticket=++revision,portrait=await combatPortrait(visual);
+   if(disposed||ticket!==revision)return null;
+   current=portrait;image.src=portrait.src;
+   return {unavailable:portrait.unavailable};
+  },
+  impactPosition(region,outcome){return portraitImpactPosition(current,region,outcome,stage.clientWidth,stage.clientHeight)},
+  dispose(){disposed=true;revision++;observer.disconnect();image.remove()}
+ };
+}
 // Custom element remains mounted across shell re-renders. Generation guards
 // prevent older async equipment loads from replacing newer player state.
 export function registerCharacterElement() {
@@ -93,7 +139,7 @@ export function registerCharacterElement() {
    const marker=this.#marker;
    marker.style.left=point.x+"%";marker.style.top=point.y+"%";
    marker.dataset.outcome=hit.outcome;
-   marker.textContent=hit.outcome==="hit"?"−"+hit.damage+(hit.critical?"!":""):hit.outcome==="blocked"?"Blocked":"Miss";
+   marker.textContent="×";
    marker.hidden=false;
    if(hit.id!==this.#impactId){
     this.#impactId=hit.id;
@@ -117,9 +163,10 @@ export function registerCharacterElement() {
    this.#stage=stage;this.#status=status;this.append(stage,status);
    this.#loading=(async()=>{
     try{
-     const {createViewer}=await import("./viewer.mjs");
-     if(!this.isConnected||ticket!==this.#version)return;
-     const viewer=await createViewer(stage,{front,onResize:()=>this.#paintImpact()});
+     const onResize=()=>this.#paintImpact();
+     const viewer=front?createCombatPortraitViewer(stage,onResize):
+      await import("./viewer.mjs").then(({createViewer})=>this.isConnected&&ticket===this.#version?createViewer(stage,{onResize}):null);
+     if(!viewer)return;
      if(!this.isConnected||ticket!==this.#version){viewer.dispose();return}
      this.#viewer=viewer;await this.#refresh();
     }catch(e){

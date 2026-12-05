@@ -1729,20 +1729,37 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
   .vital-health.defensive-impact {animation:none;outline:2px solid #b95d4b}
 }
 
-/* Combat keeps both front-facing characters side by side, including phones.
-   The actual impact is anchored by the orthographic character camera. */
-.combat-portraits {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}
-.combat-portraits .panel {min-width:0;margin-bottom:0}
-.combat-portraits oathmere-character {margin:0 auto 8px}
-.combat-portraits .character-art-stage {position:relative;max-width:340px;height:clamp(210px,39vh,360px);cursor:default}
-.combat-impact-marker {position:absolute;z-index:1;pointer-events:none;transform:translate(-50%,-50%);padding:3px 9px;border:2px solid #ffe1c3;border-radius:16px;background:#922e27;color:#fff3e3;font-weight:800;font-size:clamp(12px,2vw,19px);white-space:nowrap;box-shadow:0 0 0 5px #e34c3b55,0 2px 9px #0009}
-.combat-impact-marker[data-outcome="miss"] {background:#3d4755;border-color:#e4eaf2;box-shadow:0 0 0 4px #e4eaf233}
-.combat-impact-marker[data-outcome="blocked"] {background:#6b5426;border-color:#ffe19b;box-shadow:0 0 0 4px #ffe19b44}
+/* Compact combat: fixed portrait artwork above the controls and latest log.
+   Portraits are static images; only the hit overlay changes between strikes. */
+.combat-screen .heading-row {margin-bottom:8px}
+.combat-screen .heading-row h2 {font-size:22px}
+.combat-screen .subheading {margin:2px 0 0;font-size:12px}
+.combat-screen .panel {padding:10px 12px;margin:0;min-width:0}
+.combat-screen .panel-head {margin-bottom:5px}
+.combat-screen .panel-head h3 {font-size:16px;margin:0}
+.combat-screen .panel-head p {line-height:1.3}
+.combat-portraits {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch;margin-bottom:8px}
+.combat-portraits oathmere-character {margin:0 auto 4px}
+.combat-portraits .character-art-stage {position:relative;max-width:340px;height:clamp(134px,23vh,220px);cursor:default}
+.combat-portrait-image {display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.combat-portraits p {margin:2px 0 0;font-size:12px}
+.combat-portraits .meter {height:8px}
+.combat-impact-marker {position:absolute;z-index:1;pointer-events:none;transform:translate(-50%,-50%);color:#ff3434;font:900 30px/1 Arial,sans-serif;text-shadow:0 1px 2px #170000,0 0 4px #fff8}
+.combat-impact-marker[data-outcome="miss"] {color:#d1dbe4}
+.combat-impact-marker[data-outcome="blocked"] {color:#eac365}
 .combat-impact-marker[hidden] {display:none}
 .combat-impact-pulse {animation:combat-impact-pulse .65s ease-out both}
 @keyframes combat-impact-pulse {0%{transform:translate(-50%,-50%) scale(.55);opacity:.2}35%{transform:translate(-50%,-50%) scale(1.23);opacity:1}100%{transform:translate(-50%,-50%) scale(1);opacity:1}}
-.combat-defender-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px 14px;font-size:12px}
-.combat-defender-list .meter {display:block;width:100%;margin:4px 0}
-.combat-impact-readout {min-height:1.4em;margin-top:4px;font-size:12px;font-weight:600;color:var(--ink)}
-@media(max-width:640px){.combat-portraits{gap:8px}.combat-portraits .panel{padding:10px}.combat-portraits .character-art-stage{height:clamp(180px,35vh,260px)}}
+.combat-lower {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:start}
+.combat-control-stack {display:grid;gap:8px}
+.combat-screen .combat-round-chronicle {margin:0}
+.combat-screen .combat-actions {gap:5px;margin:5px 0}
+.combat-screen .combat-actions .button {min-height:30px;padding:5px 8px}
+.combat-screen .combat-control-stack p {margin:4px 0;font-size:12px}
+.combat-screen .combat-log {margin:0;padding-left:19px;line-height:1.35;font-size:12px;max-height:clamp(120px,25vh,260px);overflow:auto}
+.combat-screen .combat-log li {padding:4px 1px}
+.combat-defender-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:5px 10px;font-size:11px}
+.combat-defender-list .meter {display:block;width:100%;margin:2px 0;height:6px}
+.combat-impact-readout {min-height:1.2em;margin-top:2px;font-size:11px;font-weight:600;color:var(--ink)}
+@media(max-width:760px){.combat-lower{grid-template-columns:1fr}.combat-portraits .panel{padding:7px}.combat-portraits .character-art-stage{height:clamp(120px,21vh,180px)}.combat-round-chronicle{grid-row:1}.combat-screen .combat-log{max-height:130px}}
 @media(prefers-reduced-motion:reduce){.combat-impact-pulse{animation:none}}

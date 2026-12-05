@@ -290,6 +290,14 @@
     "site-012": {
       "x": 10,
       "y": 8
+    },
+    "site-035": {
+      "x": 18,
+      "y": 22,
+      "name": "Alderwick",
+      "kind": "village",
+      "danger": 1,
+      "clue": "A small woodland village"
     }
   },
   "remove_sites": [
