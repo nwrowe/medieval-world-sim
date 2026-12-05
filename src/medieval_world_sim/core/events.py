@@ -32,6 +32,8 @@ EVENT_FIELDS = {
     "caravan_escort_abandoned": ["actor_id", "caravan_id"],
     "caravan_escort_failed": ["actor_id", "caravan_id", "reason"],
     "caravan_raid_committed": ["actor_id","caravan_id","stake","join_minute"],
+    "caravan_defensive_hit": ["actor_id", "caravan_id", "strike"],
+    "caravan_raid_move": ["actor_id", "caravan_id", "round", "move"],
     "caravan_raid_cancelled": ["actor_id","caravan_id","reason"],
     "caravan_player_battle": ["actor_id","caravan_id","name","side","survived","defeated",
                               "attackers","escorts","guards_before","guards","rounds",
@@ -222,6 +224,8 @@ def event_payload(kind: str, details: tuple) -> dict[str, object]:
     labels = EVENT_FIELDS.get(kind)
     # New caravan reports carry their complete shared battle log. Historical
     # journal/checkpoint events retain the original payload and event IDs.
+    if kind == "caravan_player_battle" and len(details) == len(labels) + 3:
+        labels = [*labels, "battle_log", "interactive", "withdrawn"]
     if kind in ("caravan_raid", "caravan_player_battle") and len(details) == len(labels) + 1:
         labels = [*labels, "battle_log"]
     if kind in ("duel_round", "duel_flee_attempt") and len(details) == len(labels) + 1:

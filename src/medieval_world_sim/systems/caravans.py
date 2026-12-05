@@ -14,7 +14,7 @@ from itertools import accumulate
 from collections import OrderedDict
 
 from .caravan_combat import resolve_skirmish
-from .caravan_player_raids import PlayerRaidMixin
+from .caravan_player_raids import PlayerRaidMixin, BATTLE_MINUTES
 from .combat import DEFEAT_RECOVERY_MINUTES
 
 from ..catalog import CAPITAL, CITIES, GOODS, GEOGRAPHY_FINGERPRINT
@@ -54,14 +54,27 @@ class CaravanTrip:
     name: str
     guards: int
     cargo: tuple[tuple[str, int], ...]
+    pause: tuple[int, int, int] | None = None
+
+    def shift(self, minute):
+        if self.pause is None:
+            return 0
+        start, end, _ = self.pause
+        return max(0, min(minute, end) - start)
+
+    def traveling_minute(self, minute):
+        return minute - self.shift(minute)
+
+    def stopped(self, minute):
+        return self.pause is not None and self.pause[0] <= minute < self.pause[1]
 
     @property
     def arrival_minute(self) -> int:
-        return self.departure_minute + self.lane.duration
+        return self.departure_minute + self.lane.duration + (self.pause[1]-self.pause[0] if self.pause else 0)
 
     def position(self, minute: int):
         """Current logical hex and interpolation fraction of the next leg."""
-        elapsed = max(0, minute - self.departure_minute)
+        elapsed = max(0, self.traveling_minute(minute) - self.departure_minute)
         index = min(bisect_right(self.lane.leg_ends, elapsed), len(self.lane.path) - 1)
         point = self.lane.path[index]
         if index == len(self.lane.path) - 1:
@@ -82,6 +95,7 @@ class CaravanSystem(PlayerRaidMixin):
         self._geography = None
         self._lanes: tuple[CaravanLane, ...] = ()
         self._active_minute: int | None = None
+        self._active_pauses = ()
         self._active: tuple[CaravanTrip, ...] = ()
         # Multiplayer records the historical cutover minute in world_meta so
         # replay of a pre-9C.3 realm never retroactively introduces raids.
@@ -89,6 +103,7 @@ class CaravanSystem(PlayerRaidMixin):
         self.defense_epoch = -1
         # Only historical journal replay uses the former raid stake rules.
         self.legacy_raid_stakes = False
+        self.legacy_auto_raids = False
         # A private realm key salts raid schedules and swings in multiplayer.
         # Standalone simulations retain deterministic seed-based fixtures.
         self.raid_key = b""
@@ -150,21 +165,25 @@ class CaravanSystem(PlayerRaidMixin):
                       for i, good in enumerate(goods))
         identity = _number(GEOGRAPHY_FINGERPRINT, nonce)
         return CaravanTrip(f"caravan-{identity:016x}", lane, departure, tier, name,
-                           guards, cargo)
+                           guards, cargo, self.world.state.caravan_delays.get(f"caravan-{identity:016x}"))
 
     def active_trips(self, minute: int | None = None) -> tuple[CaravanTrip, ...]:
         now = self.world.minute if minute is None else minute
         lanes = self.lanes()
-        if now == self._active_minute:
+        pauses = tuple(sorted(self.world.state.caravan_delays.items()))
+        if now == self._active_minute and pauses == self._active_pauses:
             return self._available_trips(now)
         trips = []
         for lane in lanes:
             if now < lane.phase:
                 continue
             departure = lane.phase + (now - lane.phase) // lane.period * lane.period
-            if now < departure + lane.duration:
-                trips.append(self.trip(lane, departure))
-        self._active_minute, self._active = now, tuple(trips)
+            if now >= departure+lane.duration and (not pauses or now >= departure+lane.duration+BATTLE_MINUTES):
+                continue
+            trip = self.trip(lane, departure)
+            if now < trip.arrival_minute:
+                trips.append(trip)
+        self._active_minute, self._active, self._active_pauses = now, tuple(trips), pauses
         return self._available_trips(now)
 
     def raid_minute(self, trip):
@@ -193,6 +212,9 @@ class CaravanSystem(PlayerRaidMixin):
         return self._npc_raid_cache[trip.id]
 
     def raid_status(self, trip, minute):
+        battle = self.world.state.caravan_battles.get(trip.id)
+        if battle is not None:
+            return sum(hp > 0 for hp in battle["guards"].values()), True
         player = self.world.state.caravan_player_raid_results.get(trip.id)
         if player and player[1] <= minute:
             return player[2], player[3]
@@ -227,15 +249,16 @@ class CaravanSystem(PlayerRaidMixin):
             marker = [a + (b - a) * fraction
                       for a, b in zip(marker_center(point), marker_center(following))]
             motion = None
-            if point != following:
-                leg = bisect_right(trip.lane.leg_ends, self.world.minute - trip.departure_minute)
+            if point != following and not trip.stopped(self.world.minute):
+                shift = trip.shift(self.world.minute)
+                leg = bisect_right(trip.lane.leg_ends, self.world.minute - shift - trip.departure_minute)
                 motion = {"minute": self.world.minute,
-                          "end_minute": trip.departure_minute + trip.lane.leg_ends[leg],
+                          "end_minute": trip.departure_minute + shift + trip.lane.leg_ends[leg],
                           "target": marker_center(following)}
                 # One extra *visible* leg avoids a brief freeze at a hex
                 # boundary while the next authoritative event is in flight.
                 if leg + 1 < len(trip.lane.leg_ends) and index(trip.lane.path[leg+2]) in seen:
-                    motion["next"] = {"end_minute": trip.departure_minute + trip.lane.leg_ends[leg+1],
+                    motion["next"] = {"end_minute": trip.departure_minute + shift + trip.lane.leg_ends[leg+1],
                                       "target": marker_center(trip.lane.path[leg+2])}
             slots, escort = self._quote(actor, trip, seen)
             raid_minute = self.raid_minute(trip)
@@ -244,6 +267,7 @@ class CaravanSystem(PlayerRaidMixin):
                 "raid": raid_plan,
                 "raid_party": len(self._raid_orders(trip.id)),
                 "player_raid_resolved": trip.id in self.world.state.caravan_player_raid_results,
+                "in_battle": trip.id in self.world.state.caravan_battles,
                 "slots": slots, "escort": escort,
                 "id": trip.id, "name": trip.name, "tier": trip.tier,
                 "origin": city_name(trip.lane.origin),
@@ -272,7 +296,7 @@ class CaravanSystem(PlayerRaidMixin):
         # Pay for remaining physical distance, not the approach or waiting
         # time. A partial current leg counts proportionally; different terrain
         # speeds do not change the contracted distance rate.
-        elapsed = max(0, join - trip.departure_minute)
+        elapsed = max(0, trip.traveling_minute(join) - trip.departure_minute)
         index = bisect_right(trip.lane.leg_ends, elapsed)
         if index >= len(trip.lane.leg_ends):
             return 0
@@ -305,15 +329,16 @@ class CaravanSystem(PlayerRaidMixin):
         The player can head it off and wait instead of chasing stale markers.
         """
         now = self.world.minute
-        index = bisect_right(trip.lane.leg_ends, now - trip.departure_minute)
+        shift = trip.shift(now)
+        index = bisect_right(trip.lane.leg_ends, now - shift - trip.departure_minute)
         width = self.world.geography.width
         candidates = []
         for i in range(index, len(trip.lane.leg_ends)):
             point = trip.lane.path[i]
             if point[1] * width + point[0] not in seen:
                 break
-            enter = trip.departure_minute + (trip.lane.leg_ends[i-1] if i else 0)
-            leave = trip.departure_minute + trip.lane.leg_ends[i]
+            enter = trip.departure_minute + shift + (trip.lane.leg_ends[i-1] if i else 0)
+            leave = trip.departure_minute + shift + trip.lane.leg_ends[i]
             candidates.append((point, enter, leave))
         if not candidates:
             return None
@@ -339,7 +364,7 @@ class CaravanSystem(PlayerRaidMixin):
     def _quote(self, actor, trip, seen, *, scheduled=False):
         slots = self.slots(trip)
         plan = None
-        if slots and self._eligible(actor) and self.can_escort_side(actor, trip):
+        if slots and trip.id not in self.world.state.caravan_battles and self._eligible(actor) and self.can_escort_side(actor, trip):
             if scheduled:
                 plan = {"target": list(trip.lane.path[0]), "meet_minute": trip.departure_minute,
                         "walk_minutes": 0, "meet_minutes": trip.departure_minute - self.world.minute,
@@ -457,11 +482,18 @@ class CaravanSystem(PlayerRaidMixin):
     def _attach(self, actor, c):
         world = self.world
         trip = self._trip_for(c)
-        index = bisect_right(trip.lane.leg_ends, world.minute - trip.departure_minute)
+        index = bisect_right(trip.lane.leg_ends, trip.traveling_minute(world.minute) - trip.departure_minute)
         if (index >= len(trip.lane.leg_ends) or actor.destination is not None or
                 current_hex(world, actor) != trip.lane.path[index] or not self._eligible_at_join(actor)):
             self.abandon(actor.id)
             return
+        self._resume_escort(actor, c, trip)
+        world._emit("caravan_escort_joined", actor.id, trip.id)
+
+    def _resume_escort(self, actor, c, trip):
+        world = self.world
+        shift = trip.shift(world.minute)
+        index = bisect_right(trip.lane.leg_ends, world.minute - shift - trip.departure_minute)
         # Follow the actual convoy's current leg and subsequent road legs.
         # No teleport to another hex; prior legs are never revealed.
         if any(actor.id in war.present and war.status == "live"
@@ -470,7 +502,7 @@ class CaravanSystem(PlayerRaidMixin):
         start = trip.lane.leg_ends[index-1] if index else 0
         leg_ends = (start, *trip.lane.leg_ends[index:])
         travel = actor.travel
-        travel.departure_minute = trip.departure_minute + start
+        travel.departure_minute = trip.departure_minute + shift + start
         travel.route_hexes = trip.lane.path[index:]
         travel.route_durations = tuple(b-a for a,b in zip(leg_ends, leg_ends[1:]))
         travel.route_revealed_index = 0
@@ -478,8 +510,7 @@ class CaravanSystem(PlayerRaidMixin):
         travel.paused_target = travel.paused_city = None
         actor.destination = trip.lane.destination
         actor.arrival_minute = trip.arrival_minute
-        world.state.caravan_escorts[actor.id] = replace(c, phase="escorting")
-        world._emit("caravan_escort_joined", actor.id, trip.id)
+        world.state.caravan_escorts[actor.id] = replace(c, phase="escorting", arrival_minute=trip.arrival_minute)
 
     def _eligible_at_join(self, actor):
         try:
@@ -491,6 +522,8 @@ class CaravanSystem(PlayerRaidMixin):
     def abandon(self, actor_id):
         world = self.world
         c = world.state.caravan_escorts.get(actor_id)
+        if c is not None and c.phase == "fighting":
+            raise ActionError("Finish the caravan battle first")
         if not c:
             raise ActionError("No caravan escort to abandon")
         actor = world._actor(actor_id)
@@ -506,7 +539,7 @@ class CaravanSystem(PlayerRaidMixin):
     def pending_raids(self, start, end):
         trips = {}
         for c in (*self.world.state.caravan_escorts.values(), *self.world.state.caravan_raid_orders.values()):
-            if c.trip_id not in trips and c.trip_id not in self.world.state.caravan_player_raid_results:
+            if c.trip_id not in trips and c.trip_id not in self.world.state.caravan_player_raid_results and c.trip_id not in self.world.state.caravan_battles:
                 trips[c.trip_id] = self._trip_for(c)
         return {moment for trip in trips.values()
                 if (moment := self.raid_minute(trip)) is not None and start < moment <= end}
@@ -537,7 +570,7 @@ class CaravanSystem(PlayerRaidMixin):
             if self.raid_minute(trip) == minute:
                 groups.setdefault(trip, [])
         for trip, assignments in sorted(groups.items(), key=lambda item: item[0].id):
-            if trip.id in world.state.caravan_raid_results or trip.id in world.state.caravan_player_raid_results:
+            if trip.id in world.state.caravan_raid_results or trip.id in world.state.caravan_player_raid_results or trip.id in world.state.caravan_battles:
                 continue
             players = [world.actors[actor_id] for actor_id, c in assignments if c.phase == "escorting"]
             result = resolve_skirmish(world, trip, players)
@@ -604,8 +637,8 @@ class CaravanSystem(PlayerRaidMixin):
         for actor_id, c in self.world.state.caravan_escorts.items():
             actor = self.world.actors.get(actor_id)
             if (not actor or not isinstance(c, EscortContract) or actor.kind != "human"
-                    or c.phase not in ("pending", "escorting") or type(c.reward) is not int
-                    or c.reward <= 0 or actor.destination is None
+                    or c.phase not in ("pending", "escorting", "fighting") or type(c.reward) is not int
+                    or c.reward <= 0 or (actor.destination is None) != (c.phase == "fighting")
                     or c.arrival_minute <= self.world.minute or c.walk_end > c.join_minute
                     or c.join_minute >= c.arrival_minute):
                 raise AssertionError("Invalid caravan commitment")
@@ -621,14 +654,19 @@ class CaravanSystem(PlayerRaidMixin):
                 if (c.join_minute <= self.world.minute or actor.arrival_minute != c.join_minute
                         or not actor.travel.route_hexes or actor.travel.route_hexes[-1] != c.rendezvous):
                     raise AssertionError("Invalid rendezvous journey")
+            elif c.phase == "fighting":
+                if trip.id not in self.world.state.caravan_battles or current_hex(self.world, actor) != trip.position(self.world.minute)[0]:
+                    raise AssertionError("Invalid paused caravan escort")
             else:
-                index = bisect_right(trip.lane.leg_ends, c.join_minute - c.departure)
+                # After a battle, attached escorts resume at the paused leg.
+                route_minute = max(c.join_minute, trip.pause[1] if trip.pause else c.join_minute)
+                index = bisect_right(trip.lane.leg_ends, trip.traveling_minute(route_minute) - c.departure)
                 leg_start = trip.lane.leg_ends[index-1] if index else 0
                 ends = (leg_start, *trip.lane.leg_ends[index:])
                 if (not c.join_minute <= self.world.minute
                         or actor.destination != c.destination
                         or actor.arrival_minute != c.arrival_minute
-                        or actor.travel.departure_minute != c.departure + leg_start
+                        or actor.travel.departure_minute != c.departure + trip.shift(route_minute) + leg_start
                         or actor.travel.route_hexes != trip.lane.path[index:]
                         or actor.travel.route_durations != tuple(b-a for a,b in zip(ends,ends[1:]))
                         or current_hex(self.world, actor) != trip.position(self.world.minute)[0]):

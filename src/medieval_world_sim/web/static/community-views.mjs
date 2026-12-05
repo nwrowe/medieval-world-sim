@@ -291,7 +291,10 @@ export function createCommunityViews(ctx) {
         result.outcome === "opponent_fled" ? "Opponent retreated" : "Retreated"
       ) : "No active duel";
       const opponent = result && (state.users || []).find(u => u.id === result.opponent_id);
-      const text = result ? (result.outcome === "won" ?
+      const text = result?.caravan ? (result.outcome === "won" ?
+        "Caravan defeated · " + money(result.gold) + " earned" :
+        result.outcome === "fled" ? "You withdrew from the raid." : "The caravan held the field.") :
+        result ? (result.outcome === "won" ?
         (result.war_id ? 'War victory · +' + (result.war_honor || 0) +
           ' Honor. Opponent routed.' :
           'You claimed ' + money(result.gold) + ' from ' +
@@ -314,6 +317,38 @@ export function createCommunityViews(ctx) {
           result.xp + " combat XP" : "", '<ol class="combat-log">' + logs + '</ol>');
     }
     const defending = duel.role === "defender";
+    if (duel.caravan) {
+      const targets = duel.targets || [];
+      const living = targets.filter(t => t.hp > 0);
+      const selected = living.find(t => t.id === ctx.getCaravanRaidTarget?.()) || living[0];
+      const blocked = pending || p.hp <= 0 || duel.turns_remaining <= 0 || duel.withdrawn || !selected;
+      const mainSwing = (state.combat_moves || []).find(m => m.move === "strike");
+      const targetOptions = living.map(t => '<option value="' + esc(t.id) + '"' +
+        (selected?.id === t.id ? ' selected' : '') + '>' + esc(t.name) + ' · ' +
+        esc(t.hp) + '/' + esc(t.max_hp) + ' HP</option>').join("");
+      const targetRows = targets.map(t => '<div><strong>' + esc(t.name) + '</strong>' +
+        progress(t.hp,t.max_hp) + '<span>' + esc(t.hp) + '/' + esc(t.max_hp) + ' HP</span></div>').join("");
+      const casts = (state.magic_nodes || []).filter(n => n.unlocked && n.active && n.tier > 0).map(n => {
+        const cost = state.magic_stamina_cost + (["enchantment","divination"].includes(n.school) ? (mainSwing?.stamina || 0) : 0);
+        return button(n.title, 'data-ui="duel-cast" data-node="' + esc(n.node_id) + '"' +
+          disabled(blocked || p.mana < n.mana_cost || p.stamina < cost), "secondary");
+      }).join("");
+      return heading("", "Combat · " + duel.opponent_name, "") +
+        '<div class="combat-vitals">' +
+        panel(state.name, "", progress(p.hp,p.max_hp) + '<p>' + p.hp + '/' + p.max_hp + ' HP · ' + p.mana + '/' + p.max_mana + ' mana</p>') +
+        panel("Defenders", "", targetRows) + '</div>' +
+        panel("Choose your move", "", '<label for="caravan-raid-target">Target</label> ' +
+          '<select class="field" id="caravan-raid-target"' + disabled(blocked) + '>' + targetOptions + '</select>' +
+          '<div class="combat-actions">' + (state.combat_moves || []).map(option =>
+          button(option.label, 'data-ui="duel-swing" data-move="' + esc(option.move) + '"' +
+          disabled(blocked || !option.available), option.move === "strike" ? "gold" : "secondary")).join("") +
+          button("Guard", 'data-ui="duel-guard"' + disabled(blocked || p.stamina < state.guard_stamina_cost), "secondary") +
+          button("Flee", 'data-ui="duel-flee"' + disabled(pending || p.hp <= 0 || duel.withdrawn || duel.turns_remaining <= 0), "secondary") + '</div>' +
+          (casts ? '<div class="combat-actions">' + casts + '</div>' : '') +
+          '<p>Turns remaining: ' + esc(duel.turns_remaining) + '</p>') +
+        '<div class="combat-round-chronicle">' + panel("Round-by-round chronicle", "", '<ol class="combat-log">' +
+        duel.log.map(line => '<li>' + esc(line) + '</li>').join("") + '</ol>') + '</div>';
+    }
     const learned = state.magic_nodes.filter(n => n.unlocked && n.active && n.tier > 0);
     const mainSwing = (state.combat_moves || []).find(m => m.move === "strike");
     const casts = learned.map(n => {

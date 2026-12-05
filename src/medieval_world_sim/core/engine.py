@@ -335,6 +335,10 @@ class WorldEngine:
         self.caravans.abandon_player_raid(actor_id)
 
     @atomic_action
+    def caravan_raid_turn(self, actor_id: str, target_id: str, move: str, node_id: str) -> dict:
+        return self.caravans.raid_turn(actor_id, target_id, move, node_id)
+
+    @atomic_action
     def advance(self, minutes: int) -> None:
         return self.travel.advance(minutes)
 
@@ -708,6 +712,8 @@ class WorldEngine:
 
     @atomic_action
     def flee_duel(self, attacker_id: str) -> dict:
+        if self.caravans.battle_for(attacker_id):
+            return self.caravans.flee_battle(attacker_id)
         return self.duel_system.flee(attacker_id)
 
     @atomic_action
@@ -853,6 +859,9 @@ class WorldEngine:
                     and action not in ("duel_turn", "flee_duel",
                                        "send_chat", "create_chat_room")):
                 raise ActionError("Finish your current duel first")
+            if (self.caravans.battle_for(principal_id) and
+                    action not in ("caravan_raid_turn", "flee_duel", "send_chat", "create_chat_room")):
+                raise ActionError("Finish the caravan battle first")
             previous_id = self._current_action_id
             self._current_action_id = action_id
             try:

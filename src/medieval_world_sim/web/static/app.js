@@ -80,6 +80,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   ];
   let state = null;
   let duelPreviewTarget = null;
+  let caravanRaidTarget = null;
+  let caravanRaidMarkup = null;
   let lineageCatalog = [];
   let tab = "character";
   const pageHistory = [];
@@ -369,7 +371,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function isPersonalBusy() {
     return pending || !state || !state.started || state.player.hp <= 0 ||
-      state.player.defeated_until != null || Boolean(state.duel);
+      state.player.defeated_until != null || Boolean(state.duel) || state.world_map?.escort?.phase === "fighting";
   }
   function isBusy() { return isPersonalBusy() || Boolean(state?.player?.destination); }
   function button(text, attrs = "", variant = "") {
@@ -647,7 +649,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       // Action responses already carry full map and University projections.
       mapTravelSettlePending = false;
       universityNeedsRefresh = false;
-      if (body && ["start_duel", "engage_duel", "duel_turn", "flee_duel"].includes(body.action)) {
+      if (body && ["start_duel", "engage_duel", "duel_turn", "caravan_raid_turn", "flee_duel"].includes(body.action)) {
         tab = "duel";
         if (body.action === "engage_duel") duelPreviewTarget = null;
       }
@@ -1076,6 +1078,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       esc("Under attack by " + state.duel.opponent_name +
         " · your character automatically counterattacks. Open to watch or flee.") +
       '" aria-label="Under attack · open combat">' +
+       '<span aria-hidden="true">⚔</span><strong>Under attack</strong></button>' :
+      state.world_map?.escort?.phase === "fighting" ?
+      '<button class="cooldown-chip activity-clickable activity-combat" type="button" data-activity-key="combat" data-ui="activity-travel">' +
       '<span aria-hidden="true">⚔</span><strong>Under attack</strong></button>' : "";
     const roomRemaining = state.tavern?.room_boost_remaining || 0;
     const room = roomRemaining > 0 ?
@@ -1216,7 +1221,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     "Guild", "Progression", "Other"];
   function chronicleEvents() {
     const query = chronicleQuery.trim().toLowerCase();
-    return groupChronicle(caravanChronicleEvents(state.events, state.caravan_notices)).filter(event =>
+    return groupChronicle(caravanChronicleEvents(state.events, state.caravan_notices).filter(e => !["caravan_defensive_hit", "caravan_raid_move"].includes(e.kind))).filter(event =>
       (chronicleCategory === "all" || event.category === chronicleCategory) &&
       (!query || [event.text, event.kind, event.category,
         ...(event.actions || []).map(action => action.text)].some(value =>
@@ -1309,7 +1314,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     renderedChronicleFilterKey = chronicleFilterKey();
   }
   function activityPanel(showTitle = true) {
-    const body = chronicleItems(groupChronicle((state.events || []).slice(0, 12)));
+    const body = chronicleItems(groupChronicle((state.events || []).filter(e => !["caravan_defensive_hit", "caravan_raid_move"].includes(e.kind)).slice(0, 12)));
     return showTitle ? panel("Chronicle", "", body) :
       '<section class="panel chronicle-panel">' + body + '</section>';
   }
@@ -1346,6 +1351,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getPeopleQuery: () => peopleQuery,
       getSearchScope: () => searchScope,
       getDuelPreviewTarget: () => duelPreviewTarget,
+      getCaravanRaidTarget: () => caravanRaidTarget,
       getMultiMode: () => multiMode,
       getSelectedCharacterId: () => selectedCharacterId,
       getPending: () => pending,
@@ -1576,7 +1582,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         state.next_world_tick_seconds = update.next_world_tick_seconds;
         clockSyncedAt = Date.now();
       }
-      if ("duel" in update) state.duel = update.duel;
+      if ("duel" in update) {
+        if (update.duel?.caravan && !state.duel?.caravan) {
+          tab = "duel";
+          caravanRaidTarget = null;
+          caravanRaidMarkup = null;
+        }
+        state.duel = update.duel;
+      }
       if ("last_duel" in update) state.last_duel = update.last_duel;
       if ("course_active" in update && state.training_hall) {
         const priorCourse = state.training_hall.active;
@@ -1730,7 +1743,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
     if (tab === "duel" || (state.duel && state.duel.role === "attacker")) {
       const content = document.getElementById("main-content");
-      if (content) content.innerHTML = renderDuel();
+      if (content) {
+        const markup = renderDuel();
+        if (!state.duel?.caravan || caravanRaidMarkup !== markup) {
+          content.innerHTML = markup;
+          caravanRaidMarkup = state.duel?.caravan ? markup : null;
+        }
+      }
     }
     if (tab === "people") {
       refreshPeopleSearch();
@@ -2147,6 +2166,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       } else if (!pending) action("change_appearance", {appearance: values}, null);
       return;
     }
+    if (event.target.id === "caravan-raid-target") {
+      caravanRaidTarget = event.target.value;
+      caravanRaidMarkup = renderDuel();
+      return;
+    }
     if (event.target.id === "chronicle-category") {
       chronicleCategory = event.target.value;
       chronicleVisibleCount = 50;
@@ -2543,7 +2567,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           const contact = state.world_map.caravans.find(c=>c.id===element.dataset.caravanId);
           if (!contact?.raid) break;
           requestConfirmation({title:"Commit to caravan raid?",
-            description:"Intercept the caravan and attack automatically with the raid party. Combat may injure you.",
+            description:"Intercept the caravan with the raid party.",
             button:"Commit to raid",command:"raid_caravan",params:{caravan_id:contact.id},success:null});
           hexIntent = travelIntent = null;
           selectedCaravanId = contact.id;
@@ -2752,13 +2776,28 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         break;
       }
       case "duel-swing":
+        if (state.duel?.caravan) {
+          const target_id = document.getElementById("caravan-raid-target")?.value;
+          if (target_id) action("caravan_raid_turn", {target_id, move:element.dataset.move, node_id:""}, null);
+          break;
+        }
         action("duel_turn", { move: element.dataset.move, node_id: "" },
           "Attack resolved"); break;
       case "duel-strike":
         action("duel_turn", { move: "strike", node_id: "" }, "Strike resolved"); break;
       case "duel-guard":
+        if (state.duel?.caravan) {
+          const target_id = document.getElementById("caravan-raid-target")?.value;
+          if (target_id) action("caravan_raid_turn", {target_id, move:"guard", node_id:""}, null);
+          break;
+        }
         action("duel_turn", { move: "guard", node_id: "" }, "Guard resolved"); break;
       case "duel-cast":
+        if (state.duel?.caravan) {
+          const target_id = document.getElementById("caravan-raid-target")?.value;
+          if (target_id) action("caravan_raid_turn", {target_id, move:"cast", node_id:node}, null);
+          break;
+        }
         action("duel_turn", { move: "cast", node_id: node }, "Spell cast"); break;
       case "duel-flee":
         action("flee_duel", {}, "You escaped the duel"); break;

@@ -76,7 +76,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             participants = (
                 (data.get("maker_id"), data.get("recipient_id"))
                 if event.kind in TRADE_EVENTS else
-                (data.get("actor_id"),) if event.kind in ("caravan_raid", "caravan_player_battle") else
+                (data.get("actor_id"),) if event.kind in ("caravan_raid", "caravan_player_battle", "caravan_defensive_hit", "caravan_raid_move") else
                 (data.get("attacker_id"), data.get("defender_id"),
                  data.get("winner_id"), data.get("loser_id"))
                 if event.kind in COMBAT_EVENTS else
@@ -155,9 +155,11 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
         # playback samples. The latest server snapshot stays authoritative.
         hits = ()
         if event.kind in ("caravan_raid", "caravan_player_battle"):
-            if info.get("actor_id") == actor_id and info.get("side", "escort") == "escort":
+            if not info.get("interactive") and info.get("actor_id") == actor_id and info.get("side", "escort") == "escort":
                 hits = [strike for strike in info.get("battle_log", ())
                         if strike["target"] == actor_id and strike["damage"] > 0]
+        elif event.kind == "caravan_defensive_hit" and info.get("actor_id") == actor_id:
+            hits = [info["strike"]]
         elif event.kind in ("duel_round", "duel_flee_attempt") and info.get("defender_id") == actor_id:
             hits = info.get("defender_hits", ())
         if hits:
@@ -198,6 +200,10 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             "role": duel_role,
             "max_rounds": 10 if w.actors[duel.defender_id].kind == "human" else None,
         }
+    if active_duel is None:
+        active_duel = w.caravans.battle_view(actor_id, public_names)
+        if active_duel:
+            active_duel["log"] = _named_duel_log(active_duel["log"], public_names)
     def visual_profile(character):
         return {"lineage": character.lineage, "appearance": appearance_for(character),
                 "worn": {slot: w.gear[gid].kind for slot, gid in character.equipped.items()
@@ -205,7 +211,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
     characters = [{
         "visual": visual_profile(actor),
         "id": actor_id, "name": name, "city": actor.city,
-        "destination": ("caravan" if (actor.id in w.state.caravan_escorts or actor.id in w.state.caravan_raid_orders) else actor.destination), "level": actor.level,
+        "destination": ("caravan" if actor.destination is not None and (actor.id in w.state.caravan_escorts or actor.id in w.state.caravan_raid_orders) else actor.destination), "level": actor.level,
         "kind": "human", "hp": actor.hp, "max_hp": actor.max_hp,
         "can_attack": False, "recovering_minutes": max(0, (actor.defeated_until or 0) - now),
     }]
@@ -235,7 +241,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             characters.append({
                 "visual": visual_profile(other),
                 "id": other.id, "name": human_name, "city": other.city,
-                "destination": ("caravan" if (other.id in w.state.caravan_escorts or other.id in w.state.caravan_raid_orders) else other.destination),
+                "destination": ("caravan" if other.destination is not None and (other.id in w.state.caravan_escorts or other.id in w.state.caravan_raid_orders) else other.destination),
                 "level": other.level, "kind": "human",
                 "hp": other.hp, "max_hp": other.max_hp,
                 "can_attack": (
@@ -414,7 +420,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
             "appearance": appearance_for(actor),
             "lineage_trait_unlocked": active_trait(actor),
             "discovered_cities": sorted(actor.discovered_cities),
-            "city": actor.city, "destination": ("caravan" if (actor.id in w.state.caravan_escorts or actor.id in w.state.caravan_raid_orders) else actor.destination),
+            "city": actor.city, "destination": ("caravan" if actor.destination is not None and (actor.id in w.state.caravan_escorts or actor.id in w.state.caravan_raid_orders) else actor.destination),
             "arrival_minute": actor.arrival_minute,
             "hex_target": (list(actor.travel.hex_target)
                            if actor.travel.hex_target is not None else None),

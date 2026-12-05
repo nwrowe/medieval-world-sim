@@ -112,6 +112,12 @@ def player_map_marker(world, actor) -> dict:
     The server's integer-minute hex, discovery and arrival rules are unchanged.
     At most one extra already-known leg bridges a delayed clock event.
     """
+    contract = world.state.caravan_escorts.get(actor.id)
+    if contract and contract.phase == "fighting":
+        trip = world.caravans._trip_for(contract)
+        point, following, fraction = trip.position(world.minute)
+        marker = [a+(b-a)*fraction for a,b in zip(marker_center(point),marker_center(following))]
+        return {"marker_position":marker,"marker_motion":None}
     marker = marker_center(current_hex(world, actor))
     motion = None
     travel = actor.travel

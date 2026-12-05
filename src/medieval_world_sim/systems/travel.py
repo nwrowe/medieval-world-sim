@@ -236,6 +236,8 @@ class TravelSystem:
         return self.plan_hex_journey(actor, target)[0]
 
     def ensure_available(self, actor):
+        if self.world.caravans.battle_for(actor.id):
+            raise ActionError("Finish the caravan battle before traveling")
         if actor.destination is not None:
             raise ActionError("Stop or finish your current journey first")
         if actor.hp <= 0 or actor.defeated_until is not None:
@@ -341,6 +343,20 @@ class TravelSystem:
 
     def advance(self, minutes: int) -> None:
         self.world._nonnegative(minutes, "minutes")
+        end = self.world.minute + minutes
+        # Interactive encounters change arrival boundaries. Split only at
+        # starts and timeouts to recompute the remaining journey schedule.
+        if self.world.caravans.legacy_auto_raids:
+            return self._advance_segment(minutes)
+        while self.world.minute < end:
+            cut = min([end, *self.world.caravans.player_raid_boundaries(self.world.minute, end),
+                       *(b["deadline"] for b in self.world.state.caravan_battles.values()
+                         if self.world.minute < b["deadline"] <= end)])
+            self._advance_segment(cut-self.world.minute)
+        if minutes == 0:
+            self._advance_segment(0)
+
+    def _advance_segment(self, minutes: int) -> None:
         start_minute = self.world.minute
         end = self.world.minute + minutes
         # Refill each hourly boundary; record arrivals at their actual times.
@@ -412,6 +428,7 @@ class TravelSystem:
                 reveal_travel_progress(self.world, actor)
         self.world.curriculum_system.settle(end)
         self._regenerate(regen_start, end)
+        self.world.caravans.resolve_battle_timeouts()
         self.world.caravans.prune_raids(end)
         self.world.caravans.prune_player_raids(end)
         self.world.war_system.settle(start_minute, end)
@@ -426,6 +443,8 @@ class TravelSystem:
         interval = HEALTH_REGEN_MINUTES
         health_ticks = end // interval - start_minute // interval
         for actor in self.world.actors.values():
+            if self.world.caravans.battle_for(actor.id):
+                continue
             until = self.world.state.tavern_room_until.get(actor.id, 0)
             extra_stamina = bonus_ticks(start_minute, end, until, STAMINA_REGEN_MINUTES)
             extra_mana = bonus_ticks(start_minute, end, until, MANA_REGEN_MINUTES)

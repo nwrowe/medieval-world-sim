@@ -1,17 +1,20 @@
 """9C.4: physically coordinated player raids; no remote participation or minted loot."""
 from bisect import bisect_right
 from collections import defaultdict
-
-from ..core.entities import CaravanRaidOrder
+from dataclasses import replace
+from ..core.entities import Actor, CaravanRaidOrder
 from ..core.exploration import current_hex, nearby_indices, sight_radius
 from ..equipment import effective_attack, effective_defense
 from ..errors import ActionError
-from .combat import ARMOR_SLOTS, DEFEAT_RECOVERY_MINUTES
-from .caravan_combat import resolve_skirmish
+from .combat import ARMOR_SLOTS, DEFEAT_RECOVERY_MINUTES, GUARD_STAMINA
+from .duels import MAGIC_STAMINA_COST
+from .caravan_combat import SkirmishResult, battle_roll, resolve_skirmish
 
 RAID_COOLDOWN = 60
 PAIR_WINDOW = 1440
 RECRUIT_MINUTES = 3
+BATTLE_MINUTES = 60
+MAX_TURNS = 10
 
 
 def power(world, actor):
@@ -83,7 +86,7 @@ class PlayerRaidMixin:
         if (not self._eligible(actor) or actor.gold < stake or
                 actor.stamina < 10 or state.caravan_raid_cooldowns.get(actor.id,0) > now or
                 actor.id in sides or self._allied(actor.id,[aid for aid,s in sides.items() if s == "escort"]) or
-                len(orders) >= trip.tier+1 or trip.id in state.caravan_player_raid_results):
+                len(orders) >= trip.tier+1 or trip.id in state.caravan_battles or trip.id in state.caravan_player_raid_results):
             return None
         index = bisect_right(trip.lane.leg_ends, now-trip.departure_minute)
         towns = {(town.x,town.y) for town in w.geography.settlements}
@@ -217,62 +220,316 @@ class PlayerRaidMixin:
             repeated = any(state.caravan_pvp_pairs.get(pair,0)>minute for pair in pairs)
             for pair in pairs:
                 state.caravan_pvp_pairs[pair]=minute+PAIR_WINDOW
+            if not self.legacy_auto_raids:
+                self._begin_battle(trip, attackers, defenders, guards, attack_strength,
+                                   npc_strength, defense_strength, repeated)
+                continue
             result = resolve_skirmish(w,trip,defenders,player_raiders=attackers,guard_count=guards)
-            state.caravan_player_raid_results[trip_id]=(trip.arrival_minute,minute,result.guards,result.survived)
-            treasury = w.cities[trip.lane.origin]
-            # Active player defenders never increase the NPC-backed loot pool:
-            # an alt sacrificing itself cannot manufacture a larger prize.
-            raid_factor = fairness(npc_strength,attack_strength)
-            defend_factor = fairness(attack_strength,defense_strength)
-            if repeated:
-                raid_factor //= 2
-                defend_factor = 0
-            stakes = 0
-            for a in attackers:
-                order = state.caravan_raid_orders.pop(a.id)
-                if not self.legacy_raid_stakes or (not result.survived and a.hp>0):
-                    # Refund any remaining escrow from before free raids.
-                    a.gold += order.stake
-                else:
-                    stakes += order.stake
-                state.caravan_raid_cooldowns[a.id] = minute+RAID_COOLDOWN
-            if result.survived:
-                if self.legacy_raid_stakes:
-                    shares = allocate(stakes*defend_factor//100,defenders,result.contributions)
-                    treasury.gold += stakes-sum(shares.values())
-                else:
-                    # Preserve the old maximum defense reward, paid by the merchant's
-                    # origin treasury rather than charging would-be raiders.
-                    pool = min(treasury.gold, len(attackers)*(2*trip.tier+1)*defend_factor//100)
-                    shares = allocate(pool,defenders,result.contributions)
-                    treasury.gold -= sum(shares.values())
+            self._settle_battle(trip, attackers, defenders, guards, result,
+                                attack_strength, npc_strength, defense_strength, repeated)
+
+    def _settle_battle(self, trip, attackers, defenders, guards, result,
+                       attack_strength, npc_strength, defense_strength, repeated,
+                       *, interactive=False, withdrawn=()):
+        w = self.world
+        state = w.state
+        minute = w.minute
+        trip_id = trip.id
+        state.caravan_player_raid_results[trip_id]=(trip.arrival_minute,minute,result.guards,result.survived)
+        treasury = w.cities[trip.lane.origin]
+        # Active player defenders never increase the NPC-backed loot pool:
+        # an alt sacrificing itself cannot manufacture a larger prize.
+        raid_factor = fairness(npc_strength,attack_strength)
+        defend_factor = fairness(attack_strength,defense_strength)
+        if repeated:
+            raid_factor //= 2
+            defend_factor = 0
+        stakes = 0
+        for a in attackers:
+            order = state.caravan_raid_orders.pop(a.id, None)
+            stake = order.stake if order else 0
+            if not self.legacy_raid_stakes or (not result.survived and a.hp>0):
+                # Refund any remaining escrow from before free raids.
+                a.gold += stake
             else:
-                treasury.gold += stakes
-                pool = min(treasury.gold,self._loot_cap(trip)*raid_factor//100)
-                shares = allocate(pool,attackers,result.contributions)
+                stakes += stake
+            if a.id not in withdrawn:
+                state.caravan_raid_cooldowns[a.id] = minute+RAID_COOLDOWN
+        if result.survived:
+            if self.legacy_raid_stakes:
+                shares = allocate(stakes*defend_factor//100,defenders,result.contributions)
+                treasury.gold += stakes-sum(shares.values())
+            else:
+                # Preserve the old maximum defense reward, paid by the merchant's
+                # origin treasury rather than charging would-be raiders.
+                pool = min(treasury.gold, len(attackers)*(2*trip.tier+1)*defend_factor//100)
+                shares = allocate(pool,defenders,result.contributions)
                 treasury.gold -= sum(shares.values())
-            for a in attackers+defenders:
-                amount = shares.get(a.id,0)
-                a.gold += amount
-                data = result.contributions[a.id]
-                defeated = a.hp<=0
-                side = "raid" if a in attackers else "escort"
-                factor = raid_factor if side=="raid" else defend_factor
-                w._emit("caravan_player_battle",a.id,trip.id,trip.name,side,result.survived,defeated,
-                        len(attackers),len(defenders),guards,result.guards,result.rounds,
-                        data["damage"],data["taken"],data["stamina"],amount,factor,repeated,
-                        *((result.log,) if minute > self.defense_epoch else ()))
-                if defeated:
-                    a.defeated_until = minute+DEFEAT_RECOVERY_MINUTES
-                if side=="escort" and (defeated or not result.survived):
-                    self._fail(a.id,"defeated" if defeated else "destroyed")
-            if not result.survived:
-                for aid,c in list(state.caravan_escorts.items()):
-                    if c.trip_id==trip_id:
-                        self._fail(aid,"destroyed")
+        else:
+            treasury.gold += stakes
+            pool = min(treasury.gold,self._loot_cap(trip)*raid_factor//100)
+            shares = allocate(pool,[a for a in attackers if a.id not in withdrawn],result.contributions)
+            treasury.gold -= sum(shares.values())
+        for a in attackers+defenders:
+            amount = shares.get(a.id,0)
+            a.gold += amount
+            data = result.contributions[a.id]
+            defeated = a.hp<=0 and a.id not in withdrawn
+            side = "raid" if a in attackers else "escort"
+            factor = raid_factor if side=="raid" else defend_factor
+            w._emit("caravan_player_battle",a.id,trip.id,trip.name,side,result.survived,defeated,
+                    len(attackers),len(defenders),guards,result.guards,result.rounds,
+                    data["damage"],data["taken"],data["stamina"],amount,factor,repeated,
+                    *((result.log, True, a.id in withdrawn) if interactive else (result.log,) if minute > self.defense_epoch else ()))
+            if defeated:
+                a.defeated_until = minute+DEFEAT_RECOVERY_MINUTES
+            if side=="escort" and (defeated or not result.survived):
+                self._fail(a.id,"defeated" if defeated else "destroyed")
+        if not result.survived:
+            for aid,c in list(state.caravan_escorts.items()):
+                if c.trip_id==trip_id:
+                    self._fail(aid,"destroyed")
+
+
+    def battle_for(self, actor_id):
+        return next((b for b in self.world.state.caravan_battles.values()
+                     if (actor_id in b["attackers"] and actor_id not in b["withdrawn"]) or actor_id in b["defenders"]), None)
+
+    def _begin_battle(self, trip, attackers, defenders, guards, attack_power, npc_power, defense_power, repeated):
+        w = self.world
+        state = w.state
+        now = w.minute
+        battle = {"trip_id": trip.id, "origin": trip.lane.origin, "destination": trip.lane.destination,
+                  "departure": trip.departure_minute, "start": now, "deadline": now+BATTLE_MINUTES,
+                  "attackers": [a.id for a in attackers], "defenders": [d.id for d in defenders],
+                  "guards": {f"{trip.id}:guard:{i}": 14+4*trip.tier for i in range(guards)},
+                  "guards_before": guards, "attack_power": attack_power, "npc_power": npc_power,
+                  "defense_power": defense_power, "repeated": repeated, "round": 0, "log": [],
+                  "turns": {a.id: 0 for a in attackers}, "withdrawn": [],
+                  "wards": {a.id: a.magic.ward_charge for a in attackers},
+                  "contributions": {a.id: {"damage": 0, "taken": 0, "stamina": 0}
+                                    for a in attackers+defenders}}
+        state.caravan_battles[trip.id] = battle
+        state.caravan_delays[trip.id] = (now, now+BATTLE_MINUTES, trip.arrival_minute)
+        self._active_minute = None
+        # Orders for raiders have arrived. Refund any old escrow; the battle
+        # record owns participation separately from travel commitments.
+        for a in attackers:
+            order = state.caravan_raid_orders.pop(a.id)
+            a.gold += order.stake
+            a.magic.ward_charge = 0
+            state.last_duels.pop(a.id, None)
+        # Pending approaches cannot attach to a stopped, contested wagon.
+        for aid, c in list(state.caravan_escorts.items()):
+            if c.trip_id != trip.id:
+                continue
+            if c.phase != "escorting":
+                self._fail(aid, "raid interrupted rendezvous")
+                continue
+            w.travel._stop(aid)
+            a = w.actors[aid]
+            a.travel.paused_city = a.travel.paused_target = None
+            state.caravan_escorts[aid] = replace(c, phase="fighting", arrival_minute=trip.arrival_minute+BATTLE_MINUTES)
+        if trip.id in state.caravan_sides:
+            _, history = state.caravan_sides[trip.id]
+            state.caravan_sides[trip.id] = (trip.arrival_minute+BATTLE_MINUTES, history)
+        if not any(t.hp > 0 for t in self._targets(battle)):
+            self._finish_battle(battle, survived=False)
+
+    def _battle_trip(self, battle):
+        lane = next(l for l in self.lanes() if (l.origin,l.destination)==(battle["origin"],battle["destination"]))
+        return self.trip(lane,battle["departure"])
+
+    def _targets(self, battle):
+        w = self.world
+        trip = self._battle_trip(battle)
+        guards = []
+        for aid, hp in battle["guards"].items():
+            a = Actor(aid, "npc", gold=0)
+            a.strength = a.defense = 2+trip.tier
+            a.max_hp, a.hp = 14+4*trip.tier, hp
+            guards.append(a)
+        return guards + [w.actors[aid] for aid in battle["defenders"]]
+
+    def _raid_record(self, battle, actor, target, weapon, cost, damage, critical=False, outcome=None):
+        damage = max(0, damage)
+        strike = {"round": battle["round"], "attacker": actor.id, "target": target.id,
+                  "weapon": weapon, "outcome": outcome or ("hit" if damage else "miss"),
+                  "damage": damage, "critical": critical, "remaining_hp": target.hp,
+                  "max_hp": target.max_hp, "stamina": cost}
+        battle["log"].append(strike)
+        for aid, key, value in ((actor.id,"damage",damage), (actor.id,"stamina",cost),
+                                (target.id,"taken",damage)):
+            if aid in battle["contributions"]:
+                battle["contributions"][aid][key] += value
+        # Immediate defender HUD feedback; the final report retains the same
+        # full log without replaying these hits a second time.
+        if target.id in battle["defenders"] and damage:
+            self.world._emit("caravan_defensive_hit", target.id, battle["trip_id"], strike)
+        if target.id in battle["guards"]:
+            battle["guards"][target.id] = target.hp
+
+    def _counter(self, battle, target, attacker, protection=0):
+        if target.hp <= 0:
+            return
+        label, slot, _ = self.world.combat.melee_option(target, "dagger" if not target.equipped.get("weapon") and target.equipped.get("secondary") else "strike")
+        before = attacker.hp
+        raw, critical = self.world.combat.duel_strike(target, attacker, slot or "unarmed")
+        damage = min(before, max(0, raw-protection-battle["wards"].get(attacker.id,0)))
+        attacker.hp = before-damage
+        battle["wards"][attacker.id] = 0
+        self._raid_record(battle,target,attacker,label,0,damage,critical)
+
+    def raid_turn(self, actor_id, target_id, move, node_id):
+        w = self.world
+        battle = self.battle_for(actor_id)
+        if not battle or actor_id not in battle["attackers"] or actor_id in battle["withdrawn"]:
+            raise ActionError("No active caravan raid")
+        a = w.actors[actor_id]
+        if a.hp <= 0 or battle["turns"][actor_id] >= MAX_TURNS:
+            raise ActionError("No attacks remaining")
+        target = next((t for t in self._targets(battle) if t.id == target_id and t.hp > 0), None)
+        if target is None:
+            raise ActionError("Choose a living caravan defender")
+        if move not in ("strike","fists","dagger","guard","cast") or not isinstance(node_id,str) or (move != "cast" and node_id):
+            raise ActionError("Unknown combat move")
+        w._emit("caravan_raid_move", actor_id, battle["trip_id"], battle["round"]+1, move)
+        protection = 0
+        critical = False
+        before = target.hp
+        if move in ("strike","fists","dagger"):
+            label, slot, cost = w.combat.melee_option(a, move)
+            if a.stamina < cost:
+                raise ActionError("Not enough stamina")
+            a.stamina -= cost
+            _, critical = w.combat.duel_strike(a,target,slot or "unarmed")
+        elif move == "guard":
+            label, cost, protection = "Guard", GUARD_STAMINA, 6
+            if a.stamina < cost:
+                raise ActionError("Not enough stamina")
+            a.stamina -= cost
+        else:
+            node = w.spell_system._ready(a,node_id)
+            cost = MAGIC_STAMINA_COST
+            if node.school in ("enchantment","divination"):
+                cost += w.combat.melee_option(a,"strike")[2]
+            if a.stamina < cost:
+                raise ActionError("Not enough stamina")
+            a.stamina -= cost
+            _, protection, description = w.spell_system.combat_cast(a,target,node_id)
+            critical = "critical hit" in description
+            label = node_id.split(".")[-1].replace("_"," ").title()
+        battle["round"] += 1
+        battle["turns"][actor_id] += 1
+        self._raid_record(battle,a,target,label,cost,before-target.hp,critical,
+                          "guard" if move == "guard" else "cast" if move == "cast" and before == target.hp else None)
+        self._counter(battle,target,a,protection)
+        return self._check_battle(battle)
+
+    def flee_battle(self, actor_id):
+        battle = self.battle_for(actor_id)
+        if not battle or actor_id not in battle["attackers"] or actor_id in battle["withdrawn"]:
+            raise ActionError("No active caravan raid")
+        a = self.world.actors[actor_id]
+        if a.hp <= 0 or battle["turns"][actor_id] >= MAX_TURNS:
+            raise ActionError("No turns remaining")
+        roll = getattr(self.world,"_flee_success",None)
+        if roll is None:
+            roll = bool(battle_roll(self.world.seed,battle["trip_id"],actor_id,battle["round"],"flee")%2)
+        self.world._emit("caravan_raid_move", actor_id, battle["trip_id"], battle["round"]+1, "flee")
+        battle["round"] += 1
+        battle["turns"][actor_id] += 1
+        target = next((t for t in self._targets(battle) if t.hp > 0),None)
+        if target:
+            self._raid_record(battle,a,target,"Flee",0,0,outcome="fled" if roll else "flee_failed")
+        if roll:
+            battle["withdrawn"].append(actor_id)
+            self.world.state.caravan_raid_cooldowns[actor_id] = self.world.minute+RAID_COOLDOWN
+            self.world.state.last_duels[actor_id] = {"outcome":"fled","opponent_id":battle["trip_id"],
+                "gold":0,"xp":0,"rounds":battle["round"],"log":self.battle_lines(battle),
+                "role":"attacker","war_id":None,"caravan":True}
+        elif target:
+            self._counter(battle,target,a)
+        result = self._check_battle(battle)
+        return {**result, "escaped": roll, "outcome": "fled" if roll else result["outcome"]}
+
+    def _check_battle(self, battle):
+        living_defenders = any(t.hp > 0 for t in self._targets(battle))
+        available = any(self.world.actors[aid].hp > 0 and aid not in battle["withdrawn"]
+                        and battle["turns"][aid] < MAX_TURNS for aid in battle["attackers"])
+        if not living_defenders or not available:
+            won = not living_defenders
+            self._finish_battle(battle, survived=not won)
+            return {"outcome": "won" if won else "lost"}
+        return {"outcome": "ongoing", "round": battle["round"]}
+
+    def _finish_battle(self, battle, survived):
+        w = self.world
+        state = w.state
+        trip_id = battle["trip_id"]
+        start, _, base_arrival = state.caravan_delays[trip_id]
+        state.caravan_delays[trip_id] = (start, w.minute, base_arrival)
+        self._active_minute = None
+        trip = self._battle_trip(battle)
+        del state.caravan_battles[trip_id]
+        if trip_id in state.caravan_sides:
+            _, history = state.caravan_sides[trip_id]
+            state.caravan_sides[trip_id] = (trip.arrival_minute, history)
+        attackers = [w.actors[aid] for aid in battle["attackers"]]
+        defenders = [w.actors[aid] for aid in battle["defenders"]]
+        result = SkirmishResult(survived, sum(hp>0 for hp in battle["guards"].values()),
+                                sum(a.hp>0 and a.id not in battle["withdrawn"] for a in attackers),len(attackers),battle["round"],
+                                battle["contributions"],tuple(battle["log"]))
+        self._settle_battle(trip, attackers, defenders, battle["guards_before"], result,
+                            battle["attack_power"],battle["npc_power"],battle["defense_power"],
+                            battle["repeated"],interactive=True,withdrawn=battle["withdrawn"])
+        for d in defenders:
+            c = state.caravan_escorts.get(d.id)
+            if c is not None:
+                self._resume_escort(d,c,trip)
+        for a in attackers:
+            if a.id in battle["withdrawn"]:
+                continue
+            report = next(e.data for e in reversed(w.events) if e.kind=="caravan_player_battle" and e.data["actor_id"]==a.id)
+            w.state.last_duels[a.id] = {"outcome":"fled" if a.id in battle["withdrawn"] else "won" if not survived and a.hp>0 else "lost",
+                "opponent_id":trip.id,"gold":report["gold"],"xp":0,"rounds":battle["round"],
+                "log": self.battle_lines(battle), "role":"attacker", "war_id":None, "caravan":True}
+
+    def battle_lines(self,battle):
+        def name(aid):
+            if aid in battle["guards"]:
+                return "Caravan guard " + str(int(aid.rsplit(":",1)[1])+1)
+            return "[["+aid+"]]"
+        return [f"Round {s['round']}: {name(s['attacker'])} ({s['weapon']}) " +
+                (f"hit {name(s['target'])} for {s['damage']} damage · {s['remaining_hp']} HP" if s["damage"]
+                 else {"guard":"guarded","cast":"cast a spell","fled":"escaped","flee_failed":"failed to escape"}.get(s["outcome"],f"missed {name(s['target'])}"))
+                for s in battle["log"]]
+
+    def battle_view(self, actor_id, names):
+        battle = self.battle_for(actor_id)
+        if not battle or actor_id not in battle["attackers"]:
+            return None
+        targets = [{"id":t.id,"name":("Caravan guard "+str(int(t.id.rsplit(":",1)[1])+1)
+                    if t.id in battle["guards"] else names.get(t.id,t.id)),
+                    "hp":t.hp,"max_hp":t.max_hp} for t in self._targets(battle)]
+        trip = self._battle_trip(battle)
+        return {"caravan":True,"opponent_id":trip.id,"opponent_name":trip.name,"role":"attacker",
+                "round":battle["turns"][actor_id],"max_rounds":MAX_TURNS,"attack_started":True,
+                "targets":targets,"log":self.battle_lines(battle),"pending_ward":battle["wards"][actor_id],
+                "turns_remaining":max(0,MAX_TURNS-battle["turns"][actor_id]),"deadline":battle["deadline"],
+                "withdrawn":actor_id in battle["withdrawn"]}
+
+    def resolve_battle_timeouts(self):
+        for battle in list(self.world.state.caravan_battles.values()):
+            if battle["deadline"] <= self.world.minute:
+                self._finish_battle(battle, survived=True)
 
     def prune_player_raids(self,minute):
         state = self.world.state
+        for tid,(start,end,base) in list(state.caravan_delays.items()):
+            if tid not in state.caravan_battles and base+end-start <= minute:
+                del state.caravan_delays[tid]
+                self._active_minute = None
         for table in (state.caravan_player_raid_results,state.caravan_sides):
             for key,record in list(table.items()):
                 if record[0]<=minute:
@@ -299,6 +556,32 @@ class PlayerRaidMixin:
             orders = self._raid_orders(trip.id)
             if len(orders)>trip.tier+1 or any(o.join_minute!=c.join_minute or o.rendezvous!=c.rendezvous for _,o in orders):
                 raise AssertionError("Invalid raid party")
+        participants = set()
+        for tid,b in state.caravan_battles.items():
+            trip = self._battle_trip(b)
+            roster = b["attackers"]+b["defenders"]
+            people = [aid for aid in roster if aid not in b["withdrawn"]]
+            if (tid != trip.id or b["trip_id"] != tid or not b["attackers"] or
+                    len(set(roster)) != len(roster) or participants.intersection(people) or
+                    not b["start"] <= w.minute < b["deadline"] or
+                    b["deadline"]-b["start"] != BATTLE_MINUTES or
+                    state.caravan_delays.get(tid) != (b["start"], b["deadline"], trip.departure_minute+trip.lane.duration) or
+                    tid in state.caravan_player_raid_results or
+                    not all(aid in w.actors and w.actors[aid].kind=="human" and
+                            w.actors[aid].destination is None and current_hex(w,w.actors[aid])==trip.position(w.minute)[0]
+                            for aid in people) or
+                    set(b["turns"]) != set(b["attackers"]) or
+                    not all(0 <= n <= MAX_TURNS for n in b["turns"].values()) or
+                    b["round"] != sum(b["turns"].values()) or
+                    not set(b["withdrawn"]) <= set(b["attackers"]) or
+                    any(not 0 <= hp <= 14+4*trip.tier for hp in b["guards"].values()) or
+                    any(aid not in state.caravan_escorts or state.caravan_escorts[aid].phase!="fighting"
+                        for aid in b["defenders"])):
+                raise AssertionError("Invalid interactive caravan battle")
+            participants.update(people)
+        for tid,(start,end,base) in state.caravan_delays.items():
+            if not 0 <= end-start <= BATTLE_MINUTES or base+end-start <= w.minute:
+                raise AssertionError("Invalid caravan delay")
         for tid,record in state.caravan_player_raid_results.items():
             if (type(record) is not tuple or len(record)!=4 or
                     not all(type(v) is int for v in record[:3]) or record[0]<=w.minute or

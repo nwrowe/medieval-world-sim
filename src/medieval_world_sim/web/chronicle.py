@@ -7,7 +7,7 @@ from __future__ import annotations
 TRADE_EVENTS = {"trade_proposed", "trade_settled", "trade_closed"}
 COMBAT_EVENTS = {"duel_started", "duel_round",
                  "duel_finished", "duel_fled", "duel_defender_fled",
-                 "duel_draw", "duel_flee_attempt", "combat", "spell_cast", "caravan_raid", "caravan_player_battle"}
+                 "duel_draw", "duel_flee_attempt", "combat", "spell_cast", "caravan_raid", "caravan_player_battle", "caravan_defensive_hit", "caravan_raid_move"}
 UNIVERSITY_EVENTS = {"course_started", "course_tuition_paid", "course_completed",
                      "school_graduated", "school_capstone_perk", "school_martial_perk"}
 TRAVEL_EVENTS = {"travel_started", "arrived", "hex_explored",
@@ -105,7 +105,10 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         "caravan_escort_abandoned": "Abandoned caravan escort · payment forfeited",
         "caravan_escort_failed": (
             "Caravan escort failed · " + ("defeated in battle" if info.get("reason") == "defeated"
+                                       else "rendezvous interrupted by raid" if info.get("reason") == "raid interrupted rendezvous"
                                        else "convoy destroyed") + " · payment forfeited"),
+        "caravan_defensive_hit": f"Caravan defense · {info.get('strike', {}).get('damage', 0)} damage taken",
+        "caravan_raid_move": f"Caravan raid · Round {info.get('round')} · {info.get('move')}",
         "caravan_raid_committed": "Committed to a caravan raid",
         "caravan_raid_cancelled": f"Raid cancelled ({info.get('reason')})",
         "caravan_player_battle": (
@@ -228,7 +231,7 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
                       + (" (critical)" if strike["critical"] else "")
                       + f" · {target}: {strike['remaining_hp']} HP"
                       if outcome == "hit" else f"missed {target}" if outcome == "miss"
-                      else "was too exhausted to attack")
+                      else {"guard":"guarded","cast":"cast a spell","fled":"escaped","flee_failed":"failed to escape"}.get(outcome,"was too exhausted to attack"))
             if outcome == "hit" and strike["remaining_hp"] == 0:
                 detail += " · defeated"
             actions.append({"id": f"{event.event_id}-{index}", "minute": event.minute,

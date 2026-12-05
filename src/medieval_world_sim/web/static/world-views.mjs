@@ -250,7 +250,7 @@ export function createWorldViews(ctx) {
     const raidOrder = ctx.getState().world_map?.raid;
     const raid = caravan.raid;
     const canAccept = plan && !assignment && !raidOrder && !isBusy();
-    const controls = assignment?.id === caravan.id ?
+    const controls = assignment?.id === caravan.id && assignment.phase === "fighting" ? "" : assignment?.id === caravan.id ?
       '<div class="caravan-escort-options"><p class="small">Your current escort assignment</p>' +
       button("Abandon escort", 'data-ui="caravan-abandon"'+disabled(ctx.getPending()), "secondary")+'</div>' :
       caravan.slots == null ? "" :
@@ -274,7 +274,7 @@ export function createWorldViews(ctx) {
       '<span>' + esc(pretty(good)) + ' <strong>' + esc(count) + '</strong></span>').join("");
     return '<aside class="caravan-inspector" aria-label="Spotted caravan">' +
       '<div class="caravan-inspector-heading"><span>Tier ' + esc(caravan.tier) +
-      ' · In transit</span>' + button("×", 'data-ui="caravan-close" aria-label="Close caravan details"', "secondary") +
+      ' · ' + (caravan.in_battle ? 'In battle' : 'In transit') + '</span>' + button("×", 'data-ui="caravan-close" aria-label="Close caravan details"', "secondary") +
       '</div><h3>' + esc(caravan.name) + '</h3><p>' +
       esc(caravan.origin) + ' → ' + esc(caravan.destination) + '</p>' +
       '<div class="caravan-inspector-stats"><span><strong>' + esc(caravan.guards) +
@@ -528,6 +528,10 @@ export function createWorldViews(ctx) {
         '<div class="travel-confirm-actions">'+button("Abandon raid",'data-ui="caravan-raid-abandon"'+disabled(pending),"secondary")+
         (!ctx.getSecureWorldClock()?button("Advance time",'data-ui="advance" data-minutes="'+Math.max(1,remaining)+'"'+disabled(pending),"secondary"):"")+
         '</div></section>';
+    }
+    if (escort?.phase === "fighting") {
+      return '<section class="journey"><div class="journey-summary"><div class="journey-status"><span>Defending</span><h3>' +
+        esc(escort.name) + '</h3></div></div></section>';
     }
     if (escort) {
       const traveling = escort.phase === "escorting";

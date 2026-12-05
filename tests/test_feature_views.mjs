@@ -161,6 +161,19 @@ const inCombat = battleViews.renderDuel();
 assert.match(inCombat, /24 \/ 24 HP · 8 \/ 10 mana/);
 assert.doesNotMatch(inCombat, /24 \/ 24 HP · [^<]*stamina/);
 assert.match(inCombat, /class="combat-round-chronicle"/);
+state = { ...state, duel: { caravan:true, role:"attacker", opponent_name:"Merchant caravan",
+  turns_remaining:9, targets:[{id:"guard-1",name:"Guard 1",hp:12,max_hp:18},
+    {id:"guard-2",name:"Guard 2",hp:18,max_hp:18},{id:"guard-3",name:"Guard 3",hp:0,max_hp:18}],
+  log:["Round 1: Sword hit Guard 1"], round:1 } };
+const caravanCombat = battleViews.renderDuel();
+assert.match(caravanCombat, /id="caravan-raid-target"/);
+assert.match(caravanCombat, /<option value="guard-1" selected>/);
+assert.match(caravanCombat, /<option value="guard-2">/);
+assert.doesNotMatch(caravanCombat, /<option value="guard-3"/);
+assert.match(caravanCombat, /data-ui="duel-swing" data-move="strike"/);
+assert.match(caravanCombat, /data-ui="duel-guard"/);
+assert.match(caravanCombat, /data-ui="duel-flee"/);
+assert.match(caravanCombat, /Sword hit Guard 1/);
 state = { ...state, duel: null, minute: 0,
   player: { ...state.player, defeated_until: 5 },
   last_duel: { outcome: "lost", gold: 3, rounds: 2,

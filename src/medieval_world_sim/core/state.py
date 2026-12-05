@@ -69,3 +69,6 @@ class WorldState:
     caravan_sides: dict[str, tuple[int, dict[str, str]]] = field(default_factory=dict)
     caravan_raid_cooldowns: dict[str, int] = field(default_factory=dict)
     caravan_pvp_pairs: dict[tuple[str, str], int] = field(default_factory=dict)
+    caravan_battles: dict[str, dict] = field(default_factory=dict)
+    # Stable consignment ID -> pause start, end, original arrival.
+    caravan_delays: dict[str, tuple[int, int, int]] = field(default_factory=dict)
