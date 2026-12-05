@@ -11,7 +11,8 @@ import time
 from typing import TYPE_CHECKING
 
 from ..systems.cooldowns import remaining
-from .projection import activity_projection, _named_duel_log
+from ..core.exploration import player_map_marker
+from .projection import activity_projection, last_duel_projection
 from .economy_projection import incoming_job_offers
 
 MAX_ACTIVITY_CACHE = 32
@@ -28,16 +29,13 @@ def cached_activity(game: MultiplayerGame, actor_id: str) -> dict:
     """
     cached = game._live_activity_cache.get(actor_id)
     if cached is None or cached[0] != game._journal_count:
+        caravan_notices = []
         events, duel, users = activity_projection(
             game.world, actor_id, game.names[actor_id], game.npc_names,
-            game.names, game.event_times, True)
+            game.names, game.event_times, True, caravan_notices)
         fresh = {
-            "events": events, "duel": duel,
-            "last_duel": (
-                {**game.world.state.last_duels[actor_id],
-                 "log": _named_duel_log(game.world.state.last_duels[actor_id]["log"],
-                                        {**game.npc_names, **game.names})}
-                if actor_id in game.world.state.last_duels else None),
+            "events": events, "caravan_notices": caravan_notices, "duel": duel,
+            "last_duel": last_duel_projection(game.world, actor_id, {**game.npc_names, **game.names}),
             "users": users,
         }
         game._live_activity_cache[actor_id] = (game._journal_count, fresh)
@@ -85,6 +83,7 @@ def social_view(game: MultiplayerGame, actor_id: str,
         projection = {
             "users": [dict(user) for user in activity["users"]],
             "events": list(activity["events"]),
+            "caravan_notices": activity["caravan_notices"],
             "duel": activity["duel"],
             "last_duel": activity["last_duel"],
             "player": {
@@ -125,10 +124,19 @@ def social_view(game: MultiplayerGame, actor_id: str,
     return {
         "actor_id": actor_id, "revision": game._revision,
         "chat": chat, "trades": trades, "minute": game.world.minute,
+        "caravans": (projection["world_map"]["caravans"] if "world_map" in projection
+                     else game.world.caravans.visible(actor)),
+        "caravan_escort": game.world.caravans.assignment(actor),
+        "caravan_raid_order": game.world.caravans.raid_assignment(actor),
+        "caravan_departures": (projection["world_map"]["departures"] if "world_map" in projection
+                               else game.world.caravans.upcoming(actor)),
         "employment_offers": incoming_job_offers(game.world, actor_id, game.names),
         "active_contract": game.world.city_contracts.active(actor_id),
         "next_world_tick_seconds": game._next_world_tick_seconds(),
+        "map_clock": game._map_clock(),
+        "player_map_marker": player_map_marker(game.world, actor),
         "users": projection["users"], "events": projection["events"],
+        "caravan_notices": projection.get("caravan_notices", []),
         "duel": projection["duel"], "last_duel": projection["last_duel"],
         "course_active": game.world.curriculum_system.view(actor_id)["active"],
         "player_status": {
@@ -140,8 +148,9 @@ def social_view(game: MultiplayerGame, actor_id: str,
             "health_next_sim_seconds": projection["player"]["health_next_sim_seconds"],
             "stamina_next_sim_seconds": projection["player"]["stamina_next_sim_seconds"],
             "mana_next_sim_seconds": projection["player"]["mana_next_sim_seconds"],
-            "destination": actor.destination,
+            "destination": ("caravan" if actor.destination is not None and (actor.id in game.world.state.caravan_escorts or actor.id in game.world.state.caravan_raid_orders) else actor.destination),
             "arrival_minute": actor.arrival_minute,
+            "hex_target": list(actor.travel.hex_target) if actor.travel.hex_target is not None else None,
             "cooldowns": {
                 name: {"remaining_minutes": remaining(
                     actor, name, game.world.minute), "max_minutes": 1440}

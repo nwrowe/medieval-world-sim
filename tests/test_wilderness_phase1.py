@@ -3,10 +3,12 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from medieval_world_sim.catalog import CAPITAL
+from medieval_world_sim.catalog import CAPITAL, GEOGRAPHY_FINGERPRINT
+from medieval_world_sim.content.catalog import LEGACY_SUNKEN_CRYPT, PREVIOUS_GEOGRAPHY_FINGERPRINTS
+import json
 from medieval_world_sim.core.engine import WorldEngine
 from medieval_world_sim.core.entities import Actor
-from medieval_world_sim.core.exploration import reveal
+from medieval_world_sim.core.exploration import reveal, map_projection
 from medieval_world_sim.errors import ActionError
 from medieval_world_sim.systems.wilderness import supply_cap
 from medieval_world_sim.web.session import GameSession, PLAYER_ID
@@ -19,7 +21,7 @@ def suitable_site(world):
     # A generated site (not a fake combat map) has physically plausible goods.
     candidates = [
         s for s in world.geography.sites
-        if world.geography.tile(s.x, s.y).resources
+        if s.kind != "village" and world.geography.tile(s.x, s.y).resources
     ]
     capital = world.geography_settlements[CAPITAL]
     return min(candidates, key=lambda s: (
@@ -66,6 +68,24 @@ class WildernessEngineTests(unittest.TestCase):
             Actor("scout", "human", city=CAPITAL),
             Actor("rival", "human", city=CAPITAL),
         ], seed=37)
+
+    def test_alderwick_is_a_village_not_a_dungeon(self):
+        world = self.world()
+        village = next(s for s in world.geography.sites if s.id == "site-035")
+        self.assertEqual((village.name,village.kind,village.x,village.y),
+                         ("Alderwick","village",18,22))
+        stage_site(world,"scout",village)
+        view = world.wilderness.view("scout")
+        self.assertEqual(view["village"]["name"], "Alderwick")
+        self.assertEqual(view["sites"], [])
+        atlas = map_projection(world,world.actors["scout"])
+        tile = next(t for t in atlas["tiles"] if t["i"] == 22 * world.geography.width + 18)
+        self.assertIn({"name":"Alderwick","kind":"village"},tile["sites"])
+        with self.assertRaises(ActionError):
+            world.investigate_site("scout", village.id, "survey")
+        stage_site(world,"scout",LEGACY_SUNKEN_CRYPT)
+        with self.assertRaises(ActionError):
+            world.investigate_site("scout", village.id, "survey")
 
     def test_site_is_generated_from_terrain_and_has_choices(self):
         world = self.world()
@@ -196,6 +216,45 @@ class WildernessEngineTests(unittest.TestCase):
 
 
 class WildernessPersistenceTests(unittest.TestCase):
+    def test_old_crypt_investigation_replays_after_village_relocation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "single.json"
+            game = GameSession(path)
+            game.create("Crypt Reader")
+            site = LEGACY_SUNKEN_CRYPT
+            walk_to_site(lambda a,p,r:game.action(a,p,r),
+                         lambda m,r:game.advance(m),game.world,PLAYER_ID,site)
+            # Simulate the old saved realm: only replay can use this former site.
+            game.world.wilderness.replaying = True
+            game.action("investigate_site",{"site_id":site.id,"approach":"survey"},"old-crypt")
+            old = game.world.state.site_attempts.copy()
+            saved = json.loads(path.read_text())
+            saved["realm_fingerprint"] = PREVIOUS_GEOGRAPHY_FINGERPRINTS[0]
+            path.write_text(json.dumps(saved))
+            restored = GameSession(path)
+            self.assertEqual(restored.world.state.site_attempts, old)
+            self.assertFalse(restored.world.wilderness.replaying)
+            self.assertEqual(restored.snapshot()["wilderness"]["sites"], [])
+            restored.advance(1)
+            self.assertEqual(json.loads(path.read_text())["realm_fingerprint"], GEOGRAPHY_FINGERPRINT)
+
+    def test_multiplayer_legacy_geography_can_reopen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "shared.sqlite3"
+            game = MultiplayerGame(path,require_invites=False,dev_fast_forward=True,npc_enabled=False)
+            actor = game.register("cryptreader","correct horse battery staple","Crypt Reader")
+            game.db.execute("UPDATE world_meta SET value=? WHERE name='realm_fingerprint'",
+                            (PREVIOUS_GEOGRAPHY_FINGERPRINTS[0].encode("ascii"),))
+            game.db.commit()
+            game.close()
+            restored = MultiplayerGame(path,require_invites=False,dev_fast_forward=True,npc_enabled=False)
+            try:
+                self.assertIn(actor,restored.world.actors)
+                self.assertEqual(restored.db.execute("SELECT value FROM world_meta WHERE name='realm_fingerprint'").fetchone()[0],
+                                 GEOGRAPHY_FINGERPRINT.encode("ascii"))
+            finally:
+                restored.close()
+
     def test_single_player_hex_walk_and_site_survive_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "single.json"

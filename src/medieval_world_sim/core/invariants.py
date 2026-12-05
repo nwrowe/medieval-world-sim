@@ -28,6 +28,7 @@ def validate_world(world: WorldEngine) -> None:
     """Raise AssertionError if world conservation or component rules are broken."""
     if world.total_gold != world.initial_gold:
         raise AssertionError("Gold was created or destroyed")
+    world.caravans.assert_valid()
     ids = list(world.actors) + list(world.companies)
     if len(set(ids)) != len(ids):
         raise AssertionError("Duplicate account IDs")

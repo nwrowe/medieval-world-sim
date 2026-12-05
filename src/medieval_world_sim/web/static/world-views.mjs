@@ -14,11 +14,138 @@ export function zoomAnchorScroll(scroll, pointer, before, after) {
   return before > 0 ? scroll + pointer * (after / before - 1) : scroll;
 }
 
-export function mapMarkerTransform(atlas) {
-  const [x, y] = atlas.marker_position || [
+// Shared presentation clock: interpolate between authoritative ticks, with
+// one extra tick of jitter tolerance, but never predict indefinitely.
+export function mapClockMinute(clock, now) {
+  if (!clock || !(clock.tick_ms > 0) ||
+      ![clock.minute, clock.elapsed_ms, clock.receivedAt, now].every(Number.isFinite))
+    return null;
+  const since = Math.max(0, (now - clock.receivedAt) / clock.tick_ms);
+  // Fade the phase correction over two ticks. Small network jitter changes
+  // speed slightly instead of moving the marker backwards or pausing it.
+  const correction = (clock.phaseCorrection || 0) * Math.max(0, 1 - since / 2);
+  return clock.minute + Math.min(2, Math.max(0,
+    clock.elapsed_ms / clock.tick_ms + since + correction));
+}
+
+export function reconcileMapClock(previous, sample, receivedAt) {
+  if (!sample) return null; // manual or stopped clock: do not extrapolate
+  const next = {...sample, receivedAt, phaseCorrection: 0};
+  if (!previous || previous.tick_ms !== sample.tick_ms) return next;
+  const raw = sample.minute + sample.elapsed_ms / sample.tick_ms;
+  const priorRaw = previous.minute + previous.elapsed_ms / previous.tick_ms;
+  // Full HTTP responses can finish after a newer stream sample. Never
+  // replace a later anchor with an older one from the same realm.
+  if (raw < priorRaw && priorRaw - raw < 2) return previous;
+  const prior = mapClockMinute(previous, receivedAt);
+  if (prior === null || raw - prior > 0.75) return next;
+  // A new authoritative tick is a lower bound, not a reason to rewind.
+  next.phaseCorrection = Math.min(1.999, Math.max(sample.minute, prior) - raw);
+  return next;
+}
+
+export function journeyProgressAt(minute, arrival, duration, clock, now) {
+  const time = Math.max(minute, mapClockMinute(clock, now) ?? minute);
+  const remaining = Math.max(0, arrival - time);
+  return {remaining, value: Math.max(0, Math.min(duration, duration - remaining))};
+}
+
+// A bounded, visual-only prediction based on the server's known current leg.
+export function mapMarkerPosition(atlas, clock, now) {
+  const start = atlas.marker_position || [
     atlas.position[0] + (atlas.position[1] % 2) * .5, atlas.position[1]];
-  return 'translate(' + (Math.sqrt(3) * 8 * (x + .5)).toFixed(2) +
-    ' ' + (8 * (1 + y * 1.5)).toFixed(2) + ')';
+  const motion = atlas.marker_motion;
+  const time = mapClockMinute(clock, now);
+  if (!motion || time === null ||
+      clock.minute < motion.minute || motion.end_minute <= motion.minute) return start;
+  if (time > motion.end_minute && motion.next && motion.next.end_minute > motion.end_minute) {
+    const f = Math.min(1, (time - motion.end_minute) / (motion.next.end_minute - motion.end_minute));
+    return motion.target.map((v,i) => v + (motion.next.target[i] - v) * f);
+  }
+  const fraction = Math.max(0, Math.min(1,
+    (time - motion.minute) / (motion.end_minute - motion.minute)));
+  return start.map((value, i) => value + (motion.target[i] - value) * fraction);
+}
+
+// Patch only additive, account-authorized survey geometry. Never disturb the
+// permanent public grid, moving marker, viewport, or journey progress node.
+const surveyMarkup = new WeakMap();
+export function applyMapSurvey(map, survey, priorAtlas) {
+  if (!survey?.layers) return false;
+  const image = map.querySelector(".survey-terrain");
+  const hexes = map.querySelector(".survey-hexes")?.children;
+  const remembered = map.querySelector(".survey-remembered");
+  const sight = map.querySelector(".survey-sight-window path");
+  const layers = Object.entries(survey.layers).map(([selector, markup]) =>
+    [map.querySelector(selector), markup]);
+  const oldTiles = new Set(priorAtlas.tiles.map(t => t.i));
+  const newTiles = new Set(survey.tiles.map(t => t.i));
+  if (Boolean(image) !== Boolean(survey.surface) || !hexes || !remembered ||
+      !sight || layers.some(([node]) => !node) ||
+      [...oldTiles].some(i => !newTiles.has(i))) return false;
+  const additions = survey.tiles.filter(tile => !oldTiles.has(tile.i));
+  if (additions.some(tile => !hexes[tile.i])) return false;
+  if (image) {
+    image.dataset.rasterId = String(survey.raster.id);
+    if (image.getAttribute("href") !== survey.surface)
+      image.setAttribute("href", survey.surface);
+  }
+  for (const [layer, markup] of layers) {
+    // SVG serialization differs from the input string. Remember the markup
+    // after a patch so unchanged roads/sites/decor are not reparsed.
+    if ((surveyMarkup.get(layer) ?? layer.innerHTML) !== markup) {
+      layer.innerHTML = markup;
+      surveyMarkup.set(layer, markup);
+    }
+  }
+  for (const tile of additions) {
+    const polygon = hexes[tile.i];
+    polygon.setAttribute("fill", tile.fill);
+    const title = polygon.querySelector("title");
+    if (title) title.textContent = tile.title;
+  }
+  if (additions.length) remembered.insertAdjacentHTML("beforeend",
+    additions.map(tile => '<polygon points="' + tile.points + '"/>').join(""));
+  if (sight.getAttribute("d") !== survey.sightPath)
+    sight.setAttribute("d", survey.sightPath);
+  return true;
+}
+
+export function mapMarkerTransform(atlas, clock = null, now = 0) {
+  const [x, y] = mapMarkerPosition(atlas, clock, now);
+  return 'translate(' + (Math.sqrt(3) * 8 * (x + .5)).toFixed(4) +
+    ' ' + (8 * (1 + y * 1.5)).toFixed(4) + ')';
+}
+
+// Build the seamless perimeter of the exact six-way sight neighborhood,
+// in marker-local coordinates. Integer lattice edges cancel before SVG
+// conversion, so adjacent sight cells never leave internal seams.
+export function mapSightFootprint(sightRadius) {
+  const range = Math.max(0, Math.floor(sightRadius || 0));
+  const corners = [[0,-2],[1,-1],[1,1],[0,2],[-1,1],[-1,-1]];
+  const edges = new Map();
+  for (let r = -range; r <= range; r++) {
+    for (let q = -range; q <= range; q++) {
+      if (Math.abs(q + r) > range) continue;
+      const vertices = corners.map(([x,y]) => [2*q+r+x, 3*r+y]);
+      for (let i = 0; i < 6; i++) {
+        const a = vertices[i].join(","), b = vertices[(i+1)%6].join(",");
+        if (!edges.delete(b+"|"+a)) edges.set(a+"|"+b,[a,b]);
+      }
+    }
+  }
+  const perimeter = new Map(edges.values());
+  const start = perimeter.keys().next().value;
+  const svgPoint = key => {
+    const [x,y] = key.split(",").map(Number);
+    return (x*Math.sqrt(3)*4).toFixed(4)+" "+(y*4);
+  };
+  let path = "M"+svgPoint(start), next = perimeter.get(start);
+  while (next && next !== start) {
+    path += "L"+svgPoint(next);
+    next = perimeter.get(next);
+  }
+  return path+"Z";
 }
 
 // Shared map and legend artwork: the legend uses the exact SVG symbols and
@@ -35,7 +162,9 @@ const landmarkColors={mountain_pass:"#674f7d",harbor:"#345977",lake_landing:"#43
 function mapSymbol(kind, angle=0) {
   if(kind==="bridge") return '<g class="map-bridge" transform="rotate('+angle.toFixed(1)+')"><path d="M-3.6 -2.6H3.6 M-3.6 2.6H3.6" fill="none" stroke="#302d29" stroke-width="1.2" stroke-linecap="round"/></g>';
   if(kind==="ford") return '<circle class="map-ford" r="2.6" fill="#ead8b0" stroke="#47606a" stroke-width="1.1"/>';
+  if(kind==="village") return '<circle r="5" fill="#d6b26c" stroke="#483a2d" stroke-width="1.3"/>';
   if(kind==="city") return '<circle r="8.5" fill="#d6b26c" stroke="#483a2d" stroke-width="1.5"/>';
+  if(kind==="caravan") return '<g class="map-caravan-symbol" transform="translate(0 9)"><path d="M0 -9V-5" stroke="#f4dfb2" stroke-width="1.3"/><rect x="-9" y="-6" width="18" height="13" rx="3" fill="#304d43" stroke="#f1d195" stroke-width="1.1"/><path d="M-6 1V-2Q-6 -5 0 -5Q6 -5 6 -2V1Z" fill="#eee0b9" stroke="#604e30" stroke-width=".65"/><path d="M-7 1H7V3H-7Z" fill="#c5a36b" stroke="#614f31" stroke-width=".65"/><circle cx="-4" cy="4" r="1.9" fill="#443c2c" stroke="#e5c58a" stroke-width=".8"/><circle cx="4" cy="4" r="1.9" fill="#443c2c" stroke="#e5c58a" stroke-width=".8"/></g>';
   if(kind==="player") return '<path class="map-player-pin" d="M0 0 C-2.3-3.1-5.5-5.6-5.5-9 A5.5 5.5 0 0 1 5.5-9 C5.5-5.6 2.3-3.1 0 0Z" fill="#f6d77e" stroke="#263b34" stroke-width="1.25" stroke-linejoin="round"/><circle cy="-9" r="2.25" fill="#304b40" stroke="#fff1c4" stroke-width=".7"/>';
   if(kind in landmarkColors) return '<circle class="map-landmark-'+kind+'" r="3.6" fill="'+landmarkColors[kind]+'" stroke="#fff1d7" stroke-width="1.2"/>';
   return '<path class="map-ruin" d="M0 -4.5L4.5 0 0 4.5 -4.5 0Z" fill="#633c55" stroke="#f5e6cf" stroke-width="1.1"/>';
@@ -53,11 +182,12 @@ function cartographicLegend(atlas) {
     key("Lake landing",mapSymbol("lake_landing"))+key("Harbor",mapSymbol("harbor"))+
     key("Mountain pass",mapSymbol("mountain_pass"))+
     key("Bridge",'<rect x="-11" y="-5" width="22" height="10" rx="2" fill="#9ecbd5"/>'+mapSymbol("bridge"))+
-    key("Ford",mapSymbol("ford"))+key("Your location",'<g transform="translate(0 2)">'+mapSymbol("player")+'</g>')+
+    key("Ford",mapSymbol("ford"))+key("Caravan",'<g transform="translate(0 -7)">'+mapSymbol("caravan")+'</g>',"map-key-caravan")+key("Your location",'<g transform="translate(0 2)">'+mapSymbol("player")+'</g>')+
     '</div><div class="map-key-exploration">'+
     key("In sight",swatch("#9ebd78"))+key("Explored · out of sight",swatch("#4d6158"))+key("Uncharted",swatch("#959c96"))+
     '<span class="map-explored"><strong>Explored: '+Number(atlas.explored_percent).toFixed(1)+'%</strong></span>'+
-    '<span>Vision radius: '+atlas.sight_radius+' hexes</span><span>'+(atlas.in_wilderness?'Exploring wilderness':'In a settlement')+'</span></div></div>';
+    '<span data-caravan-count>Caravans in sight: '+(atlas.caravans || []).length+'</span>'+
+    '<span data-map-vision>Vision radius: '+atlas.sight_radius+' hexes</span><span data-map-location>'+(atlas.in_wilderness?'Exploring wilderness':'In a settlement')+'</span></div></div>';
 }
 function compassRose() {
   return '<svg class="map-compass" viewBox="0 0 80 80" role="img" aria-label="Compass: north is up">'+
@@ -100,7 +230,60 @@ export function createWorldViews(ctx) {
         (cy + radius * Math.sin(angle)).toFixed(1);
     }).join(" ");
   }
-  function worldMap(journey) {
+  function renderCaravanMarkers() {
+    const caravans = ctx.getState()?.world_map?.caravans || [];
+    const selected = ctx.getCaravanSelection?.();
+    return caravans.map(caravan => {
+      const label = caravan.name + " · Tier " + caravan.tier + " · " + caravan.guards + " guards";
+      return '<g class="survey-caravan" data-ui="caravan-inspect" data-caravan-id="' +
+        esc(caravan.id) + '" transform="' + mapMarkerTransform(caravan) +
+        '" role="button" tabindex="0" aria-label="' + esc(label) + '" aria-pressed="' +
+        (selected === caravan.id) + '"><rect x="-12" y="-5" width="24" height="24" fill="transparent" pointer-events="all"/>' + mapSymbol("caravan") +
+        '<title>' + esc(label) + '</title></g>';
+    }).join("");
+  }
+  function renderCaravanInspector() {
+    const selected = ctx.getCaravanSelection?.();
+    const caravan = (ctx.getState()?.world_map?.caravans || []).find(c => c.id === selected);
+    if (!caravan) return "";
+    const plan = caravan.escort;
+    const assignment = ctx.getState().world_map?.escort;
+    const raidOrder = ctx.getState().world_map?.raid;
+    const raid = caravan.raid;
+    const canAccept = plan && !assignment && !raidOrder && !isPersonalBusy();
+    const controls = assignment?.id === caravan.id && assignment.phase === "fighting" ? "" : assignment?.id === caravan.id ?
+      '<div class="caravan-escort-options"><p class="small">Your current escort assignment</p>' +
+      button("Abandon escort", 'data-ui="caravan-abandon"'+disabled(ctx.getPending()), "secondary")+'</div>' :
+      caravan.slots == null ? "" :
+      '<div class="caravan-escort-options"><p class="small">' + esc(caravan.slots) +
+      ' escort slots available</p>' + (canAccept ?
+        '<p><strong>' + esc(plan.reward) + 'g</strong> on delivery' +
+        (plan.meet_minutes ? ' · Rendezvous in ' + esc(travelTime(plan.meet_minutes)) : '') +
+        '</p>' + button(plan.meet_minutes ? "Escort" : "Join escort",
+          'data-ui="caravan-escort" data-caravan-id="'+esc(caravan.id)+'"', "gold") :
+        '<p class="small">' + (isPersonalBusy() || assignment || raidOrder ? 'Finish your current activity first.' :
+          !caravan.slots ? 'All escort slots are filled.' : 'No reachable, funded rendezvous in sight.') +
+        '</p>') + '</div>';
+    const raidControls = raidOrder?.id === caravan.id ?
+      '<div class="caravan-escort-options"><p>Raid party · '+esc(raidOrder.members)+' committed</p>'+
+      button("Abandon raid",'data-ui="caravan-raid-abandon"'+disabled(ctx.getPending()),"secondary")+'</div>' :
+      raid && !assignment && !raidOrder && !isPersonalBusy() ?
+      '<div class="caravan-escort-options"><p><strong>Raid party '+esc(raid.members)+'/'+esc(raid.capacity)+'</strong> · in '+esc(travelTime(raid.meet_minutes))+'</p>'+
+      button(raid.members?"Join raid":"Raid",'data-ui="caravan-raid" data-caravan-id="'+esc(caravan.id)+'"',"secondary")+
+      '</div>' : caravan.player_raid_resolved ? '<p class="small">Player raid already resolved</p>' : "";
+    const cargo = Object.entries(caravan.cargo || {}).map(([good, count]) =>
+      '<span>' + esc(pretty(good)) + ' <strong>' + esc(count) + '</strong></span>').join("");
+    return '<aside class="caravan-inspector" aria-label="Spotted caravan">' +
+      '<div class="caravan-inspector-heading"><span>Tier ' + esc(caravan.tier) +
+      ' · ' + (caravan.in_battle ? 'In battle' : 'In transit') + '</span>' + button("×", 'data-ui="caravan-close" aria-label="Close caravan details"', "secondary") +
+      '</div><h3>' + esc(caravan.name) + '</h3><p>' +
+      esc(caravan.origin) + ' → ' + esc(caravan.destination) + '</p>' +
+      '<div class="caravan-inspector-stats"><span><strong>' + esc(caravan.guards) +
+      '</strong> guards</span><span><strong>' + esc(travelTime(caravan.remaining_minutes)) +
+      '</strong> to arrival</span></div>' +
+      '<div class="caravan-cargo">' + cargo + '</div>' + controls + raidControls + '</aside>';
+  }
+  function worldMap(journey, surveyOnly = false) {
     const state = ctx.getState();
     const atlas = state.world_map;
     if (!atlas) return journey + '<p class="small">The map has not been surveyed.</p>';
@@ -111,8 +294,9 @@ export function createWorldViews(ctx) {
       [step.y * atlas.width + step.x, step]));
     const canStep = !state.player.destination && state.player.hp > 0 &&
       state.player.defeated_until == null && !isBusy();
-    const surface = terrainImage(atlas);
-    const hexes = Array.from(atlas.relief, (tier,index) => {
+    const raster = terrainImage(atlas);
+    const surface = raster?.url;
+    const hexes = surveyOnly ? "" : Array.from(atlas.relief, (tier,index) => {
       const x = index % atlas.width, y = Math.floor(index / atlas.width);
       const tile = tiles.get(index);
       const fill = tile ? (biomeColors[tile.biome] || "#abb08f") :
@@ -123,15 +307,16 @@ export function createWorldViews(ctx) {
       const step = canStep && nearbySteps.has(index);
       const attrs = step ? ' data-ui="explore-hex" data-x="' + x +
         '" data-y="' + y + '" tabindex="0" role="button" ' +
-        'aria-label="Travel to hex (' + x + ',' + y + ')"' : '';
+        'aria-label="Travel to (' + x + ', ' + y + ')"' : '';
       return '<polygon class="' + (step ? 'hex-step-target' : '') +
         '" points="' + points(x,y) + '" fill="' + (surface ?
           'transparent' : fill) + '"' + attrs +
         '><title>' + esc(caption) + '</title></polygon>';
     }).join("");
-    // Feather the remembered/in-sight boundary as a single composited layer,
-    // not individual translucent cell outlines. Hit targets remain exact.
-    const remembered = atlas.tiles.filter(t=>!t.visible).map(t=>
+    // Shade only server-authorized explored cells. A moving sight mask cuts
+    // the bright area out of that layer; it never grants access to unknown
+    // terrain or changes the server's actual visibility/hit targets.
+    const remembered = surveyOnly ? "" : atlas.tiles.map(t=>
       '<polygon points="'+points(t.i%atlas.width,Math.floor(t.i/atlas.width))+'"/>').join("");
     const point = i => hexCenter(i % atlas.width, Math.floor(i / atlas.width));
     const paved = new Set((atlas.paved_edges || []).map(e=>e.join(",")));
@@ -155,7 +340,7 @@ export function createWorldViews(ctx) {
         '" data-y="' + y + '" role="button" tabindex="0" aria-label="Travel to ' +
         esc(tile.sites[0].name) + '"' : ' pointer-events="none"';
       const kinds=[...new Set(tile.sites.map(s=>s.kind))];
-      const isLandmark=k=>k==="bridge"||k==="ford"||k in landmarkColors;
+      const isLandmark=k=>k==="bridge"||k==="ford"||k==="village"||k in landmarkColors;
       const symbols=kinds.filter(isLandmark).flatMap(k=>k==="bridge"?
         (approaches.get(tile.i)||[0]).map(angle=>mapSymbol(k,angle)):[mapSymbol(k)]);
       if(kinds.some(k=>!isLandmark(k))) symbols.push(mapSymbol("ruin"));
@@ -164,7 +349,8 @@ export function createWorldViews(ctx) {
         '"' + attrs + '><circle cx="' + cx.toFixed(1) + '" cy="' +
         cy.toFixed(1) + '" r="10" fill="transparent" pointer-events="' +
         (active ? 'all' : 'none') + '"/>' +
-        symbol + '<title>' +
+        symbol + tile.sites.filter(site=>site.kind==="village").map(site=>
+          '<text x="'+(cx+7).toFixed(1)+'" y="'+cy.toFixed(1)+'" dominant-baseline="middle" fill="#2d382d" stroke="#e7debb" stroke-width="2" paint-order="stroke" font-family="Georgia,serif" font-size="10">'+esc(site.name)+'</text>').join("") + '<title>' +
         esc(tile.sites.map(site=>site.name).join(", ")) + '</title></g>';
     }).join("");
     const towns = atlas.towns.map(city=>{
@@ -176,32 +362,70 @@ export function createWorldViews(ctx) {
       return '<g class="survey-city-marker' + (active ? ' map-destination' : '') +
         '"'+attrs+'><g transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+')" pointer-events="'+
         (active?'all':'none')+'">'+mapSymbol("city")+'</g>'+
-        '<text x="' + (x+7).toFixed(1) + '" y="' + (y-6).toFixed(1) +
+        '<text x="' + (x+(city.id === "crownreach" ? 10 : 7)).toFixed(1) +
+        '" y="' + (y+(city.id === "crownreach" ? 0 : -6)).toFixed(1) +
+        (city.id === "crownreach" ? '" dominant-baseline="middle' : '') +
         '" fill="#2d382d" stroke="#e7debb" stroke-width="2" paint-order="stroke"' +
         ' font-family="Georgia,serif" font-size="11">' +
         esc(city.name) + '</text><title>' + esc(city.name) + '</title></g>';
     }).join("");
+    const selectedHex = ctx.getHexIntent?.();
+    const selectedTown = !selectedHex && atlas.towns.find(t=>t.id===ctx.getTravelIntent?.());
+    const activeTarget = !state.player.destination ? (selectedHex || selectedTown) :
+      atlas.raid ? {x:atlas.raid.rendezvous[0],y:atlas.raid.rendezvous[1]} :
+      atlas.escort && atlas.escort.phase !== "escorting" ?
+        {x:atlas.escort.rendezvous[0],y:atlas.escort.rendezvous[1]} : null;
+    const outline = activeTarget && (state.player.destination ||
+      nearbySteps.has(activeTarget.y * atlas.width + activeTarget.x)) ?
+        '<polygon class="survey-active-hex" points="'+points(activeTarget.x,activeTarget.y)+
+        '" fill="none" pointer-events="none"/>' : "";
+    // During travel the public hex grid, player pin, sight mask and toolbar
+    // are permanent. Only the newly surveyed, authorized layers need markup.
+    if (surveyOnly) return {
+      raster, surface, layers: {
+        ".survey-details": decor, ".survey-rivers": rivers,
+        ".survey-roads": roadInk(roadlines,false) + roadInk(pavedlines,true),
+        ".survey-sites": sites, ".survey-towns": towns,
+      },
+      tiles: atlas.tiles.map(t => ({
+        i: t.i, title: "Hex " + (t.i % atlas.width) + "," + Math.floor(t.i / atlas.width) +
+          " — " + t.biome + ", " + t.elevation_m + " m",
+        fill: surface ? "transparent" : (biomeColors[t.biome] || "#abb08f"),
+        points: points(t.i % atlas.width, Math.floor(t.i / atlas.width)),
+      })),
+      sightPath: mapSightFootprint(atlas.sight_radius),
+      explored: "Explored: " + Number(atlas.explored_percent).toFixed(1) + "%",
+      vision: "Vision radius: " + atlas.sight_radius + " hexes",
+      location: atlas.in_wilderness ? "Exploring wilderness" : "In a settlement",
+    };
     const zoom = ctx.getMapZoom();
     const svg = '<svg class="terrain-atlas-svg" viewBox="0 0 ' + width + ' ' + height +
       '" width="' + Math.round(width * zoom) + '" height="' +
       Math.round(height * zoom) +
       '" aria-label="Exploration map. In-sight terrain is bright, remembered terrain is shaded, and uncharted terrain is gray.">' +
-      '<defs><filter id="map-remembered-soft-edge" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="1.7"/></filter></defs>' +
-      (surface ? '<image href="' + surface + '" width="' + width + '" height="' + height + '" preserveAspectRatio="none" pointer-events="none"/>' : '') +
+      '<defs><filter id="map-remembered-soft-edge" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="1.7"/></filter>'+
+      '<mask id="map-continuous-sight" maskUnits="userSpaceOnUse" x="0" y="0" width="'+width+'" height="'+height+'">'+
+      '<rect width="'+width+'" height="'+height+'" fill="white"/>'+
+      '<g class="survey-sight-window" transform="'+mapMarkerTransform(atlas)+'">'+
+      '<path d="'+mapSightFootprint(atlas.sight_radius)+'" fill="black" filter="url(#map-remembered-soft-edge)"/></g></mask></defs>' +
+      (surface ? '<image class="survey-terrain" data-raster-id="'+raster.id+'" href="' + surface + '" width="' + width + '" height="' + height + '" preserveAspectRatio="none" pointer-events="none"/>' : '') +
       '<g class="survey-details" pointer-events="none">' + decor + '</g>' +
       '<g class="survey-hexes">' + hexes + '</g>' +
-      '<g fill="none" stroke="#347d94" stroke-linecap="round" pointer-events="none">' + rivers + '</g>' +
+      '<g class="survey-rivers" fill="none" stroke="#347d94" stroke-linecap="round" pointer-events="none">' + rivers + '</g>' +
       '<g class="survey-roads">' + roadInk(roadlines,false) + roadInk(pavedlines,true) + '</g>' +
       '<g class="survey-sites">' + sites + '</g>' +
       '<g class="survey-towns">' + towns + '</g>' +
       // Shade roads, buildings and vegetation together, but keep the player pin
       // and hit testing clear. The group opacity is composited only once.
-      (remembered ? '<g class="survey-remembered" fill="#263840" opacity=".64" filter="url(#map-remembered-soft-edge)" pointer-events="none">'+remembered+'</g>' : '') +
+      '<g class="survey-remembered" fill="#263840" opacity=".64" filter="url(#map-remembered-soft-edge)" mask="url(#map-continuous-sight)" pointer-events="none">'+remembered+'</g>' +
+      outline + '<g class="survey-caravans">' + renderCaravanMarkers() + '</g>' +
       '<g class="survey-player" transform="'+mapMarkerTransform(atlas)+'">'+
       mapSymbol("player")+'<title>Your current position</title></g></svg>';
     return '<section class="terrain-atlas" aria-label="Oathmere exploration map">' +
       '<div class="terrain-map-toolbar">' +
-      '<div class="map-journey-slot" aria-label="Journey controls">' + journey + '</div>' +
+      '<div class="map-journey-slot" aria-label="Journey controls" data-escort-phase="'+
+      esc(atlas.raid ? atlas.raid.id+":"+atlas.raid.phase+":"+atlas.raid.members :
+      atlas.escort ? atlas.escort.id+":"+atlas.escort.phase+":"+atlas.escort.destination : "")+'">'+journey+'</div>' +
       '<div class="map-zoom-controls">' +
       '<span>Map zoom</span>' +
       button("−", 'data-ui="map-zoom-out" aria-label="Zoom out"'
@@ -211,7 +435,7 @@ export function createWorldViews(ctx) {
         + disabled(zoom >= 4), "secondary") +
       button("Center", 'data-ui="map-center"', "secondary") +
       '</div></div><div class="terrain-map-viewport"><div class="terrain-map-scroll">' + svg +
-      '</div>'+compassRose()+'</div>'+cartographicLegend(atlas)+
+      '</div>'+compassRose()+'<div class="caravan-inspector-slot">'+renderCaravanInspector()+'</div></div>'+cartographicLegend(atlas)+
       '</section>';
   }
   function renderHexConfirmation() {
@@ -221,9 +445,11 @@ export function createWorldViews(ctx) {
     const step = (state.world_map.steps || []).find(t =>
       t.x === target.x && t.y === target.y);
     if (!step) return "";
+    const label = /^Hex \(\d+,\s*\d+\)$/.test(step.label) ?
+      '(' + step.x + ', ' + step.y + ')' : step.label;
     return '<section class="journey travel-route-preview" aria-labelledby="hex-travel-title" aria-describedby="hex-travel-description">' +
       '<div class="journey-summary">' +
-      '<h2 id="hex-travel-title">Travel to ' + esc(step.label) + '?</h2>' +
+      '<h2 id="hex-travel-title">Travel to ' + esc(label) + '?</h2>' +
       '<p id="hex-travel-description">Travel time: <strong>' +
       esc(travelTime(step.minutes)) + '</strong></p></div>' +
       '<div class="travel-confirm-actions">' +
@@ -279,9 +505,57 @@ export function createWorldViews(ctx) {
       '<div class="map-hotlist-rows">' + choices + '</div></details>';
   }
 
-  function renderWorld() {
-    const state = ctx.getState();
-    const pending = ctx.getPending();
+  function renderCaravanDepartures() {
+    const state=ctx.getState();
+    const departures=state.world_map?.departures || [];
+    if (!departures.length || state.player.destination) return "";
+    return departures.map(c=>'<div class="map-hotlist-row caravan-departure-row"><span><strong>'+
+      esc(c.name)+' · Tier '+esc(c.tier)+'</strong><small>'+
+      esc(c.destination)+' · Departs in '+esc(travelTime(c.departure_in))+
+      ' · '+esc(c.slots)+' slots'+(c.escort?' · '+esc(c.escort.reward)+'g on delivery':'')+
+      '</small></span>'+button("Reserve escort",
+      'data-ui="caravan-escort" data-caravan-id="'+esc(c.id)+'"'+
+        disabled(!c.escort || isBusy()),"secondary")+'</div>').join("");
+  }
+
+  function renderJourneyControls() {
+    const state=ctx.getState();
+    const pending=ctx.getPending(), escort=state.world_map?.escort;
+    const raid = state.world_map?.raid;
+    if (raid) {
+      const remaining = Math.max(0,raid.join_minute-state.minute);
+      const duration = Math.max(1,state.world_map.journey?.duration || remaining);
+      return '<section class="journey"><div class="journey-summary">'+
+        '<div class="journey-status"><span>'+(raid.phase==="waiting"?"Ambush ready":"Intercepting")+'</span><h3>'+esc(raid.name)+'</h3></div>'+
+        '<progress class="meter journey-progress" aria-label="Raid rendezvous progress" value="'+Math.max(0,duration-remaining)+'" max="'+duration+'"></progress>'+
+        '<p><span data-journey-remaining>'+esc(travelTime(remaining))+'</span> to attack · '+esc(raid.members)+' raiders</p></div>'+
+        '<div class="travel-confirm-actions">'+button("Abandon raid",'data-ui="caravan-raid-abandon"'+disabled(pending),"secondary")+
+        (!ctx.getSecureWorldClock()?button("Advance time",'data-ui="advance" data-minutes="'+Math.max(1,remaining)+'"'+disabled(pending),"secondary"):"")+
+        '</div></section>';
+    }
+    if (escort?.phase === "fighting") {
+      return '<section class="journey"><div class="journey-summary"><div class="journey-status"><span>Defending</span><h3>' +
+        esc(escort.name) + '</h3></div></div></section>';
+    }
+    if (escort) {
+      const traveling = escort.phase === "escorting";
+      const milestone=traveling?escort.arrival_minute:escort.join_minute;
+      const remaining=Math.max(0,milestone-state.minute);
+      const duration=traveling?escort.arrival_minute-escort.join_minute:
+        Math.max(1,state.world_map.journey?.duration || remaining);
+      const label=traveling?"Escorting":escort.phase==="waiting"?"Waiting for":"Intercepting";
+      return '<section class="journey"><div class="journey-summary">'+
+        '<div class="journey-status"><span>'+label+'</span><h3>'+esc(escort.name)+'</h3></div>'+
+        '<progress class="meter journey-progress" aria-label="Escort progress" value="'+
+        Math.max(0,duration-remaining)+'" max="'+Math.max(1,duration)+'"></progress>'+
+        '<p><span data-journey-remaining>'+esc(travelTime(remaining))+'</span> '+
+        (traveling?'to delivery':'to rendezvous')+' · '+esc(escort.reward)+'g on delivery'+
+        (traveling?' · '+esc(escort.destination):'')+'</p></div><div class="travel-confirm-actions">'+
+        button("Abandon escort",'data-ui="caravan-abandon"'+disabled(pending),"secondary")+
+        (!ctx.getSecureWorldClock()?button("Advance time",'data-ui="advance" data-minutes="'+
+          Math.max(1,remaining)+'"'+disabled(pending),"secondary"):"")+
+        '</div></section>';
+    }
     const p = state.player;
     const traveling = Boolean(p.destination);
     const defeated = p.hp <= 0 || p.defeated_until != null;
@@ -312,9 +586,28 @@ export function createWorldViews(ctx) {
       '<section class="journey"><div class="journey-summary"><h3>Ready to travel</h3>' +
         '<p>Select a destination on the map.</p></div></section>';
     // The controls occupy one permanent toolbar slot in every travel state.
-    const controls = traveling || defeated ? journey :
+    return traveling || defeated ? journey :
       renderHexConfirmation() || renderTravelConfirmation() || journey;
-    return heading("", "Map", "") + worldMap(controls) +
+  }
+  function renderCaravanBattle() {
+    const events = ctx.getState().caravan_notices || ctx.getState().events || [];
+    const report = events.find(e => ["caravan_raid","caravan_escort_failed","caravan_player_battle","caravan_raid_cancelled","caravan_escort_completed"].includes(e.kind));
+    if (!report) return "";
+    const battle = report.kind === "caravan_escort_failed" ?
+      events.find(e => (e.kind === "caravan_raid" || e.kind === "caravan_player_battle") && e.minute === report.minute) || report : report;
+    return '<aside class="caravan-battle-report" aria-label="Latest caravan encounter">' +
+      '<strong>' + (battle.kind === 'caravan_escort_completed' ? 'Latest caravan delivery' : 'Latest caravan encounter') + '</strong><p>' + esc(battle.text) +
+      '</p><small>Full history in Chronicle</small></aside>';
+  }
+  function renderWorld() {
+    const state=ctx.getState(), p=state.player;
+    const departures=renderCaravanDepartures();
+    return heading("", "Map", "") + worldMap(renderJourneyControls()) +
+      '<div class="caravan-battle-report-slot">'+renderCaravanBattle()+'</div>'+
+      '<details class="map-hotlist caravan-departures"'+(departures?'':' hidden')+'><summary>Caravan departures</summary>'+
+      '<p class="small">Reserve a slot at your current settlement, or intercept a caravan already on the road. Escorts automatically defend against NPC and player ambushes using their equipment, without spending stamina or mana.</p>'+
+      '<div class="map-hotlist-rows" data-caravan-departures>'+departures+'</div></details>'+
+
       discoveredCityHotlist() +
       (p.cargo > p.cargo_limit ?
         '<div class="callout"><strong>Travel cargo exceeded</strong>Carrying ' +
@@ -630,6 +923,6 @@ export function createWorldViews(ctx) {
   }
 
 
-  return { renderWorld, renderTravelConfirmation, renderHexConfirmation,
+  return { renderMapSurvey: () => worldMap(null, true), renderWorld, renderTravelConfirmation, renderHexConfirmation, renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderCaravanBattle, renderJourneyControls,
     renderMarket, renderMagic, renderHome };
 }

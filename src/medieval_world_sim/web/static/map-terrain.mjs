@@ -120,18 +120,118 @@ export function terrainPixels(atlas,r=14) {
   }
   return {width,height,rgba};
 }
-let cachedKey="",cachedURL="";
-export function terrainImage(atlas) {
-  if(typeof document==="undefined") return "";
-  const key=atlas.width+":"+atlas.height+":"+atlas.cell_km+":"+atlas.relief+"|"+atlas.tiles.map(t=>[t.i,t.biome,t.elevation_m].join(":")).join(",");
-  if(key===cachedKey) return cachedURL;
+let cachedKey="",cachedURL="",cachedAtlas=null, generation=0;
+let worker=null, inFlight=null, queued=null, workerFailed=false;
+function rasterKey(atlas) {
+  return atlas.width+":"+atlas.height+":"+atlas.cell_km+":"+atlas.relief+"|"+
+    atlas.tiles.map(t=>[t.i,t.biome,t.elevation_m].join(":")).join(",");
+}
+function imageURL({width,height,rgba}) {
   const c=document.createElement("canvas"),ctx=c.getContext("2d");
   if(!ctx) return "";
-  const {width,height,rgba}=terrainPixels(atlas);
   c.width=width;c.height=height;
   ctx.putImageData(new ImageData(rgba,width,height),0,0);
-  cachedURL=c.toDataURL("image/png");cachedKey=key;
-  return cachedURL;
+  return c.toDataURL("image/png");
+}
+// An earlier raster may only be reused when every cell it shows is still
+// authorized. Never retain another account's discovered terrain after login.
+export function safeRasterReuse(previous, next) {
+  if (!previous || previous.width !== next.width || previous.height !== next.height ||
+      previous.cell_km !== next.cell_km || previous.relief !== next.relief) return false;
+  const known = new Map(next.tiles.map(t=>[t.i,t]));
+  return previous.tiles.every(t=>{
+    const n=known.get(t.i);
+    return n && n.biome===t.biome && n.elevation_m===t.elevation_m;
+  });
+}
+function runQueued() {
+  if(inFlight || !queued || !worker) return;
+  inFlight=queued;queued=null;
+  worker.postMessage({id:inFlight.id,atlas:inFlight.atlas});
+}
+// Fade only additive, authorized raster updates; the old image is a safe
+// subset of the new one. Never retain a raster across an unsafe map change.
+function revealRaster(image, url) {
+  if (!image.cloneNode || !image.animate ||
+      globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
+      !image.getAttribute("href") || image.getAttribute("href") === url) {
+    image.setAttribute("href",url);
+    return;
+  }
+  const parent = image.parentNode;
+  parent.querySelector(".survey-terrain-fading")?.remove();
+  const previous = image.cloneNode(false);
+  previous.removeAttribute("data-raster-id");
+  previous.setAttribute("class","survey-terrain-fading");
+  parent.insertBefore(previous,image.nextSibling);
+  // Wait until the new image is decoded before fading the old one away.
+  const listeners = new AbortController();
+  const cleanup = () => { listeners.abort(); previous.remove(); };
+  const timeout = setTimeout(cleanup,1000);
+  const settle = () => { clearTimeout(timeout); listeners.abort(); };
+  image.addEventListener("load",() => {
+    settle();
+    if (!previous.isConnected || image.getAttribute("href") !== url) {
+      previous.remove();
+      return;
+    }
+    previous.animate([{opacity:1},{opacity:0}],{duration:240,fill:"forwards"}).onfinish =
+      () => previous.remove();
+  },{signal:listeners.signal});
+  image.addEventListener("error",() => {settle();previous.remove();},{signal:listeners.signal});
+  image.setAttribute("href",url);
+}
+function installWorker() {
+  if(worker) return true;
+  if(workerFailed || typeof Worker==="undefined") return false;
+  try {
+    worker=new Worker("/map-terrain-worker.mjs",{type:"module"});
+    worker.onmessage=({data})=>{
+      const task=inFlight;inFlight=null;
+      // An intermediate render can still be displayed if it is a safe
+      // subset of the newest requested survey, even during sustained travel.
+      // An account change or older non-subset request invalidates it.
+      const authorized=task && data.id===task.id &&
+        (task.id===generation || (queued?.id===generation &&
+          safeRasterReuse(task.atlas,queued.atlas)));
+      if(authorized) {
+        cachedURL=data.url || imageURL(data);cachedKey=task.key;cachedAtlas=task.atlas;
+        const image=document.querySelector('.survey-terrain[data-raster-id="'+generation+'"]');
+        if(image) revealRaster(image,cachedURL);
+      }
+      runQueued();
+    };
+    worker.onerror=()=>{
+      worker?.terminate();worker=null;inFlight=queued=null;workerFailed=true;
+      // A future render can use the synchronous fallback.
+      generation++;
+    };
+    return true;
+  } catch { worker=null;workerFailed=true;return false; }
+}
+export function terrainImage(atlas) {
+  if(typeof document==="undefined") return null;
+  // The worker/cache only requires non-sensitive, already-surveyed terrain.
+  atlas={width:atlas.width,height:atlas.height,cell_km:atlas.cell_km,relief:atlas.relief,
+    tiles:atlas.tiles.map(({i,biome,elevation_m})=>({i,biome,elevation_m}))};
+  const key=rasterKey(atlas);
+  if(key===cachedKey) {
+    // Going back to a previously cached view invalidates pending newer work.
+    if(queued || (inFlight && inFlight.id===generation)) { generation++;queued=null; }
+    return {url:cachedURL,id:generation};
+  }
+  if(!safeRasterReuse(cachedAtlas,atlas) || !installWorker()) {
+    generation++;queued=null;
+    cachedURL=imageURL(terrainPixels(atlas));cachedKey=key;cachedAtlas=atlas;
+    return {url:cachedURL,id:generation};
+  }
+  if(queued?.key===key) return {url:cachedURL,id:queued.id};
+  if(inFlight?.key===key && inFlight.id===generation) return {url:cachedURL,id:inFlight.id};
+  // Keep the last safe raster on screen while a single worker computes the
+  // newly discovered terrain; coalesce intermediate updates during fast travel.
+  queued={id:++generation,key,atlas};
+  runQueued();
+  return {url:cachedURL,id:generation};
 }
 export function terrainDecoration(atlas,center) {
   const skip=new Set(atlas.towns.map(t=>t.y*atlas.width+t.x));

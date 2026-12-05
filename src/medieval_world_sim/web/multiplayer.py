@@ -62,10 +62,14 @@ class MultiplayerGame:
                  require_invites: bool = True,
                  dev_fast_forward: bool = False,
                  dev_travel_seconds: bool = False,
+                 dev_live_caravans: bool = False,
                  npc_enabled: bool = False):
         self.require_invites = require_invites
         self.dev_fast_forward = dev_fast_forward
         self.dev_travel_seconds = dev_travel_seconds
+        if dev_live_caravans and not (dev_fast_forward and dev_travel_seconds):
+            raise ValueError("Live caravan playtesting requires both development clock flags")
+        self.dev_live_caravans = dev_live_caravans
         if type(npc_enabled) is not bool:
             raise ValueError("npc_enabled must be a boolean")
         self.npc_enabled = npc_enabled
@@ -330,8 +334,9 @@ class MultiplayerGame:
             now = int(time.time())
             # Preserve manual control of idle playtest time, but automatically
             # move travelers in the combined seconds/fast-forward mode.
-            active_end = self._active_journey_end() if self.dev_fast_forward else None
-            if self.dev_fast_forward and active_end is None:
+            manual_idle = self.dev_fast_forward and not self.dev_live_caravans
+            active_end = self._active_journey_end() if manual_idle else None
+            if manual_idle and active_end is None:
                 if now != self._clock_anchor:
                     self.db.execute("UPDATE world_meta SET value=? WHERE name='clock_anchor'",
                                     (str(now).encode(),))
@@ -522,11 +527,20 @@ class MultiplayerGame:
         return social.social_view(self, actor_id, projection)
 
     def _next_world_tick_seconds(self) -> int | None:
-        if not self.automatic_clock or (self.dev_fast_forward and
+        if not self.automatic_clock or (self.dev_fast_forward and not self.dev_live_caravans and
                                         self._active_journey_end() is None):
             return None
         tick = 1 if self.dev_travel_seconds else 60
         return max(1, tick - min(tick - 1, max(0, int(time.time()) - self._clock_anchor)))
+
+    def _map_clock(self) -> dict | None:
+        """Sub-minute presentation clock; never advances the simulation."""
+        if self._next_world_tick_seconds() is None:
+            return None
+        tick_ms = 1000 if self.dev_travel_seconds else 60000
+        elapsed_ms = max(0, min(tick_ms, (time.time() - self._clock_anchor) * 1000))
+        return {"minute": self.world.minute, "tick_ms": tick_ms,
+                "elapsed_ms": elapsed_ms}
 
     def social_snapshot(self, actor_id: str) -> dict:
         self._tick_world_clock()
@@ -574,4 +588,5 @@ class MultiplayerGame:
             result["trades"] = social["trades"]
             result["activity_revision"] = self._revision
             result["next_world_tick_seconds"] = self._next_world_tick_seconds()
+            result["map_clock"] = social["map_clock"]
             return result

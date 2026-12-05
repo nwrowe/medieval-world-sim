@@ -323,3 +323,14 @@ passes and uses the correct ruin diamond and paved/dirt road strokes.
 
 ### Approved seed 7 atlas
 The reviewed road and site overrides now apply at runtime for the default seed 7 without custom content. Nine clustered sites were removed and one was relocated near Elderbrook. The revised geography fingerprint requires a fresh realm database; existing saved realms are not modified. Custom seeds and authored content are unaffected. The live terrain illustration uses only public relief and explored cells.
+
+
+### Alderwick (future starting village)
+
+On the default preview atlas, the former Sunken Crypt (site-035, 18,26)
+is replaced by the village of Alderwick (18,22), retaining its stable site
+ID. It is marked on the explored map and does not offer dungeon
+investigation choices. Starting characters still use the existing spawn.
+This specific atlas change supports reopening the immediately preceding
+realm fingerprint and replaying historical crypt investigations at their
+original location. Other geography changes are still rejected.

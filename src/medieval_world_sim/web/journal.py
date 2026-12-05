@@ -13,6 +13,7 @@ import time
 
 from ..core.commands import MULTIPLAYER_ACTIONS
 from ..catalog import GEOGRAPHY_FINGERPRINT
+from ..content.catalog import PREVIOUS_GEOGRAPHY_FINGERPRINTS
 from .session import ADVANCE_LIMIT, START_CITY
 from . import ledger, checkpoint, npc_runtime
 
@@ -99,8 +100,10 @@ def create_schema(game: MultiplayerGame) -> None:
         "SELECT value FROM world_meta WHERE name='realm_fingerprint'").fetchone()
     if recorded is not None:
         if recorded[0] != current:
-            raise ValueError("Realm geography changed; start a fresh database "
-                             "or explicitly migrate the authoritative world")
+            if recorded[0] not in tuple(f.encode("ascii") for f in PREVIOUS_GEOGRAPHY_FINGERPRINTS):
+                raise ValueError("Realm geography changed; start a fresh database "
+                                 "or explicitly migrate the authoritative world")
+            game.db.execute("UPDATE world_meta SET value=? WHERE name='realm_fingerprint'", (current,))
     else:
         active = game.db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
         journaled = game.db.execute("SELECT COUNT(*) FROM world_journal").fetchone()[0]
@@ -132,6 +135,29 @@ def create_schema(game: MultiplayerGame) -> None:
                         (b"known-terrain-v1",))
     elif rules[0] != b"known-terrain-v1":
         raise ValueError("Unsupported travel rules; use a fresh realm")
+    # Historical commands predate NPC ambushes. Persist the exact old realm
+    # minute on upgrade; replay must not retroactively alter those contracts.
+    if game.db.execute("SELECT 1 FROM world_meta WHERE name='caravan_raid_epoch'").fetchone() is None:
+        epoch = sum(json.loads(row[0])["minutes"] for row in game.db.execute(
+            "SELECT payload FROM world_journal WHERE kind='advance'"))
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('caravan_raid_epoch',?)",
+                        (str(epoch).encode(),))
+    # Preserve old combat costs and exact event payloads during historical replay.
+    if game.db.execute("SELECT 1 FROM world_meta WHERE name='caravan_defense_epoch'").fetchone() is None:
+        epoch = sum(json.loads(row[0])["minutes"] for row in game.db.execute(
+            "SELECT payload FROM world_journal WHERE kind='advance'"))
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('caravan_defense_epoch',?)",
+                        (str(epoch).encode(),))
+    # The last pre-upgrade sequence identifies historical stake rules even
+    # when multiple commitments happen during the same world minute.
+    if game.db.execute("SELECT 1 FROM world_meta WHERE name='caravan_free_raids_after'").fetchone() is None:
+        cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('caravan_free_raids_after',?)",
+                        (str(cutoff).encode(),))
+    if game.db.execute("SELECT 1 FROM world_meta WHERE name='caravan_interactive_after'").fetchone() is None:
+        cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('caravan_interactive_after',?)",
+                        (str(cutoff).encode(),))
     # RNG secrets are never returned to clients or committed to source.
     game.db.execute(
         "INSERT OR IGNORE INTO world_meta(name,value) VALUES('rng_key', ?)",
@@ -161,6 +187,14 @@ def create_schema(game: MultiplayerGame) -> None:
 
 def load_world(game: MultiplayerGame) -> None:
     game.world = game._seed_world()
+    game.world.caravans.raid_key = game._rng_key
+    game.world.caravans.raid_epoch = int(game.db.execute(
+        "SELECT value FROM world_meta WHERE name='caravan_raid_epoch'").fetchone()[0])
+    game.world.caravans.defense_epoch = int(game.db.execute(
+        "SELECT value FROM world_meta WHERE name='caravan_defense_epoch'").fetchone()[0])
+    stake_cutoff = int(game.db.execute(
+        "SELECT value FROM world_meta WHERE name='caravan_free_raids_after'").fetchone()[0])
+    interactive_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='caravan_interactive_after'").fetchone()[0])
     game.names = {}
     game.event_times = {}
     # A checkpoint restores the owned world and account projection; replay
@@ -173,6 +207,8 @@ def load_world(game: MultiplayerGame) -> None:
         "FROM world_journal WHERE seq>? ORDER BY seq", (restored_seq,)).fetchall()
     for (seq, kind, actor_id, action, payload, request_id, recorded_at,
          flee_success, server_clock) in rows:
+        game.world.caravans.legacy_raid_stakes = seq <= stake_cutoff
+        game.world.caravans.legacy_auto_raids = seq <= interactive_cutoff
         params = json.loads(payload)
         prior_events = len(game.world.events)
         if kind == "join":
@@ -205,12 +241,14 @@ def load_world(game: MultiplayerGame) -> None:
                 raise ValueError("Unexpected saved flee roll")
             game.world._private_rng_key = (
                 game._rng_key if action in ("practice_magic", "race_horse", "investigate_site") else None)
+            game.world.wilderness.replaying = True
             try:
                 game.world.execute(actor_id, action, params, game._engine_id(
                     actor_id, request_id))
             finally:
                 game.world._flee_success = None
                 game.world._private_rng_key = None
+                game.world.wilderness.replaying = False
         elif kind == "advance":
             minutes = params.get("minutes")
             if (type(minutes) is not int or not 1 <= minutes <= ADVANCE_LIMIT
@@ -229,6 +267,8 @@ def load_world(game: MultiplayerGame) -> None:
                 raise ValueError("Invalid saved action timestamp") from exc
             for event in game.world.events[prior_events:]:
                 game.event_times[event.event_id] = recorded_at
+    game.world.caravans.legacy_raid_stakes = False
+    game.world.caravans.legacy_auto_raids = False
     game.world.assert_invariants()
     if game.db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] != len(registered):
         raise ValueError("Account and world registration journal differ")

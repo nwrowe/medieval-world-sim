@@ -48,10 +48,42 @@ def _named_duel_log(log: list[str], names: dict[str, str]) -> list[str]:
     return output
 
 
+def duel_impacts(w, actor_id, opponent_id, round_number):
+    """Return only the most recent round's physical strikes for this pair."""
+    if not round_number:
+        return []
+    pair = {actor_id, opponent_id}
+    for event in reversed(w.events):
+        if event.kind not in ("duel_round", "duel_flee_attempt", "duel_started"):
+            continue
+        data = event.data
+        if {data.get("attacker_id"), data.get("defender_id")} != pair:
+            continue
+        if event.kind == "duel_started" or data.get("round") != round_number:
+            return []
+        return [{**hit, "id": f'{event.event_id}:{i}'}
+                for i, hit in enumerate(data.get("physical_impacts", ()))]
+    return []
+
+
+def last_duel_projection(w, actor_id, names):
+    result = w.state.last_duels.get(actor_id)
+    if not result:
+        return None
+    projected = {**result, "log": _named_duel_log(result["log"], names)}
+    if result.get("caravan"):
+        if "targets" in result:
+            projected["targets"] = [{**t, "name": names.get(t["id"], t["name"])}
+                                    for t in result["targets"]]
+    else:
+        projected["impacts"] = duel_impacts(w, actor_id, result["opponent_id"], result["rounds"])
+    return projected
+
+
 def activity_projection(w: WorldEngine, actor_id: str, name: str,
                         npc_names: dict[str, str], human_names: dict[str, str],
                         event_times: dict[int, str],
-                        multiplayer: bool) -> tuple[list[dict], dict | None, list[dict]]:
+                        multiplayer: bool, caravan_notices=None) -> tuple[list[dict], dict | None, list[dict]]:
     """Only account-visible Chronicle, duel and character summary data.
 
     This cheaper view is shared by the full page snapshot and SSE updates,
@@ -76,6 +108,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             participants = (
                 (data.get("maker_id"), data.get("recipient_id"))
                 if event.kind in TRADE_EVENTS else
+                (data.get("actor_id"),) if event.kind in ("caravan_raid", "caravan_player_battle", "caravan_defensive_hit", "caravan_raid_move") else
                 (data.get("attacker_id"), data.get("defender_id"),
                  data.get("winner_id"), data.get("loser_id"))
                 if event.kind in COMBAT_EVENTS else
@@ -150,7 +183,27 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                     if outcome:
                         encounter_outcomes[identifier] = outcome
                         del active_encounters[pair]
+        # Only the targeted, auto-defending account receives private HUD
+        # playback samples. The latest server snapshot stays authoritative.
+        hits = ()
+        if event.kind in ("caravan_raid", "caravan_player_battle"):
+            if not info.get("interactive") and info.get("actor_id") == actor_id and info.get("side", "escort") == "escort":
+                hits = [strike for strike in info.get("battle_log", ())
+                        if strike["target"] == actor_id and strike["damage"] > 0]
+        elif event.kind == "caravan_defensive_hit" and info.get("actor_id") == actor_id:
+            hits = [info["strike"]]
+        elif event.kind in ("duel_round", "duel_flee_attempt") and info.get("defender_id") == actor_id:
+            hits = info.get("defender_hits", ())
+        if hits:
+            rendered["defensive_hits"] = [
+                {"damage": hit["damage"], "remaining_hp": hit["remaining_hp"],
+                 **({"max_hp": hit["max_hp"]} if "max_hp" in hit else {})}
+                for hit in hits if hit["damage"] > 0]
         rendered_events.append(rendered)
+        if caravan_notices is not None and event.kind in (
+                "caravan_raid", "caravan_player_battle", "caravan_escort_completed",
+                "caravan_escort_failed", "caravan_raid_cancelled") and info.get("actor_id") == actor_id:
+            caravan_notices.append(rendered)
     for item in rendered_events:
         if "encounter_id" in item:
             item["encounter_outcome"] = encounter_outcomes.get(
@@ -173,12 +226,17 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                 foe.id, human_names.get(foe.id, foe.id)),
             "opponent_hp": foe.hp, "opponent_max_hp": foe.max_hp,
             "round": duel.round,
+            "impacts": duel_impacts(w, actor_id, foe.id, duel.round),
             "log": _named_duel_log(duel.log, public_names),
             "attack_started": duel.first_attack,
             "pending_ward": duel.pending_ward if duel_role == "attacker" else 0,
             "role": duel_role,
             "max_rounds": 10 if w.actors[duel.defender_id].kind == "human" else None,
         }
+    if active_duel is None:
+        active_duel = w.caravans.battle_view(actor_id, public_names)
+        if active_duel:
+            active_duel["log"] = _named_duel_log(active_duel["log"], public_names)
     def visual_profile(character):
         return {"lineage": character.lineage, "appearance": appearance_for(character),
                 "worn": {slot: w.gear[gid].kind for slot, gid in character.equipped.items()
@@ -186,7 +244,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
     characters = [{
         "visual": visual_profile(actor),
         "id": actor_id, "name": name, "city": actor.city,
-        "destination": actor.destination, "level": actor.level,
+        "destination": ("caravan" if actor.destination is not None and (actor.id in w.state.caravan_escorts or actor.id in w.state.caravan_raid_orders) else actor.destination), "level": actor.level,
         "kind": "human", "hp": actor.hp, "max_hp": actor.max_hp,
         "can_attack": False, "recovering_minutes": max(0, (actor.defeated_until or 0) - now),
     }]
@@ -216,7 +274,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             characters.append({
                 "visual": visual_profile(other),
                 "id": other.id, "name": human_name, "city": other.city,
-                "destination": other.destination,
+                "destination": ("caravan" if other.destination is not None and (other.id in w.state.caravan_escorts or other.id in w.state.caravan_raid_orders) else other.destination),
                 "level": other.level, "kind": "human",
                 "hp": other.hp, "max_hp": other.max_hp,
                 "can_attack": (
@@ -230,6 +288,9 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                 ),
                 "recovering_minutes": max(0, (other.defeated_until or 0) - now),
             })
+    if caravan_notices is not None:
+        # Include caravan news independently of the ordinary 500-event view.
+        caravan_notices.reverse()
     return rendered_events[-500:][::-1], active_duel, characters
 
 
@@ -338,8 +399,9 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
         "facilities": list(housing.facilities),
         "vehicles": list(housing.vehicles),
     }
+    caravan_notices = []
     rendered_events, active_duel, characters = activity_projection(
-        w, actor_id, name, npc_names, human_names, event_times, multiplayer)
+        w, actor_id, name, npc_names, human_names, event_times, multiplayer, caravan_notices)
     combat_moves = []
     for move in ("strike", "dagger", "fists"):
         if move == "strike" and "weapon" not in actor.equipped:
@@ -391,7 +453,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
             "appearance": appearance_for(actor),
             "lineage_trait_unlocked": active_trait(actor),
             "discovered_cities": sorted(actor.discovered_cities),
-            "city": actor.city, "destination": actor.destination,
+            "city": actor.city, "destination": ("caravan" if actor.destination is not None and (actor.id in w.state.caravan_escorts or actor.id in w.state.caravan_raid_orders) else actor.destination),
             "arrival_minute": actor.arrival_minute,
             "hex_target": (list(actor.travel.hex_target)
                            if actor.travel.hex_target is not None else None),
@@ -456,12 +518,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
         "users": characters,
         "multiplayer": multiplayer,
         "duel": active_duel,
-        "last_duel": (
-            {**w.state.last_duels[actor_id],
-             "log": _named_duel_log(
-                 w.state.last_duels[actor_id]["log"],
-                 {**npc_names, **human_names, actor_id: name})}
-            if actor_id in w.state.last_duels else None),
+        "last_duel": last_duel_projection(w, actor_id, {**npc_names, **human_names, actor_id: name}),
         "combat_stamina_cost": 0,
         "guard_stamina_cost": 2,
         "magic_stamina_cost": 6,
@@ -500,4 +557,5 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
         "magic_schools": list(SCHOOLS),
         "magic_nodes": magic_nodes,
         "events": rendered_events,
+        "caravan_notices": caravan_notices,
     }

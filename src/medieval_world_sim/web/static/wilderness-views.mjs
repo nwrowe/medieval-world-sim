@@ -66,7 +66,7 @@ export function createWildernessViews(ctx) {
         'still consumes stamina; exploring deeper can cause minor injuries.</p>' +
         '</div>';
     }).join("");
-    return panel("Wilderness · " + pretty(area.biome),
+    return panel(area.village?.name || "Wilderness · " + pretty(area.biome),
       esc(pretty(area.geology)) + ' · ' + area.elevation_m + ' m' +
       (area.river ? ' · River corridor' : ''),
       resources +

@@ -24,8 +24,16 @@ except ValueError as exc:
 _CONTENT_FILE = os.environ.get("OATHMERE_WORLD_CONTENT", "").strip()
 _AUTHORED = load_content(Path(_CONTENT_FILE)) if _CONTENT_FILE else None
 GEOGRAPHY = generate_world(seed=WORLD_SEED, content=_AUTHORED)
+LEGACY_SUNKEN_CRYPT = None
+PREVIOUS_GEOGRAPHY_FINGERPRINTS = ()
 if WORLD_SEED == 7 and _AUTHORED is None:
     from ..worldgen.refine import apply_road_overrides
+    # A single reviewed site relocation, not a terrain/road/settlement
+    # migration. Preserve old crypt investigations during journal replay.
+    LEGACY_SUNKEN_CRYPT = next(s for s in GEOGRAPHY.sites if s.id == "site-035")
+    PREVIOUS_GEOGRAPHY_FINGERPRINTS = (
+        "5bd634ac7a771b92a1dbca0f83d697ccb37a2eacd16efe17c28aed278598b395",
+    )
     GEOGRAPHY = apply_road_overrides(GEOGRAPHY, json.loads(
         files("medieval_world_sim.worldgen").joinpath("seed7-overrides.json").read_text(encoding="utf-8")
     ))
@@ -46,6 +54,11 @@ GEOGRAPHY_FINGERPRINT = sha256(json.dumps({
     "events": [(ev.id, ev.name, ev.x, ev.y, ev.starts_at, ev.ends_at)
                for ev in GEOGRAPHY.event_locations],
 }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+# The migration is valid only for this exact before/after atlas pair.
+# A future geography change must receive its own reviewed migration.
+if GEOGRAPHY_FINGERPRINT != "ed41ec37c9f7431668be644c92e089342850ff3145a5f3c85f792ed68b921b9e":
+    PREVIOUS_GEOGRAPHY_FINGERPRINTS = ()
+    LEGACY_SUNKEN_CRYPT = None
 CAPITAL = "crownreach"
 
 

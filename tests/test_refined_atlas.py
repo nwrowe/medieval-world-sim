@@ -34,7 +34,7 @@ class RefinedAtlasTests(unittest.TestCase):
                 target=self.spec["sites"][sid]
                 self.assertEqual((new_site.x,new_site.y),(target["x"],target["y"]))
                 self.assertEqual((new_site.name,new_site.kind,new_site.danger,new_site.clue),
-                                 (old_site.name,old_site.kind,old_site.danger,old_site.clue))
+                                 tuple(target.get(k, getattr(old_site,k)) for k in ("name","kind","danger","clue")))
                 self.assertEqual(new_site.biome,after.tile(new_site.x,new_site.y).biome)
             else:
                 self.assertEqual(old_site,new_site)

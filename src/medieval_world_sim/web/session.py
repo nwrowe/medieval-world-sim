@@ -19,6 +19,7 @@ import time
 import uuid
 
 from ..catalog import CAPITAL, CITIES, GEOGRAPHY_FINGERPRINT
+from ..content.catalog import PREVIOUS_GEOGRAPHY_FINGERPRINTS
 from ..core.engine import WorldEngine
 from ..core.commands import SINGLE_PLAYER_ACTIONS
 from ..core.entities import Actor
@@ -67,6 +68,8 @@ class GameSession:
         self.lineage: str | None = None
         self.npc_names: dict[str, str] = {}
         self.records: list[dict] = []
+        self._free_raids_after = 0
+        self._interactive_raids_after = 0
         self.event_times: dict[int, str] = {}
         if self.save_path.exists():
             self._load()
@@ -121,6 +124,9 @@ class GameSession:
             "created_at": self.created_at,
             "realm_fingerprint": GEOGRAPHY_FINGERPRINT,
             "start_city": self.start_city, "lineage": self.lineage,
+            "caravan_defense_epoch": self.world.caravans.defense_epoch,
+            "caravan_free_raids_after": self._free_raids_after,
+            "caravan_interactive_after": self._interactive_raids_after,
             "records": self.records,
         }
 
@@ -144,7 +150,7 @@ class GameSession:
             with self.save_path.open("r", encoding="utf-8") as handle:
                 data = json.load(handle)
             if (type(data) is not dict or data.get("version") != SAVE_VERSION
-                    or data.get("realm_fingerprint") != GEOGRAPHY_FINGERPRINT
+                    or data.get("realm_fingerprint") not in (GEOGRAPHY_FINGERPRINT, *PREVIOUS_GEOGRAPHY_FINGERPRINTS)
                     or type(data.get("seed")) is not int
                     or type(data.get("name")) is not str
                     or type(data.get("records")) is not list):
@@ -160,8 +166,25 @@ class GameSession:
                 raise ValueError("Unknown lineage in save")
             self.name = data["name"]
             self.world = self._new_world()
-            for record in data["records"]:
+            epoch = data.get("caravan_defense_epoch", sum(
+                r["minutes"] for r in data["records"] if r.get("kind") == "advance"))
+            if type(epoch) is not int or epoch < -1:
+                raise ValueError("Invalid caravan defense epoch")
+            self.world.caravans.defense_epoch = epoch
+            cutoff = data.get("caravan_free_raids_after", len(data["records"]))
+            if type(cutoff) is not int or not 0 <= cutoff <= len(data["records"]):
+                raise ValueError("Invalid caravan free raid cutover")
+            self._free_raids_after = cutoff
+            interactive = data.get("caravan_interactive_after", len(data["records"]))
+            if type(interactive) is not int or not 0 <= interactive <= len(data["records"]):
+                raise ValueError("Invalid caravan interactive cutover")
+            self._interactive_raids_after = interactive
+            for i, record in enumerate(data["records"]):
+                self.world.caravans.legacy_raid_stakes = i < cutoff
+                self.world.caravans.legacy_auto_raids = i < interactive
                 self._replay(record)
+            self.world.caravans.legacy_raid_stakes = False
+            self.world.caravans.legacy_auto_raids = False
             self.world.assert_invariants()
             self.records = data["records"]
             # Older local saves don't have a creation timestamp. Use their
@@ -206,10 +229,12 @@ class GameSession:
                 self.world._flee_success = record["flee_success"]
             if set(record) != expected or name not in (UI_ACTIONS | {"complete_city_contract"}):
                 raise ValueError("Unsupported journal action")
+            self.world.wilderness.replaying = True
             try:
                 self.world.execute(PLAYER_ID, name, record["params"], record["id"])
             finally:
                 self.world._flee_success = None
+                self.world.wilderness.replaying = False
         else:
             raise ValueError("Unknown journal record")
         for event in self.world.events[before:]:
@@ -283,7 +308,10 @@ class GameSession:
 
     def snapshot(self) -> dict:
         with self._lock:
-            return world_snapshot(self.world, PLAYER_ID, self.name, self.npc_names,
+            result = world_snapshot(self.world, PLAYER_ID, self.name, self.npc_names,
                                   {PLAYER_ID: self.name}, self.event_times, False,
                                   age_days=max(0, (int(time.time()) - self.created_at) // 86400))
+            if self.started:
+                result["notice_scope"] = str(self.created_at) + ":" + str(self.seed)
+            return result
 

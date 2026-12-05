@@ -6,6 +6,9 @@ from ..catalog import RAW_RESOURCES
 from ..content.housing import HOMES, FACILITIES, VEHICLES
 from ..equipment import suggested_value
 
+CARAVAN_MILESTONES = (1, 10, 50, 100, 500)
+CARAVAN_RANKS = ("I", "II", "III", "IV", "V")
+
 WEALTH_MILESTONES = (1_000, 5_000, 10_000, 25_000, 100_000, 500_000, 1_000_000)
 
 
@@ -46,6 +49,10 @@ ACHIEVEMENTS = {
     "explore_50": Achievement("Cartographer II", "Explore 50% of the world"),
     "explore_75": Achievement("Cartographer III", "Explore 75% of the world"),
     "explore_100": Achievement("Master Cartographer", "Explore 100% of the world"),
+    **{f"caravan_raid_{n}": Achievement(f"Road Reaver {CARAVAN_RANKS[i]}", f"Defeat {n} caravan" + ("s" if n != 1 else ""))
+       for i, n in enumerate(CARAVAN_MILESTONES)},
+    **{f"caravan_protect_{n}": Achievement(f"Road Guardian {CARAVAN_RANKS[i]}", f"Protect {n} caravan" + ("s" if n != 1 else "") + " from attack")
+       for i, n in enumerate(CARAVAN_MILESTONES)},
     **{f"wealth_{threshold}": Achievement(
         f"Fortune {index + 1}", f"Reach an estimated net worth of {threshold:,} gold")
        for index, threshold in enumerate(WEALTH_MILESTONES)},
@@ -88,6 +95,17 @@ class MeritSystem:
     def earned(self, actor_id: str, key: str, net_worth=None) -> bool:
         actor = self.world._actor(actor_id)
         events = self.world.events
+        if key.startswith(("caravan_raid_", "caravan_protect_")):
+            raid = key.startswith("caravan_raid_")
+            threshold = int(key.rsplit("_", 1)[1])
+            # Count distinct consignments, not rounds or repeat event projections.
+            trips = {e.data["caravan_id"] for e in events
+                     if e.kind in ("caravan_raid", "caravan_player_battle")
+                     and e.data.get("actor_id") == actor_id
+                     and not e.data.get("defeated") and not e.data.get("withdrawn") and e.data.get("damage", 0) > 0
+                     and ((raid and e.data.get("side") == "raid" and not e.data.get("survived"))
+                          or (not raid and e.data.get("side", "escort") == "escort" and e.data.get("survived")))}
+            return len(trips) >= threshold
         if key.startswith("wealth_"):
             if net_worth is None:
                 net_worth = net_worth_estimate(self.world, actor)
