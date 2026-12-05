@@ -10,6 +10,8 @@ import { readFileSync } from "node:fs";
 let school = "restoration";
 let hexIntent = {x:1,y:0};
 let selectedCaravan = null;
+let ordinaryTravelBusy = false;
+let personalBusy = false;
 let state = {
   minute: 0,
   cities: [{ id: "crownreach", name: "Crownreach", is_current: true, minutes: 0 }],
@@ -43,7 +45,8 @@ const views = createWorldViews({
   button: (text, attributes = "") => "<button " + attributes + ">" + text + "</button>",
   panel: (_title, _subtitle, body) => "<section>" + body + "</section>",
   heading: (_kicker, title) => "<h2>" + title + "</h2>",
-  isBusy: () => false,
+  isBusy: () => ordinaryTravelBusy || personalBusy,
+  isPersonalBusy: () => personalBusy,
   progress: (v, max) => "<progress max='" + max + "' value='" + v + "'></progress>",
   money: v => String(v) + "g",
 });
@@ -320,9 +323,21 @@ assert.match(appSource, /renderCaravanBattle\(\)/);
 
 // Player raids share a physical rendezvous and use a fixed activity slot.
 state={...idle,world_map:{...idle.world_map,escort:null,raid:null,
-  caravans:[{...idle.world_map.caravans[0],raid:{target:[1,0],meet_minutes:3,
+  caravans:[{...idle.world_map.caravans[0],slots:2,escort:{target:[1,0],meet_minutes:3,reward:9},raid:{target:[1,0],meet_minutes:3,
     stake:5,max_spoils:20,members:0,capacity:3}}]}};
-assert.match(views.renderCaravanInspector(), /Plan raid/);
+assert.match(views.renderCaravanInspector(), />Raid<\/button>/);
+assert.doesNotMatch(views.renderCaravanInspector(), /Plan raid/i);
+assert.match(appSource, /requestConfirmation\(\{title:"Are you sure you want to raid this caravan\?",\s*button:"Raid",command:"raid_caravan"/);
+const caravanIdle = state;
+state = {...state, player:{...state.player,destination:"riverwatch"}};
+ordinaryTravelBusy = true;
+assert.match(views.renderCaravanInspector(), /data-ui="caravan-escort"/);
+assert.match(views.renderCaravanInspector(), /data-ui="caravan-raid"/);
+assert.doesNotMatch(views.renderCaravanInspector(), /Finish your current journey first/);
+personalBusy = true;
+assert.doesNotMatch(views.renderCaravanInspector(), /data-ui="caravan-(escort|raid)"/);
+personalBusy = ordinaryTravelBusy = false;
+state = caravanIdle;
 assert.doesNotMatch(views.renderCaravanInspector(), /stake|at risk|shared spoils|difficulty adjustment/i);
 state.world_map.caravans[0].raid.members=1;
 assert.match(views.renderCaravanInspector(), /Join raid/);

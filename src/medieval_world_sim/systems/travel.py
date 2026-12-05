@@ -235,10 +235,10 @@ class TravelSystem:
             return 0
         return self.plan_hex_journey(actor, target)[0]
 
-    def ensure_available(self, actor):
+    def ensure_available(self, actor, *, allow_travel=False):
         if self.world.caravans.battle_for(actor.id):
             raise ActionError("Finish the caravan battle before traveling")
-        if actor.destination is not None:
+        if actor.destination is not None and not allow_travel:
             raise ActionError("Stop or finish your current journey first")
         if actor.hp <= 0 or actor.defeated_until is not None:
             raise ActionError("Cannot travel while recovering")

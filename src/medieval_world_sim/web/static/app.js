@@ -1862,9 +1862,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     if (!choice) return "";
     return '<div class="travel-confirm-overlay" role="presentation">' +
       '<section class="travel-confirm-card" role="dialog" aria-modal="true" ' +
-      'aria-labelledby="game-confirm-title" aria-describedby="game-confirm-description">' +
+      'aria-labelledby="game-confirm-title"' + (choice.description ? ' aria-describedby="game-confirm-description"' : '') + '>' +
       '<h2 id="game-confirm-title">' + esc(choice.title) + '</h2>' +
-      '<p id="game-confirm-description">' + esc(choice.description) + '</p>' +
+      (choice.description ? '<p id="game-confirm-description">' + esc(choice.description) + '</p>' : '') +
       '<div class="travel-confirm-actions">' +
       button("Cancel", 'data-ui="game-confirm-cancel"', "secondary") +
       button(choice.button, 'data-ui="game-confirm-accept"', "gold") +
@@ -2556,19 +2556,18 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         refreshCaravanMap();
         break;
       case "caravan-escort":
-        if (!isBusy() && !state.world_map?.escort) {
+        if (!isPersonalBusy() && !state.world_map?.escort && !state.world_map?.raid) {
           hexIntent = travelIntent = null;
           selectedCaravanId = element.dataset.caravanId;
           action("escort_caravan", {caravan_id:element.dataset.caravanId}, null);
         }
         break;
       case "caravan-raid":
-        if (!isBusy() && !state.world_map?.escort && !state.world_map?.raid) {
+        if (!isPersonalBusy() && !state.world_map?.escort && !state.world_map?.raid) {
           const contact = state.world_map.caravans.find(c=>c.id===element.dataset.caravanId);
           if (!contact?.raid) break;
-          requestConfirmation({title:"Commit to caravan raid?",
-            description:"Intercept the caravan with the raid party.",
-            button:"Commit to raid",command:"raid_caravan",params:{caravan_id:contact.id},success:null});
+          requestConfirmation({title:"Are you sure you want to raid this caravan?",
+            button:"Raid",command:"raid_caravan",params:{caravan_id:contact.id},success:null});
           hexIntent = travelIntent = null;
           selectedCaravanId = contact.id;
         }

@@ -60,7 +60,9 @@ takes 60 real seconds.
   projected arrival must be strictly before that caravan leaves the hex.
   The character can arrive early and wait. No character speed changes,
   teleportation, automatic pursuit through unexplored ground, or full route
-  disclosure are needed. If the window closes, choose another contact.
+  disclosure are needed. Accepting an in-sight raid or escort replaces an
+  ordinary journey from the last completed hex; rejected requests leave
+  that journey untouched. If the window closes, choose another contact.
 - If a wagon is already in the same logical hex, **Join escort** attaches
   immediately. A caravan counts as occupying a hex until its next leg
   boundary. After intercepting, escorts automatically move with it, using
@@ -126,7 +128,7 @@ takes 60 real seconds.
 
 ## 9C.4 — Player raids and shared PvP defense
 
-- Click a visible caravan and select Plan raid or Join raid. The server
+- Click a visible caravan and select Raid or Join raid. The server
   finds a reachable, already-discovered roadside rendezvous; no remote
   fighting or attacks inside settlements. Raiders have at least three
   world minutes from initial planning to assemble, if a rendezvous is

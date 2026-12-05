@@ -22,6 +22,44 @@ class PlayerRaidTests(unittest.TestCase):
         c = next(c for c in w.caravans.visible(w.actors["a"]) if c["raid"])
         return w, c
 
+    def test_caravan_commitment_replaces_ordinary_journey(self):
+        for kind in ("raid", "escort"):
+            with self.subTest(kind=kind):
+                w, c = self.setup_world()
+                a = w.actors["a"]
+                trip = next(t for t in w.caravans.active_trips() if t.id == c["id"])
+                original_target = trip.lane.path[2]
+                w.explore_hex("a", *original_target)
+                w.advance(a.travel.route_durations[0])
+                position = current_hex(w, a)
+                self.assertNotEqual(position, original_target)
+                self.assertIsNotNone(a.destination)
+                route = a.travel.route_hexes
+                arrival = a.arrival_minute
+                gold = w.total_gold
+                commit = getattr(w, kind + "_caravan")
+                with self.assertRaises(ActionError):
+                    commit("a", "unavailable-caravan")
+                a = w.actors["a"]
+                self.assertEqual(a.travel.route_hexes, route)
+                self.assertEqual(a.arrival_minute, arrival)
+                contact = next(v for v in w.caravans.visible(a) if v["id"] == c["id"])
+                self.assertIsNotNone(contact[kind])
+                commit("a", c["id"])
+                a = w.actors["a"]
+                orders = (w.state.caravan_raid_orders if kind == "raid"
+                          else w.state.caravan_escorts)
+                self.assertEqual(orders["a"].trip_id, c["id"])
+                self.assertEqual(current_hex(w, a), position)
+                self.assertIsNone(a.travel.paused_target)
+                self.assertNotEqual(a.travel.route_hexes, route)
+                self.assertTrue(any(e.kind == "travel_cancelled" for e in w.events))
+                other = w.escort_caravan if kind == "raid" else w.raid_caravan
+                with self.assertRaises(ActionError):
+                    other("a", c["id"])
+                self.assertEqual(w.total_gold, gold)
+                w.assert_invariants()
+
     def test_real_group_fight_and_conservation(self):
         w, c = self.setup_world()
         w.caravans.legacy_auto_raids = True

@@ -249,7 +249,7 @@ export function createWorldViews(ctx) {
     const assignment = ctx.getState().world_map?.escort;
     const raidOrder = ctx.getState().world_map?.raid;
     const raid = caravan.raid;
-    const canAccept = plan && !assignment && !raidOrder && !isBusy();
+    const canAccept = plan && !assignment && !raidOrder && !isPersonalBusy();
     const controls = assignment?.id === caravan.id && assignment.phase === "fighting" ? "" : assignment?.id === caravan.id ?
       '<div class="caravan-escort-options"><p class="small">Your current escort assignment</p>' +
       button("Abandon escort", 'data-ui="caravan-abandon"'+disabled(ctx.getPending()), "secondary")+'</div>' :
@@ -260,15 +260,15 @@ export function createWorldViews(ctx) {
         (plan.meet_minutes ? ' · Rendezvous in ' + esc(travelTime(plan.meet_minutes)) : '') +
         '</p>' + button(plan.meet_minutes ? "Escort" : "Join escort",
           'data-ui="caravan-escort" data-caravan-id="'+esc(caravan.id)+'"', "gold") :
-        '<p class="small">' + (isBusy() ? 'Finish your current journey first.' :
+        '<p class="small">' + (isPersonalBusy() || assignment || raidOrder ? 'Finish your current activity first.' :
           !caravan.slots ? 'All escort slots are filled.' : 'No reachable, funded rendezvous in sight.') +
         '</p>') + '</div>';
     const raidControls = raidOrder?.id === caravan.id ?
       '<div class="caravan-escort-options"><p>Raid party · '+esc(raidOrder.members)+' committed</p>'+
       button("Abandon raid",'data-ui="caravan-raid-abandon"'+disabled(ctx.getPending()),"secondary")+'</div>' :
-      raid && !assignment && !raidOrder && !isBusy() ?
+      raid && !assignment && !raidOrder && !isPersonalBusy() ?
       '<div class="caravan-escort-options"><p><strong>Raid party '+esc(raid.members)+'/'+esc(raid.capacity)+'</strong> · in '+esc(travelTime(raid.meet_minutes))+'</p>'+
-      button(raid.members?"Join raid":"Plan raid",'data-ui="caravan-raid" data-caravan-id="'+esc(caravan.id)+'"',"secondary")+
+      button(raid.members?"Join raid":"Raid",'data-ui="caravan-raid" data-caravan-id="'+esc(caravan.id)+'"',"secondary")+
       '</div>' : caravan.player_raid_resolved ? '<p class="small">Player raid already resolved</p>' : "";
     const cargo = Object.entries(caravan.cargo || {}).map(([good, count]) =>
       '<span>' + esc(pretty(good)) + ' <strong>' + esc(count) + '</strong></span>').join("");

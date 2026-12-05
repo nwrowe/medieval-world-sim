@@ -316,7 +316,7 @@ class CaravanSystem(PlayerRaidMixin):
                 actor.id in self.world.state.caravan_raid_orders or actor.kind != "human"):
             return False
         try:
-            self.world.travel.ensure_available(actor)
+            self.world.travel.ensure_available(actor, allow_travel=True)
         except ActionError:
             return False
         return True
@@ -460,6 +460,12 @@ class CaravanSystem(PlayerRaidMixin):
     def _approach(self, actor, point, meet, walk_end):
         world = self.world
         now = world.minute
+        # Only a validated caravan commitment replaces ordinary travel.
+        # Start at the last completed hex, using the same stop semantics as
+        # the map's travel controls. A rejected command leaves travel intact.
+        if actor.destination is not None:
+            world.travel._stop(actor.id)
+            world.travel.cancel(actor.id)
         walk = walk_end-now
         if walk:
             actual = world.travel._start(actor, point, wait=meet-walk_end)
