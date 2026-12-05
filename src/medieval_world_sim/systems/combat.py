@@ -22,6 +22,19 @@ DEFAULT_WEAPON_STAMINA = 5
 ARMOR_SLOTS = ("body", "offhand", "helm", "boots", "greaves", "gloves")
 
 
+# Presentation only: anatomical impact points do not affect existing damage,
+# accuracy, armor, critical hits, or journal-seeded combat rolls.
+def physical_impact(attacker, target, round_number, damage, critical=False, blocked=0):
+    key = repr((attacker.id, target.id, round_number)).encode("utf-8")
+    regions = ("head", "chest", "chest", "abdomen", "left_arm", "right_arm",
+               "left_leg", "right_leg")
+    region = regions[int.from_bytes(sha256(key).digest()[:4], "big") % len(regions)]
+    return {"attacker": attacker.id, "target": target.id, "round": round_number,
+            "damage": damage, "critical": bool(critical and damage),
+            "outcome": "hit" if damage else "blocked" if blocked else "miss",
+            "region": region if damage or blocked else None}
+
+
 def xp_to_next_level(level: int) -> int:
     return 10 * level * level
 

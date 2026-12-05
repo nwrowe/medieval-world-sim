@@ -34,9 +34,10 @@ export function playerVisual(state) {
  return normalizeVisual({lineage:state.player?.lineage,appearance:state.player?.appearance,
   worn:Object.fromEntries(ARMOR_SLOTS.map(slot=>[slot,ids.get(state.equipped?.[slot])||""]))});
 }
-export function characterMarkup(visual,key,esc) {
+export function characterMarkup(visual,key,esc,{front=false,impact=null}={}) {
  const data=normalizeVisual(visual);
- return '<oathmere-character data-character-key="'+esc(key)+'" data-visual="'+esc(JSON.stringify(data))+'"></oathmere-character>';
+ return '<oathmere-character data-character-key="'+esc(key)+'" data-visual="'+esc(JSON.stringify(data))+'"'+
+  (front?' data-view="front" data-impact="'+esc(JSON.stringify(impact))+'"':"")+'></oathmere-character>';
 }
 export function appearanceForm(visual,esc,pending=false) {
  const {appearance}=normalizeVisual(visual);
@@ -67,30 +68,58 @@ export function refreshOnboardingAppearance(container, visual, key, saving) {
 export function registerCharacterElement() {
  if(typeof customElements==="undefined"||customElements.get("oathmere-character"))return;
  class CharacterElement extends HTMLElement {
-  static observedAttributes=["data-visual"];
-  #viewer=null;#loading=null;#timer=null;#version=0;#last="";#status=null;#stage=null;
+  static observedAttributes=["data-visual","data-impact"];
+  #viewer=null;#loading=null;#timer=null;#version=0;#last="";#status=null;#stage=null;#marker=null;#impactId=null;
   connectedCallback(){
    clearTimeout(this.#timer);if(!this.#loading&&!this.#viewer)this.#start();
-   else if(this.#viewer)this.#refresh();
+   else if(this.#viewer){this.#refresh();this.#paintImpact()}
   }
   disconnectedCallback(){
    this.#timer=setTimeout(()=>{
     this.#version++;this.#viewer?.dispose();this.#viewer=null;this.#last="";this.#loading=null;
-    this.#stage?.remove();this.#status?.remove();this.#stage=null;this.#status=null;
+    this.#stage?.remove();this.#status?.remove();this.#stage=null;this.#status=null;this.#marker=null;this.#impactId=null;
    },50);
   }
-  attributeChangedCallback(){if(this.isConnected&&this.#viewer)this.#refresh()}
+  attributeChangedCallback(name){
+   if(!this.isConnected||!this.#viewer)return;
+   if(name==="data-impact")this.#paintImpact();else this.#refresh();
+  }
+  #paintImpact(){
+   if(!this.#marker||!this.#viewer)return;
+   let hit;try{hit=JSON.parse(this.getAttribute("data-impact")||"null")}catch{return}
+   if(!hit){this.#marker.hidden=true;this.#impactId=null;return}
+   const point=this.#viewer.impactPosition(hit.region,hit.outcome);
+   if(!point)return;
+   const marker=this.#marker;
+   marker.style.left=point.x+"%";marker.style.top=point.y+"%";
+   marker.dataset.outcome=hit.outcome;
+   marker.textContent=hit.outcome==="hit"?"−"+hit.damage+(hit.critical?"!":""):hit.outcome==="blocked"?"Blocked":"Miss";
+   marker.hidden=false;
+   if(hit.id!==this.#impactId){
+    this.#impactId=hit.id;
+    marker.classList.remove("combat-impact-pulse");void marker.offsetWidth;marker.classList.add("combat-impact-pulse");
+   }
+  }
   async #start(){
    const ticket=++this.#version;
    this.#stage?.remove();this.#status?.remove();
-   const stage=document.createElement("div");stage.className="character-art-stage";stage.tabIndex=0;stage.setAttribute("aria-label","3D character view. Drag horizontally or use left and right arrows to turn.");
+   const front=this.dataset.view==="front";
+   const stage=document.createElement("div");stage.className="character-art-stage";
+   if(!front)stage.tabIndex=0;
+   stage.setAttribute("aria-label",front?"Front-facing combat character":"3D character view. Drag horizontally or use left and right arrows to turn.");
+   if(front){
+    this.#marker=document.createElement("span");this.#marker.className="combat-impact-marker";this.#marker.hidden=true;
+    this.#marker.setAttribute("aria-hidden","true");
+    this.#marker.addEventListener("animationend",e=>e.currentTarget.classList.remove("combat-impact-pulse"));
+    stage.append(this.#marker);
+   }
    const status=document.createElement("p");status.className="character-art-status";status.setAttribute("aria-live","polite");status.textContent="Loading character…";
    this.#stage=stage;this.#status=status;this.append(stage,status);
    this.#loading=(async()=>{
     try{
      const {createViewer}=await import("./viewer.mjs");
      if(!this.isConnected||ticket!==this.#version)return;
-     const viewer=await createViewer(stage);
+     const viewer=await createViewer(stage,{front,onResize:()=>this.#paintImpact()});
      if(!this.isConnected||ticket!==this.#version){viewer.dispose();return}
      this.#viewer=viewer;await this.#refresh();
     }catch(e){
@@ -106,7 +135,7 @@ export function registerCharacterElement() {
    try{
     const result=await this.#viewer.update(normalizeVisual(JSON.parse(next)));
     if(!this.isConnected||next!==this.#last||!result)return;
-    stage.hidden=false;
+    stage.hidden=false;this.#paintImpact();
     status.textContent=(result.unavailable.length?"Art not fitted: "+result.unavailable.map(x=>x.replaceAll("_"," ")).join(", "):"");
    }catch(e){
     if(this.isConnected&&next===this.#last){stage.hidden=true;status.textContent="Character preview could not load."}
@@ -115,12 +144,26 @@ export function registerCharacterElement() {
  }
  customElements.define("oathmere-character",CharacterElement);
 }
-// Keep a matching element instance, even when app.js replaces the full shell.
+// Retain every matching viewer, including both combatants. A changed target
+// receives a fresh viewer; unchanged models and hit animations stay mounted.
 export function restoreCharacterElement(root, previous) {
- if(!previous)return;
- const next=root.querySelector("oathmere-character");
- if(next&&next.dataset.characterKey===previous.dataset.characterKey){
-  previous.setAttribute("data-visual",next.getAttribute("data-visual"));
-  next.replaceWith(previous);
+ const viewers=Array.isArray(previous)?previous:previous?[previous]:[];
+ const prior=new Map(viewers.map(v=>[v.dataset.characterKey,v]));
+ for(const next of root.querySelectorAll("oathmere-character")){
+  const old=prior.get(next.dataset.characterKey);
+  if(!old||old.dataset.view!==next.dataset.view)continue;
+  for(const attribute of ["data-visual","data-impact"]){
+   const value=next.getAttribute(attribute);
+   if(value===null)old.removeAttribute(attribute);
+   else if(old.getAttribute(attribute)!==value)old.setAttribute(attribute,value);
+  }
+  next.replaceWith(old);
  }
+}
+export function replaceCharacterMarkup(root, markup) {
+ const prior=[...root.querySelectorAll("oathmere-character")];
+ const fragment=document.createElement("template");
+ fragment.innerHTML=markup;
+ restoreCharacterElement(fragment.content,prior);
+ root.replaceChildren(fragment.content);
 }

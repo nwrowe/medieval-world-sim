@@ -1,4 +1,4 @@
-import {characterMarkup} from "./character-renderer/adapter.mjs";
+import {characterMarkup,playerVisual} from "./character-renderer/adapter.mjs";
 /* Character search, profiles, person-to-person trade, and duel presentation.
  * All views are projections of caller-provided state. No credentials,
  * network traffic, trading decisions or authoritative mutations live here.
@@ -31,7 +31,7 @@ export function createCommunityViews(ctx) {
         const self = person.id === (state.actor_id || "hero");
         const recovering = person.recovering_minutes > 0;
         const text = self ? "Your character" :
-          recovering ? "Hospitalized" : person.can_attack ? "Attack" :
+          recovering ? "Incapacitated" : person.can_attack ? "Attack" :
           person.kind === "human" ? "View profile" : "Out of reach";
         const profileOnly = person.kind === "human" && !self && !person.can_attack;
         return '<div class="equipment-item"><div><h3>' +
@@ -252,6 +252,32 @@ export function createCommunityViews(ctx) {
       '</div>';
   }
 
+  function combatantPortrait(person, state, impacts, own = false) {
+    const id = person.id;
+    const hit = (impacts || []).filter(impact => impact.target === id).at(-1) || null;
+    const visual = own ? playerVisual(state) : (person.visual ||
+      (state.users || []).find(u => u.id === id)?.visual || {});
+    const region = hit?.region?.replaceAll("_", " ");
+    const feedback = hit ? (hit.outcome === "hit" ?
+      (hit.critical ? "Critical hit" : "Hit") + " · " + region + " · −" + hit.damage + " HP" :
+      hit.outcome === "blocked" ? "Blocked" : "Miss") : "";
+    return panel(person.name, own ? "Your health" : "Target health",
+      characterMarkup(visual, "combat:" + id, esc, {front:true, impact:hit}) +
+      progress(person.hp, person.max_hp) +
+      '<p>' + person.hp + ' / ' + person.max_hp + ' HP' +
+      (own && person.max_mana != null ? ' · ' + person.mana + ' / ' + person.max_mana + ' mana' : '') +
+      '</p><div class="combat-impact-readout" aria-live="polite">' + esc(feedback) + '</div>');
+  }
+
+  function combatPortraits(state, target, impacts = [], showMana = true) {
+    if (!target) return "";
+    const own = {...state.player, id:state.actor_id || "hero", name:state.name};
+    if (!showMana) delete own.max_mana;
+    return '<div class="combat-vitals combat-portraits">' +
+      combatantPortrait(own, state, impacts, true) +
+      combatantPortrait(target, state, impacts) + '</div>';
+  }
+
   function renderDuel() {
     const state = ctx.getState();
     const pending = ctx.getPending();
@@ -266,12 +292,7 @@ export function createCommunityViews(ctx) {
       const options = (state.combat_moves || []).filter(option =>
         ["strike", "fists", "dagger"].includes(option.move));
       return heading("", "Attack · " + target.name, "") +
-        '<div class="combat-vitals">' +
-        panel(state.name, "Your health", progress(p.hp, p.max_hp) +
-          '<p>' + p.hp + ' / ' + p.max_hp + ' HP</p>') +
-        panel(target.name, "Target health", progress(target.hp, target.max_hp) +
-          '<p>' + target.hp + ' / ' + target.max_hp + ' HP</p>') +
-        '</div>' +
+        combatPortraits(state, target, [], false) +
         panel("Opening attack", "",
           '<div class="combat-actions">' +
           options.map(option => button(option.move === "strike" ? "Attack" : option.label,
@@ -286,7 +307,7 @@ export function createCommunityViews(ctx) {
         result.outcome === "won" ? "Victory" :
         result.outcome === "lost" ?
           (result.war_id ? "Routed" :
-            ((p.defeated_until || 0) > state.minute ? "Hospitalized" : "Defeat")) :
+            ((p.defeated_until || 0) > state.minute ? "Incapacitated" : "Defeat")) :
         result.outcome === "draw" ? "Draw" :
         result.outcome === "opponent_fled" ? "Opponent retreated" : "Retreated"
       ) : "No active duel";
@@ -308,11 +329,15 @@ export function createCommunityViews(ctx) {
             '. ' + ((p.defeated_until || 0) > state.minute ?
               'Recovery: ' + dur(p.defeated_until - state.minute) + '.' :
               'You have recovered.')) :
-        result.outcome === "draw" ? 'Both fighters survived ten rounds. No loot or hospitalization.' :
-        result.outcome === "opponent_fled" ? 'Your opponent withdrew. No loot or hospitalization.' :
-        'You escaped without loot or hospitalization.') : 'Search for someone to fight.';
+        result.outcome === "draw" ? 'Both fighters survived ten rounds. No loot or incapacitation.' :
+        result.outcome === "opponent_fled" ? 'Your opponent withdrew. No loot or incapacitation.' :
+        'You escaped without loot or incapacitation.') : 'Search for someone to fight.';
       const logs = result ? result.log.map(line => '<li>' + esc(line) + '</li>').join('') : '';
+      const finalTarget = result?.caravan ?
+        result.targets?.find(t => t.id === result.last_target_id) :
+        opponent;
       return heading("", title, text) +
+        combatPortraits(state, finalTarget, result?.impacts) +
         panel("Battle report", result ? result.rounds + " rounds · " +
           result.xp + " combat XP" : "", '<ol class="combat-log">' + logs + '</ol>');
     }
@@ -320,11 +345,15 @@ export function createCommunityViews(ctx) {
     if (duel.caravan) {
       const targets = duel.targets || [];
       const living = targets.filter(t => t.hp > 0);
-      const selected = living.find(t => t.id === ctx.getCaravanRaidTarget?.()) || living[0];
-      const blocked = pending || p.hp <= 0 || duel.turns_remaining <= 0 || duel.withdrawn || !selected;
+      // Keep a defeated target visible long enough to see the final hit.
+      // Selecting another defender immediately changes the portrait.
+      const selected = targets.find(t => t.id === ctx.getCaravanRaidTarget?.()) ||
+        targets.find(t => t.id === duel.last_target_id) || living[0];
+      const blocked = pending || p.hp <= 0 || duel.turns_remaining <= 0 || duel.withdrawn || !selected || selected.hp <= 0;
       const mainSwing = (state.combat_moves || []).find(m => m.move === "strike");
-      const targetOptions = living.map(t => '<option value="' + esc(t.id) + '"' +
-        (selected?.id === t.id ? ' selected' : '') + '>' + esc(t.name) + ' · ' +
+      const choices = selected?.hp === 0 ? [selected, ...living] : living;
+      const targetOptions = choices.map(t => '<option value="' + esc(t.id) + '"' +
+        (selected?.id === t.id ? ' selected' : '') + (t.hp <= 0 ? ' disabled' : '') + '>' + esc(t.name) + ' · ' +
         esc(t.hp) + '/' + esc(t.max_hp) + ' HP</option>').join("");
       const targetRows = targets.map(t => '<div><strong>' + esc(t.name) + '</strong>' +
         progress(t.hp,t.max_hp) + '<span>' + esc(t.hp) + '/' + esc(t.max_hp) + ' HP</span></div>').join("");
@@ -334,11 +363,9 @@ export function createCommunityViews(ctx) {
           disabled(blocked || p.mana < n.mana_cost || p.stamina < cost), "secondary");
       }).join("");
       return heading("", "Combat · " + duel.opponent_name, "") +
-        '<div class="combat-vitals">' +
-        panel(state.name, "", progress(p.hp,p.max_hp) + '<p>' + p.hp + '/' + p.max_hp + ' HP · ' + p.mana + '/' + p.max_mana + ' mana</p>') +
-        panel("Defenders", "", targetRows) + '</div>' +
+        combatPortraits(state, selected, duel.impacts) +
         panel("Choose your move", "", '<label for="caravan-raid-target">Target</label> ' +
-          '<select class="field" id="caravan-raid-target"' + disabled(blocked) + '>' + targetOptions + '</select>' +
+          '<select class="field" id="caravan-raid-target"' + disabled(pending || p.hp <= 0 || duel.turns_remaining <= 0 || duel.withdrawn || !living.length) + '>' + targetOptions + '</select>' +
           '<div class="combat-actions">' + (state.combat_moves || []).map(option =>
           button(option.label, 'data-ui="duel-swing" data-move="' + esc(option.move) + '"' +
           disabled(blocked || !option.available), option.move === "strike" ? "gold" : "secondary")).join("") +
@@ -346,6 +373,7 @@ export function createCommunityViews(ctx) {
           button("Flee", 'data-ui="duel-flee"' + disabled(pending || p.hp <= 0 || duel.withdrawn || duel.turns_remaining <= 0), "secondary") + '</div>' +
           (casts ? '<div class="combat-actions">' + casts + '</div>' : '') +
           '<p>Turns remaining: ' + esc(duel.turns_remaining) + '</p>') +
+        panel("Defenders", "", '<div class="combat-defender-list">' + targetRows + '</div>') +
         '<div class="combat-round-chronicle">' + panel("Round-by-round chronicle", "", '<ol class="combat-log">' +
         duel.log.map(line => '<li>' + esc(line) + '</li>').join("") + '</ol>') + '</div>';
     }
@@ -370,13 +398,8 @@ export function createCommunityViews(ctx) {
       "Round " + (duel.round + 1) +
       (duel.max_rounds ? " of " + duel.max_rounds : "") +
       " · the encounter is saved after every round") +
-      '<div class="combat-vitals">' +
-      panel(state.name, "Your health", progress(p.hp, p.max_hp) +
-        '<p>' + p.hp + ' / ' + p.max_hp + ' HP · ' + p.mana +
-        ' / ' + p.max_mana + ' mana</p>') +
-      panel(duel.opponent_name, "Enemy health", progress(duel.opponent_hp, duel.opponent_max_hp) +
-        '<p>' + duel.opponent_hp + ' / ' + duel.opponent_max_hp + ' HP</p>') +
-      '</div>' +
+      combatPortraits(state, {id:duel.opponent_id || "opponent",
+        name:duel.opponent_name, hp:duel.opponent_hp, max_hp:duel.opponent_max_hp}, duel.impacts) +
       (defending ?
         panel("Automatic defense",
           "Your character counterattacks every attacking move without spending stamina.",

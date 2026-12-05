@@ -228,6 +228,8 @@ def event_payload(kind: str, details: tuple) -> dict[str, object]:
         labels = [*labels, "battle_log", "interactive", "withdrawn"]
     if kind in ("caravan_raid", "caravan_player_battle") and len(details) == len(labels) + 1:
         labels = [*labels, "battle_log"]
+    if kind in ("duel_round", "duel_flee_attempt") and len(details) == len(labels) + 2:
+        labels = [*labels, "defender_hits", "physical_impacts"]
     if kind in ("duel_round", "duel_flee_attempt") and len(details) == len(labels) + 1:
         labels = [*labels, "defender_hits"]
     if labels is None or len(labels) != len(details):

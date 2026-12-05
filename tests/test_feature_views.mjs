@@ -144,6 +144,7 @@ const previewViews = createCommunityViews({
 const attackPreview = previewViews.renderDuel();
 assert.match(attackPreview, /24 \/ 24 HP/);
 assert.match(attackPreview, /20 \/ 24 HP/);
+assert.equal((attackPreview.match(/data-view="front"/g)||[]).length, 2);
 assert.doesNotMatch(attackPreview,
   /Choose an opening attack|You can leave this screen|duel-preview-back/);
 const battleViews = createCommunityViews({
@@ -154,13 +155,16 @@ const battleViews = createCommunityViews({
     "<h2>" + title + "</h2><p>" + subtitle + "</p>"
 });
 state = { ...state, duel: {
-  role: "attacker", opponent_name: "Bob", opponent_hp: 16,
+  role: "attacker", opponent_id: "player:bob", opponent_name: "Bob", opponent_hp: 16,
+  impacts:[{id:"swing1",target:"player:bob",outcome:"hit",region:"left_arm",damage:4}],
   opponent_max_hp: 24, log: ["Alice strikes"], round: 1, max_rounds: 10
 } };
 const inCombat = battleViews.renderDuel();
 assert.match(inCombat, /24 \/ 24 HP · 8 \/ 10 mana/);
 assert.doesNotMatch(inCombat, /24 \/ 24 HP · [^<]*stamina/);
 assert.match(inCombat, /class="combat-round-chronicle"/);
+assert.equal((inCombat.match(/data-view="front"/g)||[]).length, 2);
+assert.match(inCombat, /Hit · left arm · −4 HP/);
 state = { ...state, duel: { caravan:true, role:"attacker", opponent_name:"Merchant caravan",
   turns_remaining:9, targets:[{id:"guard-1",name:"Guard 1",hp:12,max_hp:18},
     {id:"guard-2",name:"Guard 2",hp:18,max_hp:18},{id:"guard-3",name:"Guard 3",hp:0,max_hp:18}],
@@ -174,18 +178,28 @@ assert.match(caravanCombat, /data-ui="duel-swing" data-move="strike"/);
 assert.match(caravanCombat, /data-ui="duel-guard"/);
 assert.match(caravanCombat, /data-ui="duel-flee"/);
 assert.match(caravanCombat, /Sword hit Guard 1/);
+assert.equal((caravanCombat.match(/data-view="front"/g)||[]).length, 2);
+state.duel = {...state.duel,last_target_id:"guard-3",
+  impacts:[{id:"final-guard",target:"guard-3",outcome:"hit",region:"head",damage:3}]};
+assert.match(battleViews.renderDuel(), /<option value="guard-3" selected disabled>/);
+assert.match(battleViews.renderDuel(), /Hit · head · −3 HP/);
+const switchedViews = createCommunityViews({...helpers,getState:()=>state,getPending:()=>false,
+  getCaravanRaidTarget:()=>"guard-2"});
+const switched = switchedViews.renderDuel();
+assert.match(switched, /data-character-key="combat:guard-2"/);
+assert.doesNotMatch(switched, /Hit · head · −3 HP/);
 state = { ...state, duel: null, minute: 0,
   player: { ...state.player, defeated_until: 5 },
   last_duel: { outcome: "lost", gold: 3, rounds: 2,
     xp: 1, opponent_id: "player:bob", log: ["Defeated"] } };
 const hospitalReport = battleViews.renderDuel();
-assert.match(hospitalReport, /Hospitalized/);
+assert.match(hospitalReport, /Incapacitated/);
 assert.doesNotMatch(hospitalReport, /Return to Search/);
 state = { ...state, minute: 6 };
 const recoveredReport = battleViews.renderDuel();
 assert.match(recoveredReport, /Defeat/);
 assert.match(recoveredReport, /You have recovered/);
-assert.doesNotMatch(recoveredReport, /Hospitalized/);
+assert.doesNotMatch(recoveredReport, /Incapacitated/);
 state = { ...state, duel: null, last_duel: {
   outcome: "won", gold: 0, war_id: "practice:1", war_honor: 14,
   rounds: 3, xp: 5, opponent_id: "player:bob", log: []

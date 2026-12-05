@@ -1,4 +1,4 @@
-import {registerCharacterElement,restoreCharacterElement,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
+import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
@@ -81,7 +81,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let state = null;
   let duelPreviewTarget = null;
   let caravanRaidTarget = null;
-  let caravanRaidMarkup = null;
+  let combatMarkup = null;
   let lineageCatalog = [];
   let tab = "character";
   const pageHistory = [];
@@ -1066,8 +1066,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const hospital = hospitalMinutes > 0 ?
       '<button type="button" class="cooldown-chip activity-clickable activity-hospital" ' +
       'data-activity-key="hospital" data-ui="activity-hospital"' +
-      timerAttrs("Hospitalized · ", hospitalMinutes * 60) +
-      ' aria-label="Hospitalized">' +
+      timerAttrs("Incapacitated · ", hospitalMinutes * 60) +
+      ' aria-label="Incapacitated">' +
       '<span aria-hidden="true">✚</span><strong data-timer-display>' +
       compactWallTime(timerSeconds(hospitalMinutes * 60)) +
       '</strong></button>' : "";
@@ -1586,7 +1586,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         if (update.duel?.caravan && !state.duel?.caravan) {
           tab = "duel";
           caravanRaidTarget = null;
-          caravanRaidMarkup = null;
+          combatMarkup = null;
         }
         state.duel = update.duel;
       }
@@ -1745,9 +1745,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       const content = document.getElementById("main-content");
       if (content) {
         const markup = renderDuel();
-        if (!state.duel?.caravan || caravanRaidMarkup !== markup) {
-          content.innerHTML = markup;
-          caravanRaidMarkup = state.duel?.caravan ? markup : null;
+        if (combatMarkup !== markup) {
+          replaceCharacterMarkup(content, markup);
+          combatMarkup = markup;
         }
       }
     }
@@ -1917,7 +1917,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           state.actor_id || "hero", Boolean(pending || queuedOnboardingAppearance))) return;
     }
     observeDefensiveHits();
-    const priorCharacter = root.querySelector("oathmere-character");
+    const priorCharacter = [...root.querySelectorAll("oathmere-character")];
     // Preserve native <details> expansion before a full shell replacement.
     rememberChronicleExpansion(root);
     const previous = root.querySelector(".terrain-map-scroll");
@@ -1937,6 +1937,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     else root.innerHTML = '<main class="startup"><div class="loader-ring"></div>' +
       '<p>Opening the city gates…</p></main>';
     restoreCharacterElement(root, priorCharacter);
+    combatMarkup = null;
     observeImmersiveHeader();
     if (defensivePlayback.current) {
       const vital = root.querySelector(".vital-health");
@@ -2168,7 +2169,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
     if (event.target.id === "caravan-raid-target") {
       caravanRaidTarget = event.target.value;
-      caravanRaidMarkup = renderDuel();
+      combatMarkup = renderDuel();
+      const content = document.getElementById("main-content");
+      if (content) replaceCharacterMarkup(content, combatMarkup);
       return;
     }
     if (event.target.id === "chronicle-category") {

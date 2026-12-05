@@ -219,6 +219,33 @@ class PlayerRaidTests(unittest.TestCase):
         self.assertNotIn("d",w.state.caravan_escorts)
         self.assertEqual(w.total_gold,gold)
 
+    def test_raid_physical_impacts_follow_selected_target_and_final_hit(self):
+        w, c = self.setup_world()
+        w.raid_caravan("a", c["id"])
+        w.advance(w.state.caravan_raid_orders["a"].join_minute)
+        battle = w.state.caravan_battles[c["id"]]
+        guard = next(iter(battle["guards"]))
+        with patch.object(w.combat, "_duel_rolls", side_effect=[(0, 99, 100), (99, 99, 100)]):
+            w.caravan_raid_turn("a", guard, "fists", "")
+        view = w.caravans.battle_view("a", {})
+        self.assertEqual(view["last_target_id"], guard)
+        self.assertEqual(len(view["impacts"]), 2)
+        self.assertEqual(view["impacts"][0]["region"], None)
+        self.assertEqual(view["impacts"][0]["outcome"], "miss")
+        self.assertEqual(view["impacts"][1]["target"], "a")
+        self.assertEqual(view["impacts"][1]["outcome"], "hit")
+        for target in battle["guards"]:
+            battle["guards"][target] = 1 if target == guard else 0
+        with patch.object(w.combat, "_duel_rolls", return_value=(99, 99, 100)):
+            w.caravan_raid_turn("a", guard, "fists", "")
+        self.assertFalse(w.state.caravan_battles)
+        report = w.state.last_duels["a"]
+        self.assertEqual(report["outcome"], "won")
+        self.assertEqual(report["last_target_id"], guard)
+        self.assertEqual(report["impacts"][0]["damage"], 1)
+        self.assertEqual(report["impacts"][0]["outcome"], "hit")
+        self.assertEqual(next(t["hp"] for t in report["targets"] if t["id"] == guard), 0)
+
     def test_raid_party_member_can_flee_without_stopping_others(self):
         w,c = self.setup_world()
         w.raid_caravan("a",c["id"])

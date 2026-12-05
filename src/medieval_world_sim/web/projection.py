@@ -48,6 +48,38 @@ def _named_duel_log(log: list[str], names: dict[str, str]) -> list[str]:
     return output
 
 
+def duel_impacts(w, actor_id, opponent_id, round_number):
+    """Return only the most recent round's physical strikes for this pair."""
+    if not round_number:
+        return []
+    pair = {actor_id, opponent_id}
+    for event in reversed(w.events):
+        if event.kind not in ("duel_round", "duel_flee_attempt", "duel_started"):
+            continue
+        data = event.data
+        if {data.get("attacker_id"), data.get("defender_id")} != pair:
+            continue
+        if event.kind == "duel_started" or data.get("round") != round_number:
+            return []
+        return [{**hit, "id": f'{event.event_id}:{i}'}
+                for i, hit in enumerate(data.get("physical_impacts", ()))]
+    return []
+
+
+def last_duel_projection(w, actor_id, names):
+    result = w.state.last_duels.get(actor_id)
+    if not result:
+        return None
+    projected = {**result, "log": _named_duel_log(result["log"], names)}
+    if result.get("caravan"):
+        if "targets" in result:
+            projected["targets"] = [{**t, "name": names.get(t["id"], t["name"])}
+                                    for t in result["targets"]]
+    else:
+        projected["impacts"] = duel_impacts(w, actor_id, result["opponent_id"], result["rounds"])
+    return projected
+
+
 def activity_projection(w: WorldEngine, actor_id: str, name: str,
                         npc_names: dict[str, str], human_names: dict[str, str],
                         event_times: dict[int, str],
@@ -194,6 +226,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                 foe.id, human_names.get(foe.id, foe.id)),
             "opponent_hp": foe.hp, "opponent_max_hp": foe.max_hp,
             "round": duel.round,
+            "impacts": duel_impacts(w, actor_id, foe.id, duel.round),
             "log": _named_duel_log(duel.log, public_names),
             "attack_started": duel.first_attack,
             "pending_ward": duel.pending_ward if duel_role == "attacker" else 0,
@@ -485,12 +518,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
         "users": characters,
         "multiplayer": multiplayer,
         "duel": active_duel,
-        "last_duel": (
-            {**w.state.last_duels[actor_id],
-             "log": _named_duel_log(
-                 w.state.last_duels[actor_id]["log"],
-                 {**npc_names, **human_names, actor_id: name})}
-            if actor_id in w.state.last_duels else None),
+        "last_duel": last_duel_projection(w, actor_id, {**npc_names, **human_names, actor_id: name}),
         "combat_stamina_cost": 0,
         "guard_stamina_cost": 2,
         "magic_stamina_cost": 6,

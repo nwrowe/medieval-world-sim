@@ -76,6 +76,16 @@ state = { ...state, gatherable: { grain: 2 },
             {x:2,y:1,minutes:12,label:"Riverwatch"}],
   }
 };
+state.world_map.towns.push({id:"crownreach",name:"Crownreach",x:0,y:0});
+const crownMap = views.renderWorld();
+// Verify the label is due east of the marker, not northeast.
+const crownLabel = crownMap.match(/<text x="([\d.]+)" y="([\d.]+)" dominant-baseline="middle"[^>]*>Crownreach<\/text>/);
+assert.ok(crownLabel);
+const previousCityMarker = crownMap.slice(0,crownLabel.index).match(/transform="translate\(([\d.]+) ([\d.]+)\)"/g).at(-1);
+const crownCenter = previousCityMarker.match(/translate\(([\d.]+) ([\d.]+)\)/);
+assert.ok(Math.abs(Number(crownLabel[1])-Number(crownCenter[1])-10) < 1e-6);
+assert.equal(crownLabel[2],crownCenter[2]);
+state.world_map.towns.pop();
 const map = views.renderWorld();
 assert.match(map, /<h2>Map<\/h2>/);
 assert.match(map, /map-key-city/);

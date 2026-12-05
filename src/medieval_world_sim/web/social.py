@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from ..systems.cooldowns import remaining
 from ..core.exploration import player_map_marker
-from .projection import activity_projection, _named_duel_log
+from .projection import activity_projection, last_duel_projection
 from .economy_projection import incoming_job_offers
 
 MAX_ACTIVITY_CACHE = 32
@@ -35,11 +35,7 @@ def cached_activity(game: MultiplayerGame, actor_id: str) -> dict:
             game.names, game.event_times, True, caravan_notices)
         fresh = {
             "events": events, "caravan_notices": caravan_notices, "duel": duel,
-            "last_duel": (
-                {**game.world.state.last_duels[actor_id],
-                 "log": _named_duel_log(game.world.state.last_duels[actor_id]["log"],
-                                        {**game.npc_names, **game.names})}
-                if actor_id in game.world.state.last_duels else None),
+            "last_duel": last_duel_projection(game.world, actor_id, {**game.npc_names, **game.names}),
             "users": users,
         }
         game._live_activity_cache[actor_id] = (game._journal_count, fresh)

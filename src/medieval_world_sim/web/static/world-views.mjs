@@ -360,7 +360,9 @@ export function createWorldViews(ctx) {
       return '<g class="survey-city-marker' + (active ? ' map-destination' : '') +
         '"'+attrs+'><g transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+')" pointer-events="'+
         (active?'all':'none')+'">'+mapSymbol("city")+'</g>'+
-        '<text x="' + (x+7).toFixed(1) + '" y="' + (y-6).toFixed(1) +
+        '<text x="' + (x+(city.id === "crownreach" ? 10 : 7)).toFixed(1) +
+        '" y="' + (y+(city.id === "crownreach" ? 0 : -6)).toFixed(1) +
+        (city.id === "crownreach" ? '" dominant-baseline="middle' : '') +
         '" fill="#2d382d" stroke="#e7debb" stroke-width="2" paint-order="stroke"' +
         ' font-family="Georgia,serif" font-size="11">' +
         esc(city.name) + '</text><title>' + esc(city.name) + '</title></g>';

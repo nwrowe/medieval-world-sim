@@ -9,7 +9,7 @@ const assetBase=new URL("/character-art/"+ART_VERSION+"/",location.origin);
 const PROFILES={human:[.84,1.85],elf:[.93,2.03],dwarf:[.66,1.52],orc:[.99,2.15]};
 const HAIR={brown:0x523522,black:0x211d19,auburn:0x9d5535,blond:0xd0b078,silver:0xbeb9b2};
 const url=f=>new URL(f,assetBase).href;
-export async function createViewer(stage){
+export async function createViewer(stage,{front=false,onResize=()=>{}}={}){
  const manifest=await fetch(url("manifest.json")).then(r=>{if(!r.ok)throw Error("Missing approved art");return r.json()});
  if(manifest.version!==ART_VERSION)throw Error("Unexpected art version");
  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:"high-performance"});
@@ -25,16 +25,18 @@ export async function createViewer(stage){
  const loads=new Map(),eyeTextures=new Map(),resources=new Set(),skinResources=new Set(),skins=new Map();
  function draw(){if(disposed||pending)return;pending=true;requestAnimationFrame(()=>{pending=false;if(!disposed&&stage.clientWidth&&stage.clientHeight)renderer.render(scene,camera)})}
  function resize(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;const [center,span0]=PROFILES[lineage],a=w/h,span=Math.max(span0,1.12/a);
-  camera.position.set(0,center+.15,3.235);camera.lookAt(0,center,.035);camera.left=-span*a/2;camera.right=span*a/2;camera.top=span/2;camera.bottom=-span/2;camera.updateProjectionMatrix();renderer.setSize(w,h,false);draw()}
+  camera.position.set(0,center+(front?0:.15),3.235);camera.lookAt(0,center,.035);camera.left=-span*a/2;camera.right=span*a/2;camera.top=span/2;camera.bottom=-span/2;camera.updateProjectionMatrix();renderer.setSize(w,h,false);draw();onResize()}
  const ro=new ResizeObserver(resize);ro.observe(stage);
  function setYaw(n){yaw=((n%360)+360)%360;root.rotation.set(0,THREE.MathUtils.degToRad(yaw),0);draw()}
- setYaw(22);let pointer=null,x=0;
+ setYaw(front?0:22);let pointer=null,x=0;
+ if(!front){
  canvas.addEventListener("pointerdown",e=>{if(pointer!==null||e.button!==0)return;pointer=e.pointerId;x=e.clientX;canvas.setPointerCapture(pointer)});
  canvas.addEventListener("pointermove",e=>{if(e.pointerId!==pointer)return;setYaw(yaw+(e.clientX-x)*.45);x=e.clientX});
  for(const event of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(event,e=>{if(e.pointerId===pointer)pointer=null});
  canvas.addEventListener("contextmenu",e=>e.preventDefault());
+ }
  const keydown=e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();setYaw(yaw+(e.key==="ArrowLeft"?-5:5))}};
- stage.addEventListener("keydown",keydown);
+ if(!front)stage.addEventListener("keydown",keydown);
  const disposeGroup=group=>{const all=new Set();group.traverse(o=>{if(!o.isMesh)return;all.add(o.geometry);for(const m of [o.material].flat()){if(!m)continue;all.add(m);for(const v of Object.values(m))if(v?.isTexture)all.add(v)}});for(const o of all)o.dispose?.()};
  function load(path,set){
   if(!manifest.assets[path])return Promise.reject(Error("Missing art: "+path));
@@ -100,5 +102,18 @@ export async function createViewer(stage){
   if(disposed)return;disposed=true;revision++;ro.disconnect();stage.removeEventListener("keydown",keydown);
   for(const p of skins.values())p.then(s=>s.dispose()).catch(()=>{});for(const g of resources)disposeGroup(g);for(const t of skinResources)t.dispose();scene.environment?.dispose();renderer.dispose();renderer.forceContextLoss();canvas.remove();resources.clear();loads.clear();eyeTextures.clear();
  }
- return {update,dispose};
+ // Front-facing anchors use the actual model height and the same
+ // orthographic camera as the render, so they follow resize and lineage.
+ function impactPosition(region,outcome){
+  if(!base||!stage.clientWidth||!stage.clientHeight)return null;
+  const box=new THREE.Box3().setFromObject(base.asset.group),height=box.max.y-box.min.y;
+  if(!Number.isFinite(height)||height<=0)return null;
+  const anchors={head:[0,.93],chest:[0,.75],abdomen:[0,.61],
+   left_arm:[.19,.66],right_arm:[-.19,.66],left_leg:[.075,.30],right_leg:[-.075,.30]};
+  const [x,y]=outcome==="miss"?[.34,.72]:(anchors[region]||anchors.chest);
+  const point=new THREE.Vector3((box.min.x+box.max.x)/2+x*height,box.min.y+y*height,0);
+  camera.updateMatrixWorld();point.project(camera);
+  return {x:Math.max(8,Math.min(92,(point.x+1)*50)),y:Math.max(8,Math.min(92,(1-point.y)*50))};
+ }
+ return {update,dispose,impactPosition};
 }
