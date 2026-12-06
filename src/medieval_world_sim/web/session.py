@@ -70,6 +70,7 @@ class GameSession:
         self.records: list[dict] = []
         self._free_raids_after = 0
         self._interactive_raids_after = 0
+        self._combat_rules_after = 0
         self.event_times: dict[int, str] = {}
         if self.save_path.exists():
             self._load()
@@ -127,6 +128,7 @@ class GameSession:
             "caravan_defense_epoch": self.world.caravans.defense_epoch,
             "caravan_free_raids_after": self._free_raids_after,
             "caravan_interactive_after": self._interactive_raids_after,
+            "combat_rules_after": self._combat_rules_after,
             "records": self.records,
         }
 
@@ -179,12 +181,18 @@ class GameSession:
             if type(interactive) is not int or not 0 <= interactive <= len(data["records"]):
                 raise ValueError("Invalid caravan interactive cutover")
             self._interactive_raids_after = interactive
+            combat = data.get("combat_rules_after", len(data["records"]))
+            if type(combat) is not int or not 0 <= combat <= len(data["records"]):
+                raise ValueError("Invalid combat cutover")
+            self._combat_rules_after = combat
             for i, record in enumerate(data["records"]):
                 self.world.caravans.legacy_raid_stakes = i < cutoff
                 self.world.caravans.legacy_auto_raids = i < interactive
+                self.world.caravans.use_legacy_battle_rules(i < combat)
                 self._replay(record)
             self.world.caravans.legacy_raid_stakes = False
             self.world.caravans.legacy_auto_raids = False
+            self.world.caravans.use_legacy_battle_rules(False)
             self.world.assert_invariants()
             self.records = data["records"]
             # Older local saves don't have a creation timestamp. Use their

@@ -70,10 +70,10 @@ def last_duel_projection(w, actor_id, names):
     result = w.state.last_duels.get(actor_id)
     if not result:
         return None
-    projected = {**result, "log": _named_duel_log(result["log"], names)}
+    projected = {**result, "report_log": result["log"], "log": _named_duel_log(result["log"], names)}
     if result.get("caravan"):
         if "targets" in result:
-            projected["targets"] = [{**t, "name": names.get(t["id"], t["name"])}
+            projected["targets"] = [{"mana": 0, "max_mana": 0, **t, "name": names.get(t["id"], t["name"])}
                                     for t in result["targets"]]
     else:
         projected["impacts"] = duel_impacts(w, actor_id, result["opponent_id"], result["rounds"])
@@ -225,9 +225,10 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             "opponent_name": npc_names.get(
                 foe.id, human_names.get(foe.id, foe.id)),
             "opponent_hp": foe.hp, "opponent_max_hp": foe.max_hp,
+            "opponent_mana": foe.magic.mana, "opponent_max_mana": foe.magic.max_mana,
             "round": duel.round,
             "impacts": duel_impacts(w, actor_id, foe.id, duel.round),
-            "log": _named_duel_log(duel.log, public_names),
+            "log": _named_duel_log(duel.log, public_names), "report_log": list(duel.log),
             "attack_started": duel.first_attack,
             "pending_ward": duel.pending_ward if duel_role == "attacker" else 0,
             "role": duel_role,
@@ -236,6 +237,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
     if active_duel is None:
         active_duel = w.caravans.battle_view(actor_id, public_names)
         if active_duel:
+            active_duel["report_log"] = list(active_duel["log"])
             active_duel["log"] = _named_duel_log(active_duel["log"], public_names)
     def visual_profile(character):
         return {"lineage": character.lineage, "appearance": appearance_for(character),
@@ -245,7 +247,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
         "visual": visual_profile(actor),
         "id": actor_id, "name": name, "city": actor.city,
         "destination": ("caravan" if actor.destination is not None and (actor.id in w.state.caravan_escorts or actor.id in w.state.caravan_raid_orders) else actor.destination), "level": actor.level,
-        "kind": "human", "hp": actor.hp, "max_hp": actor.max_hp,
+        "kind": "human", "hp": actor.hp, "max_hp": actor.max_hp, "mana": actor.magic.mana, "max_mana": actor.magic.max_mana,
         "can_attack": False, "recovering_minutes": max(0, (actor.defeated_until or 0) - now),
     }]
     for npc_id, npc_name in npc_names.items():
@@ -254,7 +256,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             "visual": visual_profile(npc),
             "id": npc.id, "name": npc_name, "city": npc.city,
             "destination": npc.destination,
-            "level": npc.level, "kind": "npc", "hp": npc.hp, "max_hp": npc.max_hp,
+            "level": npc.level, "kind": "npc", "hp": npc.hp, "max_hp": npc.max_hp, "mana": npc.magic.mana, "max_mana": npc.magic.max_mana,
             "can_attack": (
                 npc.city == actor.city and actor.wilderness_hex is None
                 and npc.wilderness_hex is None and npc.destination is None
@@ -276,7 +278,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                 "id": other.id, "name": human_name, "city": other.city,
                 "destination": ("caravan" if other.destination is not None and (other.id in w.state.caravan_escorts or other.id in w.state.caravan_raid_orders) else other.destination),
                 "level": other.level, "kind": "human",
-                "hp": other.hp, "max_hp": other.max_hp,
+                "hp": other.hp, "max_hp": other.max_hp, "mana": other.magic.mana, "max_mana": other.magic.max_mana,
                 "can_attack": (
                     other.city == actor.city and actor.wilderness_hex is None
                     and other.wilderness_hex is None and other.destination is None

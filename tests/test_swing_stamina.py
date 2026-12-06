@@ -101,22 +101,28 @@ class WeaponStaminaTests(unittest.TestCase):
         self.assertEqual(world.actors["foe"].stamina, 0)
         world.assert_invariants()
 
-    def test_armored_body_slots_reduce_damage(self):
-        def opening_damage(with_armor):
+    def test_armor_protects_only_the_hit_region(self):
+        def opening_damage(armor, region):
             world = WorldEngine([
                 Actor("hero", "human", city="crownreach", gold=70),
                 Actor("foe", "npc", city="crownreach", gold=70),
             ])
-            if with_armor:
-                for kind in ("iron_helm", "iron_greaves", "iron_boots"):
-                    ident = world.buy_starter_gear("foe", kind)
-                    world.equip("foe", ident)
+            if armor:
+                ident = world.buy_starter_gear("foe", armor)
+                world.equip("foe", ident)
             world.start_duel("hero", "foe")
-            outcome = world.duel_turn("hero", "fists", "")
+            with patch.object(world.combat, "region_for", return_value=region):
+                outcome = world.duel_turn("hero", "fists", "")
+            event = next(e for e in world.events if e.kind == "duel_round")
+            self.assertEqual(event.data["physical_impacts"][0]["region"], region)
+            log = world.state.duels["hero"].log[-1]
+            self.assertIn("in the " + region.replace("_", " "), log)
+            self.assertIn("(Fists)", log)
+            if armor:
+                self.assertEqual(world.state.gear_wear.get(ident, 0), int(region == "head"))
             return outcome["damage"]
-        # Poorly armed fists deal at least one damage, but segmented armor
-        # provides a measurable defense improvement.
-        self.assertGreater(opening_damage(False), opening_damage(True))
+        self.assertGreater(opening_damage(None, "head"), opening_damage("iron_helm", "head"))
+        self.assertEqual(opening_damage(None, "chest"), opening_damage("iron_helm", "chest"))
 
     def test_current_free_duel_start_survives_replay(self):
         foe = self.foe()

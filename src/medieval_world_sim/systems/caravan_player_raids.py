@@ -300,7 +300,7 @@ class PlayerRaidMixin:
         state = w.state
         now = w.minute
         battle = {"trip_id": trip.id, "origin": trip.lane.origin, "destination": trip.lane.destination,
-                  "departure": trip.departure_minute, "start": now, "deadline": now+BATTLE_MINUTES,
+                  "departure": trip.departure_minute, "start": now, "deadline": now+BATTLE_MINUTES if self.legacy_timed_battles else None,
                   "attackers": [a.id for a in attackers], "defenders": [d.id for d in defenders],
                   "guards": {f"{trip.id}:guard:{i}": 14+4*trip.tier for i in range(guards)},
                   "guards_before": guards, "attack_power": attack_power, "npc_power": npc_power,
@@ -358,7 +358,8 @@ class PlayerRaidMixin:
                   "damage": damage, "critical": critical, "remaining_hp": target.hp,
                   "max_hp": target.max_hp, "stamina": cost}
         if physical:
-            strike.update(physical_impact(actor, target, battle["round"], damage, critical, blocked))
+            strike.update(physical_impact(actor, target, battle["round"], damage, critical, blocked,
+                                          region=self.world.combat.region_for(actor,target,battle["round"])))
         battle["log"].append(strike)
         for aid, key, value in ((actor.id,"damage",damage), (actor.id,"stamina",cost),
                                 (target.id,"taken",damage)):
@@ -376,7 +377,8 @@ class PlayerRaidMixin:
             return
         label, slot, _ = self.world.combat.melee_option(target, "dagger" if not target.equipped.get("weapon") and target.equipped.get("secondary") else "strike")
         before = attacker.hp
-        raw, critical = self.world.combat.duel_strike(target, attacker, slot or "unarmed")
+        raw, critical = self.world.combat.duel_strike(target, attacker, slot or "unarmed",
+                                                    region=self.world.combat.region_for(target,attacker,battle["round"]))
         damage = min(before, max(0, raw-protection-battle["wards"].get(attacker.id,0)))
         attacker.hp = before-damage
         battle["wards"][attacker.id] = 0
@@ -405,7 +407,7 @@ class PlayerRaidMixin:
             if a.stamina < cost:
                 raise ActionError("Not enough stamina")
             a.stamina -= cost
-            _, critical = w.combat.duel_strike(a,target,slot or "unarmed")
+            _, critical = w.combat.duel_strike(a,target,slot or "unarmed",region=w.combat.region_for(a,target,battle["round"]+1))
         elif move == "guard":
             label, cost, protection = "Guard", GUARD_STAMINA, 6
             if a.stamina < cost:
@@ -416,13 +418,16 @@ class PlayerRaidMixin:
             cost = MAGIC_STAMINA_COST
             if node.school in ("enchantment","divination"):
                 physical = True
-                cost += w.combat.melee_option(a,"strike")[2]
+                spell_weapon, _, swing_cost = w.combat.melee_option(a,"strike")
+                cost += swing_cost
             if a.stamina < cost:
                 raise ActionError("Not enough stamina")
             a.stamina -= cost
-            _, protection, description = w.spell_system.combat_cast(a,target,node_id)
+            _, protection, description = w.spell_system.combat_cast(a,target,node_id,region=w.combat.region_for(a,target,battle["round"]+1))
             critical = "critical hit" in description
             label = node_id.split(".")[-1].replace("_"," ").title()
+            if physical and not self.legacy_timed_battles:
+                label = spell_weapon + " (" + label + ")"
         battle["round"] += 1
         battle["turns"][actor_id] += 1
         self._raid_record(battle,a,target,label,cost,before-target.hp,critical,
@@ -507,7 +512,7 @@ class PlayerRaidMixin:
                 return "Caravan guard " + str(int(aid.rsplit(":",1)[1])+1)
             return "[["+aid+"]]"
         return [f"Round {s['round']}: {name(s['attacker'])} ({s['weapon']}) " +
-                (f"hit {name(s['target'])} for {s['damage']} damage · {s['remaining_hp']} HP" if s["damage"]
+                (f"hit {name(s['target'])}" + (f" in the {s['region'].replace('_',' ')}" if s.get("region") and not self.legacy_timed_battles else "") + f" for {s['damage']} damage" + (f" · {s['remaining_hp']} HP" if self.legacy_timed_battles else "") if s["damage"]
                  else {"guard":"guarded","cast":"cast a spell","fled":"escaped","flee_failed":"failed to escape", "blocked":f"was blocked by {name(s['target'])}"}.get(s["outcome"],f"missed {name(s['target'])}"))
                 for s in battle["log"]]
 
@@ -526,7 +531,9 @@ class PlayerRaidMixin:
     def raid_targets(self, battle, names):
         return [{"id": t.id, "name": ("Caravan guard " + str(int(t.id.rsplit(":", 1)[1])+1)
                  if t.id in battle["guards"] else names.get(t.id, t.id)),
-                 "hp": t.hp, "max_hp": t.max_hp} for t in self._targets(battle)]
+                 "hp": t.hp, "max_hp": t.max_hp,
+                 **({} if self.legacy_timed_battles else {"mana": 0 if t.id in battle["guards"] else t.magic.mana,
+                     "max_mana": 0 if t.id in battle["guards"] else t.magic.max_mana})} for t in self._targets(battle)]
 
     def battle_view(self, actor_id, names):
         battle = self.battle_for(actor_id)
@@ -540,9 +547,34 @@ class PlayerRaidMixin:
                 "turns_remaining":max(0,MAX_TURNS-battle["turns"][actor_id]),"deadline":battle["deadline"],
                 "withdrawn":actor_id in battle["withdrawn"]}
 
+    def use_legacy_battle_rules(self, legacy):
+        self.legacy_timed_battles = legacy
+        self.world.combat.legacy_global_armor = legacy
+        if not legacy:
+            for battle in self.world.state.caravan_battles.values():
+                battle["deadline"] = None
+
+    def extend_battle_pauses(self, through):
+        state = self.world.state
+        for tid, battle in state.caravan_battles.items():
+            if battle["deadline"] is not None:
+                continue
+            start, end, base = state.caravan_delays[tid]
+            if through < end:
+                continue
+            end = start + BATTLE_MINUTES * (1 + (through-start)//BATTLE_MINUTES)
+            state.caravan_delays[tid] = (start, end, base)
+            arrival = base + end - start
+            for aid, c in list(state.caravan_escorts.items()):
+                if c.trip_id == tid:
+                    state.caravan_escorts[aid] = replace(c, arrival_minute=arrival)
+            if tid in state.caravan_sides:
+                state.caravan_sides[tid] = (arrival, state.caravan_sides[tid][1])
+            self._active_minute = None
+
     def resolve_battle_timeouts(self):
         for battle in list(self.world.state.caravan_battles.values()):
-            if battle["deadline"] <= self.world.minute:
+            if battle["deadline"] is not None and battle["deadline"] <= self.world.minute:
                 self._finish_battle(battle, survived=True)
 
     def prune_player_raids(self,minute):
@@ -584,9 +616,12 @@ class PlayerRaidMixin:
             people = [aid for aid in roster if aid not in b["withdrawn"]]
             if (tid != trip.id or b["trip_id"] != tid or not b["attackers"] or
                     len(set(roster)) != len(roster) or participants.intersection(people) or
-                    not b["start"] <= w.minute < b["deadline"] or
-                    b["deadline"]-b["start"] != BATTLE_MINUTES or
-                    state.caravan_delays.get(tid) != (b["start"], b["deadline"], trip.departure_minute+trip.lane.duration) or
+                    not b["start"] <= w.minute or
+                    trip.pause is None or trip.pause[0] != b["start"] or
+                    not w.minute < trip.pause[1] or
+                    (b["deadline"] is not None and (b["deadline"] != trip.pause[1] or
+                     b["deadline"]-b["start"] != BATTLE_MINUTES)) or
+                    trip.pause[2] != trip.departure_minute+trip.lane.duration or
                     tid in state.caravan_player_raid_results or
                     not all(aid in w.actors and w.actors[aid].kind=="human" and
                             w.actors[aid].destination is None and current_hex(w,w.actors[aid])==trip.position(w.minute)[0]
@@ -601,7 +636,7 @@ class PlayerRaidMixin:
                 raise AssertionError("Invalid interactive caravan battle")
             participants.update(people)
         for tid,(start,end,base) in state.caravan_delays.items():
-            if not 0 <= end-start <= BATTLE_MINUTES or base+end-start <= w.minute:
+            if not 0 <= end-start or base+end-start <= w.minute:
                 raise AssertionError("Invalid caravan delay")
         for tid,record in state.caravan_player_raid_results.items():
             if (type(record) is not tuple or len(record)!=4 or

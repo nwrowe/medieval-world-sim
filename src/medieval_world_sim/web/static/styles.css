@@ -1763,3 +1763,25 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 .combat-impact-readout {min-height:1.2em;margin-top:2px;font-size:11px;font-weight:600;color:var(--ink)}
 @media(max-width:760px){.combat-lower{grid-template-columns:1fr}.combat-portraits .panel{padding:7px}.combat-portraits .character-art-stage{height:clamp(120px,21vh,180px)}.combat-round-chronicle{grid-row:1}.combat-screen .combat-log{max-height:130px}}
 @media(prefers-reduced-motion:reduce){.combat-impact-pulse{animation:none}}
+
+/* Combat portraits are taller and tightly framed; the report owns hit details. */
+.combat-portraits .character-art-stage {width:min(100%,255px);max-width:255px;height:clamp(201px,34.5vh,330px)}
+.combat-impact-marker {font:400 25px/1 Arial,sans-serif;text-shadow:0 1px 2px #170000}
+.combat-portrait .meter, .combatant .meter {display:block;width:100%}
+.combat-mana {margin-top:5px}
+.combat-mana .meter::-webkit-progress-value {background:#488bd3}
+.combat-mana .meter::-moz-progress-bar {background:#488bd3}
+.combat-log-toolbar {display:flex;justify-content:flex-end;margin-bottom:4px}
+.combat-log-toolbar .button {font-size:11px;padding:3px 8px;min-height:0}
+.combat-screen .combat-log {padding:0}
+.combat-log-round {border-bottom:1px solid var(--line);padding:5px 0}
+.combat-log-round h4 {margin:0 0 3px;font-size:12px}
+.combat-log-round p {margin:2px 0;line-height:1.4}
+.combat-name {color:#609fe9;font-weight:600}
+button.combat-name-link {background:none;border:none;padding:0;font:inherit;font-weight:600;color:#609fe9;cursor:pointer;text-decoration:underline;display:inline}
+.combat-damage-dealt {color:#369e55;font-weight:700}
+.combat-damage-taken {color:#db4646;font-weight:700}
+.combat-profile-overlay {position:fixed;inset:0;z-index:1000;background:#0009;display:grid;place-items:center;padding:12px}
+.combat-profile-card {width:min(560px,100%);max-height:90vh;overflow:auto}
+.combat-profile-card .profile-grid {display:block}
+@media(max-width:760px){.combat-portraits .character-art-stage{width:min(100%,215px);height:clamp(180px,31.5vh,270px)}}

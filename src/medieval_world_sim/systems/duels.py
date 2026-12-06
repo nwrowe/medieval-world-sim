@@ -14,8 +14,18 @@ def _who(actor):
     return "[[" + actor.id + "]]"
 
 
-def _attack_text(attacker, defender, weapon, damage, critical=False, blocked=0):
+def _attack_text(attacker, defender, weapon, damage, critical=False, blocked=0, region=None):
     source, target = _who(attacker), _who(defender)
+    if region:
+        name = weapon.replace("_", " ").title()
+        prefix = f"{source} ({name})"
+        if damage == 0:
+            return (f"{prefix} was blocked by {target} ({blocked} damage absorbed)"
+                    if blocked else f"{prefix} missed {target}")
+        location = region.replace("_", " ")
+        critical_text = " critically" if critical else ""
+        detail = f" ({blocked} blocked)" if blocked else ""
+        return f"{prefix}{critical_text} hit {target} in the {location} for {damage} damage{detail}"
     attack = {"fists": "punched", "dagger": "stabbed with a dagger",
               "sword": "swung a sword", "axe": "swung an axe",
               "bow": "shot an arrow"}.get(weapon.lower(), "attacked with " + weapon.lower())
@@ -137,6 +147,8 @@ class DuelSystem:
                 defender_hits.append({"damage": before - defender.hp,
                                       "remaining_hp": defender.hp, "max_hp": defender.max_hp})
         defender_before = defender.hp
+        region = w.combat.region_for(attacker, defender, duel.round + 1)
+        shown_region = None if w.combat.legacy_global_armor else region
         protection = 0
         stamina_spent = 0
         if move in ("strike", "fists", "dagger"):
@@ -144,10 +156,12 @@ class DuelSystem:
             if attacker.stamina < stamina_spent:
                 raise ActionError(f"Not enough stamina for {label.lower()} attack")
             attacker.stamina -= stamina_spent
-            damage, critical = w.combat.duel_strike(attacker, defender, slot or "unarmed")
-            description = _attack_text(attacker, defender, label, damage, critical)
+            damage, critical = w.combat.duel_strike(attacker, defender, slot or "unarmed", region=region)
+            description = _attack_text(attacker, defender, label,
+                                       damage if w.combat.legacy_global_armor else defender_before - defender.hp,
+                                       critical, region=shown_region)
             record_defender_hit(defender_before)
-            impacts.append(physical_impact(attacker, defender, duel.round + 1, defender_before - defender.hp, critical))
+            impacts.append(physical_impact(attacker, defender, duel.round + 1, defender_before - defender.hp, critical, region=region))
             if damage and duel.war_id and duel.assistants and defender.hp > 0:
                 assist_damage = min(defender.hp, 2 * len(duel.assistants))
                 prior_hp = defender.hp
@@ -169,15 +183,17 @@ class DuelSystem:
             node = w.spell_system._ready(attacker, node_id)
             stamina_spent = MAGIC_STAMINA_COST
             if node.school in ("enchantment", "divination"):
-                _, _, swing_cost = w.combat.melee_option(attacker, "strike")
+                spell_weapon, _, swing_cost = w.combat.melee_option(attacker, "strike")
                 stamina_spent += swing_cost
             if attacker.stamina < stamina_spent:
                 raise ActionError("Not enough stamina to cast this combat spell")
             attacker.stamina -= stamina_spent
-            damage, protection, description = w.spell_system.combat_cast(attacker, defender, node_id)
+            damage, protection, description = w.spell_system.combat_cast(attacker, defender, node_id, region=region)
             record_defender_hit(defender_before)
             if node.school in ("enchantment", "divination"):
-                impacts.append(physical_impact(attacker, defender, duel.round + 1, defender_before - defender.hp, "critical hit" in description))
+                impacts.append(physical_impact(attacker, defender, duel.round + 1, defender_before - defender.hp, "critical hit" in description, region=region))
+                if damage and shown_region:
+                    description += f" with {spell_weapon} to {_who(defender)} in the {shown_region.replace('_', ' ')}"
             description = f"{_who(attacker)} cast {node_id.split('.')[-1].replace('_', ' ')}: {description} ({stamina_spent} stamina)"
         duel.round += 1
         if move in ("strike", "fists", "dagger") or (move == "cast" and damage > 0):
@@ -193,16 +209,19 @@ class DuelSystem:
             gear_id = defender.equipped.get(defense_slot)
             label = w.gear[gear_id].kind if gear_id is not None else "fists"
             hp_before = attacker.hp
-            retaliation, counter_critical = w.combat.duel_strike(defender, attacker, defense_slot)
+            counter_region = w.combat.region_for(defender, attacker, duel.round)
+            retaliation, counter_critical = w.combat.duel_strike(defender, attacker, defense_slot, region=counter_region)
             blocked = min(retaliation, protection + duel.pending_ward)
             retaliation -= blocked
             attacker.hp = max(0, hp_before - retaliation)
             duel.pending_ward = 0
-            response = _attack_text(defender, attacker, label, retaliation, counter_critical, blocked)
-            impacts.append(physical_impact(defender, attacker, duel.round, hp_before - attacker.hp, counter_critical, blocked))
+            response = _attack_text(defender, attacker, label,
+                                    retaliation if w.combat.legacy_global_armor else hp_before - attacker.hp,
+                                    counter_critical, blocked, None if w.combat.legacy_global_armor else counter_region)
+            impacts.append(physical_impact(defender, attacker, duel.round, hp_before - attacker.hp, counter_critical, blocked, region=counter_region))
         duel.log.append(f"Round {duel.round}: {description}." +
                         (f" {response}." if response else ""))
-        duel.log = duel.log[-12:]
+        duel.log = duel.log[-12:] if w.combat.legacy_global_armor else duel.log
         w._emit("duel_round", attacker_id, defender.id, duel.round, move, damage, retaliation, tuple(defender_hits), tuple(impacts))
         if defender.hp == 0:
             return self._finish(duel, attacker, defender, "won")
@@ -247,7 +266,7 @@ class DuelSystem:
                 actor_id, duel.round, bool(roll), defender_hits, impacts)
         if roll:
             duel.log.append(f"Round {duel.round}: {_who(fleeing)} escaped successfully.")
-            duel.log = duel.log[-12:]
+            duel.log = duel.log[-12:] if w.combat.legacy_global_armor else duel.log
             if attacker_fleeing:
                 w._emit("duel_fled", actor_id, defender.id)
                 return self._finish(duel, attacker, defender, "fled")
@@ -262,16 +281,18 @@ class DuelSystem:
         gear_id = pursuer.equipped.get(slot)
         label = w.gear[gear_id].kind if gear_id is not None else "fists"
         before_hp = fleeing.hp
-        damage, critical = w.combat.duel_strike(pursuer, fleeing, slot)
-        impacts.append(physical_impact(pursuer, fleeing, duel.round, before_hp - fleeing.hp, critical))
+        region = w.combat.region_for(pursuer, fleeing, duel.round)
+        damage, critical = w.combat.duel_strike(pursuer, fleeing, slot, region=region)
+        impacts.append(physical_impact(pursuer, fleeing, duel.round, before_hp - fleeing.hp, critical, region=region))
         if not attacker_fleeing and fleeing.hp < before_hp:
             defender_hits.append({"damage": before_hp - fleeing.hp,
                                   "remaining_hp": fleeing.hp, "max_hp": fleeing.max_hp})
         duel.log.append(
             f"Round {duel.round}: {_who(fleeing)} failed to escape. "
-            + _attack_text(pursuer, fleeing, label, damage, critical) + "."
+            + _attack_text(pursuer, fleeing, label, damage if w.combat.legacy_global_armor else before_hp - fleeing.hp,
+                           critical, region=None if w.combat.legacy_global_armor else region) + "."
         )
-        duel.log = duel.log[-12:]
+        duel.log = duel.log[-12:] if w.combat.legacy_global_armor else duel.log
         if fleeing.hp <= 0:
             if attacker_fleeing:
                 return self._finish(duel, defender, attacker, "lost")

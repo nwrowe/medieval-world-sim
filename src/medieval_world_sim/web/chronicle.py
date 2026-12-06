@@ -216,6 +216,10 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         projected["damage_taken"] = info.get("taken", 0)
         projected["side"] = info.get("side", "escort")
         projected["defeated"] = info.get("defeated", False)
+        if event.kind == "caravan_player_battle" and info.get("side") == "raid":
+            projected["raid_succeeded"] = not info["survived"] and not info.get("defeated") and not info.get("withdrawn")
+            projected["notice_summary"] = (f'{info["name"]} · {info["gold"]}g earned'
+                                           if projected["raid_succeeded"] else f'{info["name"]} · No spoils')
         def combatant(identifier):
             prefix = info.get("caravan_id", "") + ":"
             if identifier.startswith(prefix):
@@ -227,7 +231,7 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         for index, strike in enumerate(info.get("battle_log", ())):
             attacker, target = combatant(strike["attacker"]), combatant(strike["target"])
             outcome = strike["outcome"]
-            detail = (f"hit {target} for {strike['damage']} damage"
+            detail = (f"hit {target}" + (f" in the {strike['region'].replace('_', ' ')}" if strike.get("region") else "") + f" for {strike['damage']} damage"
                       + (" (critical)" if strike["critical"] else "")
                       + f" · {target}: {strike['remaining_hp']} HP"
                       if outcome == "hit" else f"missed {target}" if outcome == "miss"

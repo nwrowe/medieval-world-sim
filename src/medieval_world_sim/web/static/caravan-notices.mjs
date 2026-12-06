@@ -17,7 +17,7 @@ export function caravanChronicleEvents(events = [], notices = []) {
 export function caravanNoticeTitle(event) {
   switch (event.kind) {
     case "caravan_raid": return "Caravan ambushed";
-    case "caravan_player_battle": return event.side === "raid" ? "Caravan raid resolved" : "Caravan attacked";
+    case "caravan_player_battle": return event.side === "raid" ? (event.raid_succeeded ? "Caravan raid succeeded" : "Caravan raid failed") : "Caravan attacked";
     case "caravan_escort_completed": return "Caravan delivered";
     case "caravan_escort_failed": return "Escort failed";
     case "caravan_raid_cancelled": return "Raid cancelled";

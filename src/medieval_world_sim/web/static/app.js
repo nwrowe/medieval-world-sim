@@ -466,24 +466,23 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     if (!notice) { slot.replaceChildren(); delete slot.dataset.noticeKey; return; }
     const viewKey = notice.id + ":" + unread.length;
     if (slot.dataset.noticeKey === viewKey) return;
-    const wasOpen = slot.querySelector("details")?.open;
-    const priorId = slot.dataset.noticeKey?.split(":")[0];
+
     slot.dataset.noticeKey = viewKey;
     const battle = ["caravan_raid","caravan_player_battle"].includes(notice.kind);
-    const tone = battle || notice.kind === "caravan_escort_failed" ? "danger" :
+    const tone = notice.raid_succeeded ? "success" : battle || notice.kind === "caravan_escort_failed" ? "danger" :
       notice.kind === "caravan_escort_completed" ? "success" : "neutral";
     slot.innerHTML = '<aside class="caravan-notice ' + tone + '" aria-label="Caravan notice">' +
       '<div class="caravan-notice-heading" role="status"><span>' + esc(caravanNoticeTitle(notice)) +
       '</span><small>' + unread.length + ' unread</small></div>' +
-      '<p>' + esc(notice.text) + '</p><small>' + esc(eventTime(notice)) + '</small>' +
-      (notice.actions?.length ? '<details><summary>View battle log (' + notice.actions.length +
+      '<p>' + esc(notice.notice_summary || notice.text) + '</p><small>' + esc(eventTime(notice)) + '</small>' +
+      (notice.side !== "raid" && notice.actions?.length ? '<details><summary>View battle log (' + notice.actions.length +
         ' actions)</summary><ol class="caravan-notice-log">' + notice.actions.map(a =>
         '<li>' + esc(a.text) + '</li>').join("") + '</ol>' +
         chronicleCopyButton(notice) + '</details>' : '') +
       '<div class="caravan-notice-controls">' +
       button("Acknowledge", 'data-ui="caravan-notice-ack" data-id="' + esc(notice.id) + '"', "gold") +
       '</div></aside>';
-    if (wasOpen && priorId === String(notice.id)) slot.querySelector("details").open = true;
+
   }
   function nextId() {
     if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
@@ -1345,6 +1344,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   // Community presentation consumes scoped UI state, never network credentials
   // or mutable authoritative game objects.
+  let liveCombatOrder = "newest", finishedCombatOrder = "oldest";
+  let combatProfileId = null;
   const { renderPeople, renderProfile, renderTrade, renderDuel } =
     createCommunityViews({
       getState: () => state,
@@ -1352,6 +1353,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getSearchScope: () => searchScope,
       getDuelPreviewTarget: () => duelPreviewTarget,
       getCaravanRaidTarget: () => caravanRaidTarget,
+      getCombatLogOrder: () => {
+        if (state.duel) { finishedCombatOrder = "oldest"; return liveCombatOrder; }
+        return finishedCombatOrder;
+      },
+      getCombatProfileId: () => combatProfileId,
       getMultiMode: () => multiMode,
       getSelectedCharacterId: () => selectedCharacterId,
       getPending: () => pending,
@@ -1909,6 +1915,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   registerCharacterElement();
   function render() {
+    if (!state?.duel) combatProfileId = null;
     // Appearance saves update only the preview and existing controls. Avoid
     // detaching native dropdowns (which loses focus and flashes the layout).
     if (!offline && !authNeeded && state && state.started &&
@@ -2359,7 +2366,21 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
             render();
           } catch (error) { notify(error.message, true); }
         })(); break;
+      case "combat-log-order":
+        if (state.duel) liveCombatOrder = liveCombatOrder === "newest" ? "oldest" : "newest";
+        else finishedCombatOrder = finishedCombatOrder === "newest" ? "oldest" : "newest";
+        render();
+        break;
+      case "combat-profile-close":
+        combatProfileId = null;
+        render();
+        break;
       case "profile-open":
+        if (combatNavigationLocked()) {
+          combatProfileId = element.dataset.character;
+          render();
+          break;
+        }
         selectedCharacterId = element.dataset.character;
         navigateTo("profile");
         render();

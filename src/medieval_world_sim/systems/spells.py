@@ -16,7 +16,7 @@ class SpellSystem:
             raise ActionError("Insufficient mana to cast spell")
         return node
 
-    def combat_cast(self, caster, opponent, node_id):
+    def combat_cast(self, caster, opponent, node_id, *, region=None):
         """Return damage, protection, narrative for the current combat turn."""
         node = self._ready(caster, node_id)
         rank, school = node.tier, node.school
@@ -35,14 +35,14 @@ class SpellSystem:
             opponent.hp -= damage
             message = f"Elemental blast dealt {damage} damage"
         elif school == "enchantment":
-            damage, critical = self.world.combat.duel_strike(caster, opponent)
+            damage, critical = self.world.combat.duel_strike(caster, opponent, region=region)
             extra = min(opponent.hp, rank + 2) if damage else 0
             opponent.hp -= extra
             damage += extra
             message = (f"Runed strike dealt {damage} damage" +
                        (" (critical hit)" if critical else "")) if damage else "Runed strike missed"
         elif school == "divination":
-            damage, critical = self.world.combat.duel_strike(caster, opponent)
+            damage, critical = self.world.combat.duel_strike(caster, opponent, region=region)
             protection = 2 + 2 * rank
             message = (f"Foreseen strike dealt {damage} damage" +
                        (" (critical hit)" if critical else "")) if damage else "Foreseen strike missed"

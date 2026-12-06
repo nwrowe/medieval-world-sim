@@ -160,15 +160,38 @@ state = { ...state, duel: {
   opponent_max_hp: 24, log: ["Alice strikes"], round: 1, max_rounds: 10
 } };
 const inCombat = battleViews.renderDuel();
-assert.match(inCombat, /24 \/ 24 HP · 8 \/ 10 mana/);
+assert.match(inCombat, /24 \/ 24 HP/);
+assert.match(inCombat, /8 \/ 10 mana/);
 assert.doesNotMatch(inCombat, /24 \/ 24 HP · [^<]*stamina/);
 assert.match(inCombat, /class="combat-round-chronicle"/);
 assert.equal((inCombat.match(/data-view="front"/g)||[]).length, 2);
-assert.match(inCombat, /Hit · left arm · −4 HP/);
+assert.doesNotMatch(inCombat, /combat-impact-readout/);
+assert.match(inCombat, /data-impact="[^>]*left_arm/);
 state = { ...state, duel: { caravan:true, role:"attacker", opponent_name:"Merchant caravan",
   turns_remaining:9, targets:[{id:"guard-1",name:"Guard 1",hp:12,max_hp:18},
     {id:"guard-2",name:"Guard 2",hp:18,max_hp:18},{id:"guard-3",name:"Guard 3",hp:0,max_hp:18}],
   log:["Round 1: Sword hit Guard 1","Round 2: Axe hit Guard 2","Round 2: Guard 2 countered"], round:2 } };
+state.duel.report_log = [
+  "Round 1: [[player:alice]] (Sword) hit Caravan guard 1 in the chest for 4 damage · 14 HP",
+  "Round 2: [[player:alice]] (Axe) hit Caravan guard 2 in the head for 3 damage · 15 HP",
+  "Round 2: Caravan guard 2 (Fists) hit [[player:alice]] in the right arm for 2 damage · 22 HP"
+];
+const detailed = battleViews.renderDuel();
+assert.equal((detailed.match(/<h4>Round 2<\/h4>/g)||[]).length,1);
+assert.ok(detailed.indexOf("<h4>Round 2") < detailed.indexOf("<h4>Round 1"));
+assert.match(detailed, /combat-damage-dealt">3 damage/);
+assert.match(detailed, /combat-damage-taken">2 damage/);
+assert.match(detailed, /combat-name">Caravan guard 2<\/span>/);
+assert.match(detailed, /data-ui="profile-open" data-character="player:alice">Alice/);
+assert.doesNotMatch(detailed, /damage · 22 HP/);
+assert.match(detailed, /0 \/ 0 mana/);
+const ascending = createCommunityViews({...helpers,getState:()=>state,getPending:()=>false,getCombatLogOrder:()=>"oldest"});
+assert.ok(ascending.renderDuel().indexOf("<h4>Round 1") < ascending.renderDuel().indexOf("<h4>Round 2"));
+const completedState = {...state,duel:null,last_duel:{outcome:"lost",caravan:true,gold:0,xp:0,rounds:2,report_log:state.duel.report_log}};
+const completed = createCommunityViews({...helpers,getState:()=>completedState,getPending:()=>false}).renderDuel();
+assert.ok(completed.indexOf("<h4>Round 1") < completed.indexOf("<h4>Round 2"));
+assert.doesNotMatch(completed, /0 combat XP/);
+delete state.duel.report_log;
 const caravanCombat = battleViews.renderDuel();
 assert.match(caravanCombat, /id="caravan-raid-target"/);
 assert.match(caravanCombat, /<option value="guard-1" selected>/);
@@ -185,12 +208,12 @@ assert.equal((caravanCombat.match(/data-view="front"/g)||[]).length, 2);
 state.duel = {...state.duel,last_target_id:"guard-3",
   impacts:[{id:"final-guard",target:"guard-3",outcome:"hit",region:"head",damage:3}]};
 assert.match(battleViews.renderDuel(), /<option value="guard-3" selected disabled>/);
-assert.match(battleViews.renderDuel(), /Hit · head · −3 HP/);
+assert.match(battleViews.renderDuel(), /data-impact="[^>]*head/);
 const switchedViews = createCommunityViews({...helpers,getState:()=>state,getPending:()=>false,
   getCaravanRaidTarget:()=>"guard-2"});
 const switched = switchedViews.renderDuel();
 assert.match(switched, /data-character-key="combat:guard-2"/);
-assert.doesNotMatch(switched, /Hit · head · −3 HP/);
+assert.doesNotMatch(switched, /data-impact="[^>]*head/);
 state = { ...state, duel: null, minute: 0,
   player: { ...state.player, defeated_until: 5 },
   last_duel: { outcome: "lost", gold: 3, rounds: 2,

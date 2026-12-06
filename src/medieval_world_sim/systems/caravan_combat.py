@@ -55,7 +55,9 @@ def resolve_skirmish(world, trip, escorts, *, player_raiders=None, guard_count=N
         if modern and human_fighters:
             log.append({"round": round_no, "attacker": actor.id, "target": target.id,
                         "weapon": label, "outcome": outcome, "damage": damage,
-                        "critical": critical, "remaining_hp": target.hp, "max_hp": target.max_hp, "stamina": cost})
+                        "critical": critical, "remaining_hp": target.hp, "max_hp": target.max_hp, "stamina": cost,
+                        **({"region": world.combat.region_for(actor, target, round_no) if damage else None}
+                           if not world.combat.legacy_global_armor else {})})
     rounds = 0
     for round_no in range(1, 11):
         if not all(any(a.hp > 0 for a in team) for team in sides):
@@ -93,7 +95,7 @@ def resolve_skirmish(world, trip, escorts, *, player_raiders=None, guard_count=N
             before = target.hp
             critical = (roll//4100)%100 < 10
             world.combat._strike(actor, target, slot, damage_percent=80+(roll//100)%41,
-                                 critical=critical)
+                                 critical=critical, region=world.combat.region_for(actor, target, round_no))
             damage = before - target.hp
             record(actor, target, round_no, label, cost, "hit", damage, critical)
             if actor.id in contributions:

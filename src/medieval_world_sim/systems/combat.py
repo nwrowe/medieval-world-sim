@@ -22,13 +22,25 @@ DEFAULT_WEAPON_STAMINA = 5
 ARMOR_SLOTS = ("body", "offhand", "helm", "boots", "greaves", "gloves")
 
 
-# Presentation only: anatomical impact points do not affect existing damage,
-# accuracy, armor, critical hits, or journal-seeded combat rolls.
-def physical_impact(attacker, target, round_number, damage, critical=False, blocked=0):
+# A strike's anatomical location is chosen before damage and reused by the
+# report and portrait. Only armor covering that location (plus shields) applies.
+REGION_ARMOR = {
+    "head": ("helm",), "chest": ("body",), "abdomen": ("body",),
+    "left_arm": ("gloves",), "right_arm": ("gloves",),
+    "left_leg": ("greaves",), "right_leg": ("greaves",),
+    "left_foot": ("boots",), "right_foot": ("boots",),
+}
+
+def impact_region(attacker, target, round_number, legacy=False):
     key = repr((attacker.id, target.id, round_number)).encode("utf-8")
     regions = ("head", "chest", "chest", "abdomen", "left_arm", "right_arm",
                "left_leg", "right_leg")
-    region = regions[int.from_bytes(sha256(key).digest()[:4], "big") % len(regions)]
+    if not legacy:
+        regions += ("left_foot", "right_foot")
+    return regions[int.from_bytes(sha256(key).digest()[:4], "big") % len(regions)]
+
+def physical_impact(attacker, target, round_number, damage, critical=False, blocked=0, *, region=None):
+    region = region or impact_region(attacker, target, round_number, legacy=True)
     return {"attacker": attacker.id, "target": target.id, "round": round_number,
             "damage": damage, "critical": bool(critical and damage),
             "outcome": "hit" if damage else "blocked" if blocked else "miss",
@@ -51,6 +63,10 @@ class CombatOutcome:
 class CombatSystem:
     def __init__(self, world):
         self.world = world
+        self.legacy_global_armor = False
+
+    def region_for(self, attacker, target, round_number):
+        return impact_region(attacker, target, round_number, self.legacy_global_armor)
 
     def buy_starter_gear(self, actor_id: str, kind: str) -> int:
         actor = self.world._actor(actor_id)
@@ -124,21 +140,23 @@ class CombatSystem:
                 int.from_bytes(digest[4:8], "big") % 100,
                 80 + int.from_bytes(digest[8:12], "big") % 41)
 
-    def duel_strike(self, attacker, defender, weapon_slot: str = "weapon"):
+    def duel_strike(self, attacker, defender, weapon_slot: str = "weapon", *, region=None):
         """Return (damage, critical). A missed swing still costs offensive stamina."""
         hit_roll, crit_roll, percent = self._duel_rolls(attacker, defender)
         if hit_roll < 10:
             return 0, False
         critical = crit_roll < 10
         return self._strike(attacker, defender, weapon_slot,
-                            damage_percent=percent, critical=critical), critical
+                            damage_percent=percent, critical=critical,
+                            region=region or self.region_for(attacker, defender, 1)), critical
 
     def _strike(self, attacker, defender, weapon_slot: str = "weapon", *,
-                damage_percent: int = 100, critical: bool = False) -> int:
+                damage_percent: int = 100, critical: bool = False, region=None) -> int:
         weapon_id = attacker.equipped.get(weapon_slot)
         # Fists are always available; even an unarmed defender counterattacks.
         base_attack = effective_attack(self.world.gear[weapon_id]) if weapon_id is not None else 3
-        armor_ids = [defender.equipped.get(slot) for slot in ARMOR_SLOTS]
+        slots = ARMOR_SLOTS if self.legacy_global_armor or region is None else REGION_ARMOR[region] + ("offhand",)
+        armor_ids = [defender.equipped.get(slot) for slot in slots]
         attack_bonus, _ = combat_modifiers(attacker)
         _, defense_bonus = combat_modifiers(defender)
         defense = defender.defense + defense_bonus + sum(

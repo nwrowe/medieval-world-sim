@@ -25,6 +25,7 @@ class EscortTests(unittest.TestCase):
 
     def test_intercept_wait_then_follow_actual_caravan_and_pay_once(self):
         w = self.world()
+        w.caravans.raid_epoch = 10**9
         a = w.actors["hero"]
         start = current_hex(w, a)
         # Deterministic approaching caravan: a one-minute walk and one-minute wait.

@@ -351,7 +351,8 @@ class TravelSystem:
         while self.world.minute < end:
             cut = min([end, *self.world.caravans.player_raid_boundaries(self.world.minute, end),
                        *(b["deadline"] for b in self.world.state.caravan_battles.values()
-                         if self.world.minute < b["deadline"] <= end)])
+                         if b["deadline"] is not None and self.world.minute < b["deadline"] <= end)])
+            self.world.caravans.extend_battle_pauses(cut)
             self._advance_segment(cut-self.world.minute)
         if minutes == 0:
             self._advance_segment(0)

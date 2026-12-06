@@ -102,9 +102,9 @@ export function createCommunityViews(ctx) {
       '</div></section>';
   }
 
-  function renderProfile() {
+  function renderProfile(profileId = null, combat = false) {
     const state = ctx.getState();
-    const selectedCharacterId = ctx.getSelectedCharacterId();
+    const selectedCharacterId = profileId || ctx.getSelectedCharacterId();
     const multiMode = ctx.getMultiMode();
     const pending = ctx.getPending();
     const person = (state.users || []).find(user => user.id === selectedCharacterId);
@@ -128,7 +128,7 @@ export function createCommunityViews(ctx) {
         "Recovering (" + dur(person.recovering_minutes) + ")" :
         person.hp > 0 ? "Active" : "Defeated") +
       '</section>' +
-      panel("Interactions", "",
+      (combat ? '' : panel("Interactions", "",
         '<div class="button-group">' +
         button("Attack", 'data-ui="player-attack" data-player="' + esc(person.id) + '"' +
           disabled(!reachable || pending || isBusy()), "gold") +
@@ -141,8 +141,7 @@ export function createCommunityViews(ctx) {
           (self ? 'You are viewing your own public profile.' :
            (multiMode ? 'Player duels use the same weapon, spell, and stamina choices as NPC battles. ' +
             'Defenders automatically counterattack; the fight ends on defeat, retreat, or a ten-round draw.' :
-            'Messaging and trading with players requires authenticated multiplayer accounts.'))) + '</p>') +
-      '</div>';
+            'Messaging and trading with players requires authenticated multiplayer accounts.'))) + '</p>')) + '</div>';
   }
 
   function tradeAssetSummary(bundle, gear) {
@@ -252,47 +251,73 @@ export function createCommunityViews(ctx) {
       '</div>';
   }
 
+  function combatName(id, name, state) {
+    const person = (state.users || []).find(u => u.id === id);
+    const label = esc(person?.name || name || "Unknown adventurer");
+    return person ? '<button type="button" class="combat-name combat-name-link" data-ui="profile-open" data-character="' +
+      esc(id) + '">' + label + '</button>' : '<span class="combat-name">' + label + '</span>';
+  }
   function combatantPortrait(person, state, impacts, own = false) {
     const id = person.id;
     const hit = (impacts || []).filter(impact => impact.target === id).at(-1) || null;
-    const visual = own ? playerVisual(state) : (person.visual ||
-      (state.users || []).find(u => u.id === id)?.visual || {});
-    const region = hit?.region?.replaceAll("_", " ");
-    const feedback = hit ? (hit.outcome === "hit" ?
-      (hit.critical ? "Critical hit" : "Hit") + " · " + region + " · −" + hit.damage + " HP" :
-      hit.outcome === "blocked" ? "Blocked" : "Miss") : "";
-    return panel(person.name, "",
+    const publicPerson = (state.users || []).find(u => u.id === id);
+    const visual = own ? playerVisual(state) : (person.visual || publicPerson?.visual || {});
+    const mana = person.mana ?? publicPerson?.mana ?? 0;
+    const maxMana = person.max_mana ?? publicPerson?.max_mana ?? 0;
+    return '<section class="panel combatant"><div class="panel-head"><h3>' +
+      combatName(id, person.name, state) + '</h3></div>' +
       characterMarkup(visual, "combat:" + id, esc, {front:true, impact:hit}) +
-      progress(person.hp, person.max_hp) +
-      '<p>' + person.hp + ' / ' + person.max_hp + ' HP' +
-      (own && person.max_mana != null ? ' · ' + person.mana + ' / ' + person.max_mana + ' mana' : '') +
-      '</p><div class="combat-impact-readout" aria-live="polite">' + esc(feedback) + '</div>');
+      progress(person.hp, person.max_hp) + '<p>' + person.hp + ' / ' + person.max_hp + ' HP</p>' +
+      '<div class="combat-mana">' + progress(mana, maxMana) +
+      '<p>' + mana + ' / ' + maxMana + ' mana</p></div></section>';
   }
 
-  function combatPortraits(state, target, impacts = [], showMana = true) {
+  function combatPortraits(state, target, impacts = []) {
     if (!target) return "";
     const own = {...state.player, id:state.actor_id || "hero", name:state.name};
-    if (!showMana) delete own.max_mana;
     return '<div class="combat-vitals combat-portraits">' +
       combatantPortrait(own, state, impacts, true) +
       combatantPortrait(target, state, impacts) + '</div>';
   }
 
-  function combatLog(lines) {
-    // Latest round first, with the strikes within each round in their
-    // original order. The full history remains scrollable in its own panel.
+  function combatLog(report, state, finished = false) {
+    const order = ctx.getCombatLogOrder?.() || (finished ? "oldest" : "newest");
     const rounds = [];
-    for (const line of lines || []) {
-      const number = /^Round (\d+):/.exec(line)?.[1];
+    const own = state.actor_id || "hero";
+    const renderAction = action => {
+      const source = /^\[\[([^\]]+)\]\]/.exec(action.trim())?.[1];
+      const tone = source === own ? "dealt" : source || /^Caravan guard \d+/.test(action) ? "taken" : "";
+      return action.split(/(\[\[[^\]]+\]\]|Caravan guard \d+|\d+ damage)/g).map(part => {
+        const id = /^\[\[([^\]]+)\]\]$/.exec(part)?.[1];
+        if (id) return combatName(id, id === own ? state.name : id.startsWith("npc:war:") ? "Sparring Guard " + id.split(":").at(-1) : undefined, state);
+        if (/^Caravan guard \d+$/.test(part)) return combatName(null, part, state);
+        if (tone && /^\d+ damage$/.test(part) && !action.includes("damage absorbed"))
+          return '<span class="combat-damage-' + tone + '">' + esc(part) + '</span>';
+        return esc(part);
+      }).join("");
+    };
+    for (const line of report?.report_log || report?.log || []) {
+      const match = /^Round (\d+):\s*/.exec(line);
+      const number = match?.[1];
+      const body = line.slice(match?.[0].length || 0).replace(/ · \d+ HP$/g, "");
+      const actions = body.split(/\. (?=\[\[|Caravan guard )/g);
       const last = rounds.at(-1);
-      if (last && (!number || last.number === number)) last.lines.push(line);
-      else rounds.push({number, lines:[line]});
+      if (last && number === last.number) last.actions.push(...actions);
+      else rounds.push({number, actions});
     }
-    return '<ol class="combat-log">' + rounds.reverse().flatMap(group=>group.lines)
-      .map(line=>'<li>'+esc(line)+'</li>').join("") + '</ol>';
+    if (order === "newest") rounds.reverse();
+    return '<div class="combat-log-toolbar">' +
+      button(order === "newest" ? "Newest first ↓" : "Oldest first ↑", 'data-ui="combat-log-order" aria-label="Change battle report order"', "secondary") +
+      '</div><div class="combat-log">' + rounds.map(group =>
+        '<section class="combat-log-round">' + (group.number ? '<h4>Round ' + esc(group.number) + '</h4>' : '') +
+        group.actions.map(action => '<p>' + renderAction(action) + '</p>').join("") + '</section>').join("") + '</div>';
   }
   function renderDuel() {
-    return '<div class="combat-screen">'+renderDuelContent()+'</div>';
+    const profileId = ctx.getCombatProfileId?.();
+    const profile = profileId && ctx.getState().duel ? '<div class="combat-profile-overlay"><section class="panel combat-profile-card" role="dialog" aria-modal="true" aria-label="Character profile">' +
+      button("Return to battle", 'data-ui="combat-profile-close"', "secondary") +
+      renderProfile(profileId, true) + '</section></div>' : "";
+    return '<div class="combat-screen">'+renderDuelContent()+profile+'</div>';
   }
   function renderDuelContent() {
     const state = ctx.getState();
@@ -348,14 +373,13 @@ export function createCommunityViews(ctx) {
         result.outcome === "draw" ? 'Both fighters survived ten rounds. No loot or incapacitation.' :
         result.outcome === "opponent_fled" ? 'Your opponent withdrew. No loot or incapacitation.' :
         'You escaped without loot or incapacitation.') : 'Search for someone to fight.';
-      const logs = combatLog(result?.log);
+      const logs = combatLog(result, state, true);
       const finalTarget = result?.caravan ?
         result.targets?.find(t => t.id === result.last_target_id) :
         opponent;
       return heading("", title, text) +
         combatPortraits(state, finalTarget, result?.impacts) +
-        panel("Battle report", result ? result.rounds + " rounds · " +
-          result.xp + " combat XP" : "", logs);
+        panel("Battle report", result ? result.rounds + " rounds" + (result.xp ? " · " + result.xp + " combat XP" : "") : "", logs);
     }
     const defending = duel.role === "defender";
     if (duel.caravan) {
@@ -391,7 +415,7 @@ export function createCommunityViews(ctx) {
           (casts ? '<div class="combat-actions">' + casts + '</div>' : '') +
           '<p>Turns remaining: ' + esc(duel.turns_remaining) + '</p>') +
         panel("Defenders", "", '<div class="combat-defender-list">' + targetRows + '</div>') +
-        '</div><div class="combat-round-chronicle">' + panel("Round-by-round chronicle", "", combatLog(duel.log)) + '</div></div>';
+        '</div><div class="combat-round-chronicle">' + panel("Battle report", "", combatLog(duel, state)) + '</div></div>';
     }
     const learned = state.magic_nodes.filter(n => n.unlocked && n.active && n.tier > 0);
     const mainSwing = (state.combat_moves || []).find(m => m.move === "strike");
@@ -406,7 +430,7 @@ export function createCommunityViews(ctx) {
           p.stamina < magicStamina), "secondary");
     }).join('');
     const logs = duel.log.length ?
-      combatLog(duel.log) :
+      combatLog(duel, state) :
       '<p class="small">No combat rounds recorded yet.</p>';
     return heading("", "Combat · " + duel.opponent_name,
       (defending ? "Defending automatically · " : "Choose your move · ") +
@@ -414,7 +438,7 @@ export function createCommunityViews(ctx) {
       (duel.max_rounds ? " of " + duel.max_rounds : "") +
       "") +
       combatPortraits(state, {id:duel.opponent_id || "opponent",
-        name:duel.opponent_name, hp:duel.opponent_hp, max_hp:duel.opponent_max_hp}, duel.impacts) +
+        name:duel.opponent_name, hp:duel.opponent_hp, max_hp:duel.opponent_max_hp, mana:duel.opponent_mana, max_mana:duel.opponent_max_mana}, duel.impacts) +
       '<div class="combat-lower"><div class="combat-control-stack">' +
       (defending ?
         panel("Automatic defense",
@@ -439,7 +463,7 @@ export function createCommunityViews(ctx) {
         (duel.pending_ward ? chip("Prepared ward: " +
           duel.pending_ward + " damage") : ""))) +
       '</div><div class="combat-round-chronicle">' +
-      panel("Round-by-round chronicle", "", logs) + '</div></div>';
+      panel("Battle report", "", logs) + '</div></div>';
   }
 
   return { renderPeople, renderProfile, renderTrade, renderDuel };

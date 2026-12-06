@@ -104,6 +104,7 @@ class CaravanSystem(PlayerRaidMixin):
         # Only historical journal replay uses the former raid stake rules.
         self.legacy_raid_stakes = False
         self.legacy_auto_raids = False
+        self.legacy_timed_battles = False
         # A private realm key salts raid schedules and swings in multiplayer.
         # Standalone simulations retain deterministic seed-based fixtures.
         self.raid_key = b""
@@ -178,11 +179,25 @@ class CaravanSystem(PlayerRaidMixin):
             if now < lane.phase:
                 continue
             departure = lane.phase + (now - lane.phase) // lane.period * lane.period
-            if now >= departure+lane.duration and (not pauses or now >= departure+lane.duration+BATTLE_MINUTES):
+            if now >= departure+lane.duration and (not pauses or (self.legacy_timed_battles and now >= departure+lane.duration+BATTLE_MINUTES)):
                 continue
             trip = self.trip(lane, departure)
             if now < trip.arrival_minute:
                 trips.append(trip)
+        # Paused consignments can outlive an entire departure period.
+        if not self.legacy_timed_battles:
+            present = {t.id for t in trips}
+            for tid, (start, end, base) in pauses:
+                if tid in present or not start <= now < base+end-start:
+                    continue
+                for lane in lanes:
+                    departure = base-lane.duration
+                    if departure < lane.phase or (departure-lane.phase)%lane.period:
+                        continue
+                    trip = self.trip(lane, departure)
+                    if trip.id == tid:
+                        trips.append(trip)
+                        break
         self._active_minute, self._active, self._active_pauses = now, tuple(trips), pauses
         return self._available_trips(now)
 

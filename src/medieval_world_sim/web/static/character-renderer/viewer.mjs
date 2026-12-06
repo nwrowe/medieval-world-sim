@@ -116,7 +116,7 @@ export async function createViewer(stage,{front=false,onResize=()=>{}}={}){
   const box=new THREE.Box3().setFromObject(base.asset.group),height=box.max.y-box.min.y;
   if(!Number.isFinite(height)||height<=0)return null;
   const anchors={head:[0,.93],chest:[0,.75],abdomen:[0,.61],
-   left_arm:[.19,.66],right_arm:[-.19,.66],left_leg:[.075,.30],right_leg:[-.075,.30]};
+   left_arm:[.19,.66],right_arm:[-.19,.66],left_leg:[.075,.30],right_leg:[-.075,.30],left_foot:[.075,.07],right_foot:[-.075,.07]};
   const [x,y]=outcome==="miss"?[.34,.72]:(anchors[region]||anchors.chest);
   const point=new THREE.Vector3((box.min.x+box.max.x)/2+x*height,box.min.y+y*height,0);
   camera.updateMatrixWorld();point.project(camera);
@@ -125,7 +125,7 @@ export async function createViewer(stage,{front=false,onResize=()=>{}}={}){
  function capturePortrait(){
   if(!front||!base)throw Error("Portrait not ready");
   renderer.render(scene,camera);
-  const positions=Object.fromEntries(["head","chest","abdomen","left_arm","right_arm","left_leg","right_leg"].map(region=>[region,impactPosition(region,"hit")]));
+  const positions=Object.fromEntries(["head","chest","abdomen","left_arm","right_arm","left_leg","right_leg","left_foot","right_foot"].map(region=>[region,impactPosition(region,"hit")]));
   positions.miss=impactPosition(null,"miss");
   return {src:canvas.toDataURL("image/png"),width:canvas.width,height:canvas.height,positions};
  }
