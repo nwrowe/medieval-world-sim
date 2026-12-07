@@ -400,7 +400,9 @@ export function createCityViews(ctx) {
     const state = ctx.getState();
     const info = state.merits || {};
     const feats = (info.achievements || []).map(f =>
-      '<div class="equipment-item"><div><h3>' + esc(f.name) +
+      '<div class="equipment-item"><div><h3>' + esc(f.name) + (f.category ?
+        ' <span class="chronicle-tag" data-category="' + esc(f.category) + '">' +
+        esc(f.category) + '</span>' : '') +
       '</h3><p>' + esc(f.description) + '</p></div>' +
       (f.claimed ? '<span class="button ghost merit-claimed">Claimed</span>' :
         f.eligible ? button('Claim',
@@ -534,7 +536,7 @@ export function createCityViews(ctx) {
   }
   function renderTavern() {
     const state = ctx.getState();
-    const p = state.player, t = state.tavern || {};
+    const t = state.tavern || {};
     const remaining = t.room_cooldown_remaining || 0;
     const status = '<p class="small" data-tavern-status="room"' +
       (remaining ? '>' + 'Another room in ' + esc(dur(remaining)) + '.' : ' hidden>') + '</p>';
@@ -555,11 +557,6 @@ export function createCityViews(ctx) {
         button(cutoff ? "Cut off until noon" : "Buy mead · " + money(t.mead_price || 3),
           'data-ui="tavern-mead"' + disabled(!t.mead_available || isBusy()),
           "secondary")) +
-      (!ctx.getSecureWorldClock() ? panel("Pass time", "",
-        button("Rest 1 hour", 'data-ui="advance" data-minutes="60"' +
-          disabled(ctx.getPending()), "secondary") +
-        button("Pass 6 hours", 'data-ui="advance" data-minutes="360"' +
-          disabled(ctx.getPending()), "ghost")) : '') +
       '</div>';
   }
 

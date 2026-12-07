@@ -379,6 +379,8 @@ state = {...state,tavern:{
   mead_limit:6,mead_remaining:6
 }};
 assert.match(city.renderTavern(), /Rent room · 12g|Rent room · 12/);
+assert.doesNotMatch(createCityViews({...helpers, getState: () => state,
+  getSecureWorldClock: () => false, getPending: () => false}).renderTavern(), /Pass time|data-ui="advance"/i);
 assert.match(city.renderTavern(), /Buy mead/);
 assert.match(city.renderTavern(), /data-tavern-status="room" hidden/);
 assert.equal(trainingFeedback({attribute:"strength", stamina:25, gain:6}),

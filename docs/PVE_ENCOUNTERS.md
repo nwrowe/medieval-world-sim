@@ -34,3 +34,32 @@ Playtest priorities: starter equipment viability, higher-tier durability and
 mage counters, travel distance, bounty payments versus training and recovery.
 Non-humanoid art, multi-enemy dungeons, group bosses and loot tables can follow
 once the solo loop is balanced.
+
+## City gates and services
+
+An actual city arrival displays a gate prompt; Enter opens the City Overview.
+The overview is also available from City Services whenever the character is
+in a city. It lists locally available services and personal pages, and the
+map buildings route to those same existing pages. The shared city plan is
+editable SVG in `web/static/city-map.mjs`: building coordinates, building art,
+roads, wall outline, towers, and scenery are independent. Individual cities
+can later receive their own layouts without recreating the illustration.
+The old Tavern Pass Time buttons are removed; administrative and development
+clock controls are unchanged.
+
+## PvE Renown
+
+Each achievement awards one claimable Renown. Credit is lifetime and
+account-specific; abandoning or losing an encounter does not count.
+
+| Achievement | Milestones |
+| --- | --- |
+| Monster Hunter I–V | 1, 10, 50, 100, 500 PvE victories |
+| Bounty Hunter I–V | 1, 10, 50, 100, 250 completed bounties |
+| Dungeon Delver I–III | 5, 15, 30 distinct encounter sites defeated |
+| Seasoned Adventurer | Defeat a Tier 2 encounter |
+| Veteran Slayer | Defeat a Tier 3 encounter |
+| Dreadbane | Defeat a Tier 4 encounter |
+
+Existing encounter history qualifies; new victories record their actual
+difficulty tier so future tuning does not change the reward eligibility.

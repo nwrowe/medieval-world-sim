@@ -169,7 +169,7 @@ class EncounterSystem:
             _, _, reward, _ = w.state.bounties.pop(aid)
             w.actors[aid].gold += reward
             w._emit("bounty_completed", aid, site_id, spec.name, reward)
-        w._emit("encounter_finished", aid, site_id, spec.name, outcome, reward)
+        w._emit("encounter_finished", aid, site_id, spec.name, outcome, reward, spec.tier)
         return reward
 
     def counter(self, foe, player, region):

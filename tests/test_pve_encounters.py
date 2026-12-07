@@ -13,9 +13,10 @@ from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.multiplayer import MultiplayerGame
 from medieval_world_sim.web.ledger import current_rows
 from medieval_world_sim.web.chronicle import _friendly_event
-from medieval_world_sim.web.projection import last_duel_projection
+from medieval_world_sim.web.projection import last_duel_projection, activity_projection
+from medieval_world_sim.systems.merits import pve_progress
 from medieval_world_sim.core.events import event_payload
-from realm_fixtures import chart_multiplayer
+from realm_fixtures import chart_multiplayer, charted_world
 
 
 class EncounterTests(TestCase):
@@ -64,6 +65,11 @@ class EncounterTests(TestCase):
         self.assertNotIn(a.id, w.state.bounties)
         self.assertEqual(w.total_gold, total)
         self.assertEqual(w.encounters.cooldown(a.id, b["site_id"]), 60)
+        self.assertEqual(pve_progress(w, a.id), {"victories": 1, "bounties": 1, "sites": 1, "tier": {b["tier"]}})
+        self.assertEqual(w.claim_merit(a.id, "pve_victories_1")["awarded"], 1)
+        self.assertEqual(w.claim_merit(a.id, "pve_bounties_1")["awarded"], 1)
+        with self.assertRaises(ActionError):
+            w.claim_merit(a.id, "pve_victories_1")
         with self.assertRaises(ActionError):
             w.start_encounter(a.id, b["site_id"])
         w.assert_invariants()
@@ -139,3 +145,49 @@ class EncounterTests(TestCase):
                 game.action(aid,"duel_turn",{"move":"fists","node_id":""},"turn")
             finally:
                 game.close()
+
+    def test_pve_renown_distinct_sites_and_historical_tiers(self):
+        w = self.w
+        site, spec = next((s, profile(w, s)) for s in w.geography.sites
+                          if profile(w, s) and profile(w, s).tier == 2)
+        self.assertEqual(len([f for f in w.merit_system.view("hero")["achievements"] if f.get("category") == "PvE"]), 16)
+        w._emit("encounter_finished", "hero", site.id, spec.name, "won", 0)
+        w._emit("encounter_finished", "hero", site.id, spec.name, "won", 0, 2)
+        w._emit("encounter_finished", "hero", site.id, spec.name, "lost", 0, 4)
+        w._emit("encounter_finished", "peer", site.id, spec.name, "won", 0, 4)
+        w._emit("bounty_accepted", "hero", site.id, spec.name, 8)
+        self.assertEqual(pve_progress(w, "hero"), {"victories": 2, "bounties": 0, "sites": 1, "tier": {2}})
+        self.assertTrue(w.merit_system.earned("hero", "pve_tier_2"))
+        self.assertFalse(w.merit_system.earned("hero", "pve_tier_4"))
+        self.assertFalse(w.merit_system.earned("hero", "pve_sites_5"))
+        self.assertFalse(w.merit_system.earned("hero", "pve_bounties_1"))
+
+    def test_city_gate_arrivals_are_private_and_actual(self):
+        w = charted_world([Actor("hero", "human"), Actor("peer", "human")], modern_combat=True)
+        from medieval_world_sim.worldgen.hexgrid import hex_distance
+        start = w.geography_settlements[w.actors["hero"].city]
+        town = min((s for s in w.geography.settlements if s.id != start.id),
+                   key=lambda s: hex_distance((start.x,start.y),(s.x,s.y)))
+        def arrivals(actor):
+            events, _, _ = activity_projection(w, actor, actor, {}, {}, {}, True)
+            return [e for e in events if e.get("arrival_city")]
+        w.explore_hex("hero", town.x, town.y)
+        self.assertEqual(arrivals("hero"), [])
+        w.advance(w.actors["hero"].arrival_minute-w.minute)
+        notice = arrivals("hero")[0]
+        self.assertIn(notice["kind"], ("arrived", "hex_arrived"))
+        self.assertEqual(notice["arrival_city"], town.id)
+        self.assertEqual(notice["arrival_city_name"], town.name)
+        self.assertEqual(arrivals("peer"), [])
+        w.start_travel("hero", start.id)
+        w.advance(w.actors["hero"].arrival_minute-w.minute)
+        self.assertEqual(arrivals("hero")[0]["arrival_city"], start.id)
+        self.assertEqual(arrivals("hero")[0]["kind"], "arrived")
+        # The next wilderness visit must not be tagged as reaching a city.
+        site = next(s for s in w.geography.sites if profile(w, s) and (s.x,s.y) not in
+                    {(t.x,t.y) for t in w.geography.settlements})
+        w.explore_hex("hero", site.x, site.y)
+        w.advance(w.actors["hero"].arrival_minute-w.minute)
+        events, _, _ = activity_projection(w, "hero", "Hero", {}, {}, {}, True)
+        latest = next(e for e in events if e["kind"] == "hex_arrived")
+        self.assertNotIn("arrival_city", latest)

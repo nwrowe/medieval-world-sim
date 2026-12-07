@@ -162,6 +162,15 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                 human_names=public_names)
             if event.kind == "unequipped":
                 equipped_kinds.pop(info.get("slot"), None)
+        # Gate notices are based on actual, account-scoped arrivals, including
+        # journeys made by clicking a settlement on the hex map.
+        if info.get("actor_id") == actor_id and event.kind in ("arrived", "hex_arrived"):
+            town = (w.geography_settlements.get(info.get("city")) if event.kind == "arrived"
+                    else next((s for s in w.geography.settlements
+                               if (s.x, s.y) == (info.get("x"), info.get("y"))), None))
+            if town:
+                rendered["arrival_city"] = town.id
+                rendered["arrival_city_name"] = town.name
         if event.kind == "hex_arrived":
             x, y = info.get("x"), info.get("y")
             departure = hex_departures.pop(info.get("actor_id"), None)

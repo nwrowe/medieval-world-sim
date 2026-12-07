@@ -1,6 +1,7 @@
 import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,prewarmCombatPortrait,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews, beforeCombatCounter, combatTimeRemaining, combatOutcome } from "/community-views.mjs";
+import { isAtCity, pendingCityArrival, renderCityOverview } from "/city-map.mjs";
 import { createCityViews, trainingFeedback, meadFeedback } from "/city-views.mjs";
 import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey } from "/world-views.mjs";
 import { installMapDrag } from "/map-interactions.mjs";
@@ -26,6 +27,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     'stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/>' +
     '<path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>';
   const iconPaths = {
+    city: '<path d="M3 21V7h4V3h3v4h4V3h3v4h4v14H3Zm5 0v-6a4 4 0 0 1 8 0v6M3 10h18"/>',
+    bounties: '<path d="M5 3h14v17l-3-1-4 2-4-2-3 1V3Z"/><circle cx="12" cy="6" r="1"/><path d="M8 10h8m-8 4h8m-8 3h5"/>',
     inventory: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 5v5m6-5v5M10 15h4"/>',
     home: '<path d="m3 11 9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/>',
     magic: '<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"/>',
@@ -53,6 +56,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + iconPaths[entry.id] + '</svg>' : entry.icon;
   }
   const cityLinks = [
+    { id: "city", icon: "♜", title: "City Overview" },
     { id: "inventory", icon: "◫", title: "Inventory" },
     { id: "home", icon: "⌂", title: "My Property" },
     { id: "magic", icon: "✧", title: "Magic" },
@@ -63,7 +67,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     { id: "job", icon: "▣", title: "Occupation" },
     { id: "mercenary", icon: "⚔", title: "Mercenary Jobs" },
     { id: "training-yard", icon: "⚔", title: "Training Yard" },
-    { id: "bounties", icon: "⚔", title: "Bounty Board" },
+    { id: "bounties", icon: "▤", title: "Bounty Board" },
     { id: "caravan-contracts", icon: "♞", title: "Caravan Contracts" },
     { id: "church", icon: "✝", title: "Church" },
     { id: "armory", icon: "⚒", title: "Armory", onlyCity: "crownreach" },
@@ -1250,13 +1254,52 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const rows = renderCaravanDepartures();
     return heading("", "Caravan Contracts", "") + '<div class="map-hotlist-rows" data-city-caravan-contracts>' + active + (rows || (!active ? '<p>No departures available.</p>' : "")) + '</div>';
   }
+  function availableServiceLinks() {
+    const p = state.player;
+    const remoteLinks = new Set(["inventory","equipment","magic","guilds","merits"]);
+    return [...cityLinks.filter(t =>
+      t.id === "training-yard" ? Boolean(p.combat_training_location) :
+      (!t.onlyCity || t.onlyCity === p.city) &&
+      (isAtCity(state) || remoteLinks.has(t.id))), ...wildernessServiceLinks(state)];
+  }
+  function currentCityOverview() {
+    const links = availableServiceLinks();
+    const personalIds = ["inventory","home","magic","guilds","merits"];
+    return renderCityOverview({state,
+      cityServices: links.filter(t => t.id !== "city" && !personalIds.includes(t.id)),
+      personalServices: [...accountTabs, ...links.filter(t => personalIds.includes(t.id)),
+        {id:"settings",icon:"☰",title:"Settings"}],
+      esc, heading, panel, navGlyph, locked:combatNavigationLocked()});
+  }
+  const cityGateMemory = new Map();
+  function cityGateStorageKey() { return "oathmere.city-arrival." + (state.actor_id || "hero"); }
+  function cityGateAcknowledged() {
+    const key = cityGateStorageKey();
+    try { return localStorage.getItem(key) || cityGateMemory.get(key); }
+    catch { return cityGateMemory.get(key); }
+  }
+  function refreshCityArrival() {
+    const slot = root.querySelector(".city-arrival-slot");
+    if (!slot) return;
+    const arrival = !pending && !offline && !authNeeded && !state.duel &&
+      !confirmationIntent && !guildLeaveIntent && !levelCelebration ?
+      pendingCityArrival(state, cityGateAcknowledged()) : null;
+    if (!arrival) {
+      if (slot.dataset.arrivalKey) { slot.replaceChildren(); delete slot.dataset.arrivalKey; }
+      return;
+    }
+    if (slot.dataset.arrivalKey === arrival.key) return;
+    slot.dataset.arrivalKey = arrival.key;
+    slot.innerHTML = '<div class="travel-confirm-overlay"><section class="travel-confirm-card" role="dialog" aria-modal="true" aria-labelledby="city-gate-title">' +
+      '<h2 id="city-gate-title">You have arrived at the gates of ' + esc(arrival.name) + '</h2>' +
+      '<div class="travel-confirm-actions">' + button("Enter", 'data-ui="city-enter"', "gold") + '</div></section></div>';
+  }
   function shell() {
     const p = (combatPresentation || state).player;
     const location = (state.cities || []).find(c => c.id === p.city);
     const goalCity = (state.cities || []).find(c => c.id === p.destination);
-    const inWilderness = !p.destination && Boolean(state.wilderness || state.world_map?.in_wilderness);
-    const servicesTitle = inWilderness || p.destination ? "Location Services" : "City Services";
-    const localLinks = wildernessServiceLinks(state);
+    const inWilderness = !p.destination && !isAtCity(state);
+    const servicesTitle = isAtCity(state) ? "City Services" : "Location Services";
     const place = state.world_map?.escort && state.world_map.escort.phase !== "reserved" ? (state.world_map.escort.phase === "escorting" ? "Escorting caravan" : "Caravan rendezvous") : p.destination ?
       (p.hex_target ? "Exploring the wilderness" :
         "En route to " + (goalCity ? goalCity.name : pretty(p.destination))) :
@@ -1264,6 +1307,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       location ? location.name : pretty(p.city);
     const renderers = {
       world: () => renderWorld() + renderActiveBounty(),
+      city: currentCityOverview,
       gathering: renderGathering, investigation: renderInvestigation,
       bounties: renderBounties,
       "caravan-contracts": renderCaravanContracts,
@@ -1285,11 +1329,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     };
     const view = state.duel && state.duel.role !== "defender" ?
       renderDuel : (renderers[tab] || renderWorld);
-    const remoteLinks = new Set(["inventory","equipment","magic","guilds","merits"]);
-    const availableCityLinks = [...cityLinks.filter(t =>
-      t.id === "training-yard" ? Boolean(p.combat_training_location) :
-      (!t.onlyCity || t.onlyCity === p.city) &&
-      (!p.destination && !inWilderness || remoteLinks.has(t.id))), ...localLinks];
+    const availableCityLinks = availableServiceLinks();
     const sidebar = availableCityLinks.map(t => navButton(t)).join('');
     const personalIds = ["character","world","inventory","equipment","magic","guilds","merits","chronicle","letters"];
     const personalLinks = personalIds.map(id => [...accountTabs,...availableCityLinks].find(t => t.id === id)).filter(Boolean);
@@ -1337,7 +1377,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<main class="page" id="main-content">' +
       (tab === "character" && !(state.duel && state.duel.role !== "defender") ?
         '<section class="immersive-scene"><div class="immersive-scene-copy"><span>' + esc(place) + '</span><h1>Home</h1><div class="immersive-rule" aria-hidden="true"></div></div></section>' : "") + view() +
-      '</main></div></div><div class="caravan-notice-slot"></div></div>';
+      '</main></div></div><div class="caravan-notice-slot"></div><div class="city-arrival-slot"></div></div>';
   }
 
   function inventoryPanel() {
@@ -1577,7 +1617,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getLatestContract: () => latestContract,
       getExpandedUniversitySchool: () => expandedUniversitySchool,
       getPending: () => pending,
-      getSecureWorldClock: () => !manualWorldAdvance,
       timerAttrs, timerText: seconds => fullCountdown(timerSeconds(seconds)),
       esc, pretty, money, dur, button, disabled, isBusy, isPersonalBusy, heading, panel,
       characterRow, chip,
@@ -1898,6 +1937,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     observeDefensiveHits();
     refreshCaravanNotices();
     refreshCombatOutcome();
+    refreshCityArrival();
     const strip = document.querySelector(".activity-strip");
     if (strip) refreshActivityStrip(strip);
     // Pushed clock ticks also change the health, stamina and mana values.
@@ -2154,6 +2194,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   registerCharacterElement();
   function render() {
+    if (tab === "city" && !isAtCity(state)) tab = "world";
     if (!state?.duel) combatProfileId = null;
     if (["gathering","investigation"].includes(tab) && !wildernessServiceLinks(state).some(link => link.id === tab)) tab = "world";
     // Appearance saves update only the preview and existing controls. Avoid
@@ -2203,6 +2244,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
     refreshCaravanNotices();
     refreshCombatOutcome();
+    refreshCityArrival();
     updateCombatTimer();
     const map = root.querySelector(".terrain-map-scroll");
     if (map && state && state.world_map) {
@@ -2497,7 +2539,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       expandedUniversitySchool = opening ? details.dataset.university : null;
       return;
     }
-    const element = event.target.closest("button, [data-ui=\"explore-hex\"], [data-ui=\"caravan-inspect\"]");
+    const element = event.target.closest("button, [data-ui=\"explore-hex\"], [data-ui=\"caravan-inspect\"], [data-city-service]");
     if (!element || pending || element.disabled ||
         (offline && element.dataset.ui !== "reload")) return;
     if (element.dataset.tab) {
@@ -2516,6 +2558,18 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const item = element.dataset.item;
     const node = element.dataset.node;
     switch (ui) {
+      case "city-enter": {
+        const arrival = pendingCityArrival(state, cityGateAcknowledged());
+        if (arrival) {
+          const key = cityGateStorageKey();
+          cityGateMemory.set(key, arrival.key);
+          try { localStorage.setItem(key, arrival.key); } catch { /* private mode */ }
+          navigateTo("city");
+          render();
+          window.scrollTo({top:0,behavior:"smooth"});
+        }
+        break;
+      }
       case "caravan-notice-ack":
         acknowledgeCaravanNotice(Number(element.dataset.id)); break;
       case "game-confirm-cancel":
@@ -3371,7 +3425,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
   }
   document.addEventListener("keydown", event => {
-    const hex = event.target.closest('[data-ui="explore-hex"], [data-ui="caravan-inspect"]');
+    const hex = event.target.closest('[data-ui="explore-hex"], [data-ui="caravan-inspect"], [data-city-service]');
     if (hex && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       hex.dispatchEvent(new MouseEvent("click", { bubbles: true }));

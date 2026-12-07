@@ -35,6 +35,7 @@ class Achievement:
     name: str
     description: str
     award: int = 1
+    category: str | None = None
 
 ACHIEVEMENTS = {
     "first_steps": Achievement("First Steps", "Create your character"),
@@ -53,6 +54,17 @@ ACHIEVEMENTS = {
        for i, n in enumerate(CARAVAN_MILESTONES)},
     **{f"caravan_protect_{n}": Achievement(f"Road Guardian {CARAVAN_RANKS[i]}", f"Protect {n} caravan" + ("s" if n != 1 else "") + " from attack")
        for i, n in enumerate(CARAVAN_MILESTONES)},
+    **{f"pve_victories_{n}": Achievement(
+        f"Monster Hunter {CARAVAN_RANKS[i]}", f"Win {n} PvE encounter" + ("s" if n != 1 else ""), category="PvE")
+       for i, n in enumerate((1, 10, 50, 100, 500))},
+    **{f"pve_bounties_{n}": Achievement(
+        f"Bounty Hunter {CARAVAN_RANKS[i]}", f"Complete {n} bounty contract" + ("s" if n != 1 else ""), category="PvE")
+       for i, n in enumerate((1, 10, 50, 100, 250))},
+    **{f"pve_sites_{n}": Achievement(
+        f"Dungeon Delver {CARAVAN_RANKS[i]}", f"Win encounters at {n} distinct sites", category="PvE")
+       for i, n in enumerate((5, 15, 30))},
+    **{f"pve_tier_{tier}": Achievement(name, f"Defeat a Tier {tier} encounter", category="PvE")
+       for tier, name in ((2, "Seasoned Adventurer"), (3, "Veteran Slayer"), (4, "Dreadbane"))},
     **{f"wealth_{threshold}": Achievement(
         f"Fortune {index + 1}", f"Reach an estimated net worth of {threshold:,} gold")
        for index, threshold in enumerate(WEALTH_MILESTONES)},
@@ -92,11 +104,38 @@ def roadcraft_minutes(minutes, owned):
     return max(1, (minutes * (100 - 5 * perk_level(owned, "roadcraft")) + 99) // 100)
 
 
+def pve_progress(world, actor_id):
+    """Derive lifetime credit from authoritative completed encounters, not starts."""
+    from ..content.encounters import profile
+    wins, bounties, sites, tiers = 0, 0, set(), set()
+    legacy_tiers = None
+    for event in world.events:
+        data = event.data
+        if data.get("actor_id") != actor_id:
+            continue
+        if event.kind == "bounty_completed":
+            bounties += 1
+        elif event.kind == "encounter_finished" and data.get("outcome") == "won":
+            wins += 1
+            site_id = data["site_id"]
+            sites.add(site_id)
+            tier = data.get("tier")
+            if tier is None:
+                # Old journals didn't record the tier. Use their site catalog.
+                if legacy_tiers is None:
+                    legacy_tiers = {site.id: spec.tier for site in world.geography.sites
+                                    if (spec := profile(world, site))}
+                tier = legacy_tiers.get(site_id)
+            if tier is not None:
+                tiers.add(tier)
+    return {"victories": wins, "bounties": bounties, "sites": len(sites), "tier": tiers}
+
+
 class MeritSystem:
     def __init__(self, world):
         self.world = world
 
-    def earned(self, actor_id: str, key: str, net_worth=None) -> bool:
+    def earned(self, actor_id: str, key: str, net_worth=None, pve_counts=None) -> bool:
         actor = self.world._actor(actor_id)
         events = self.world.events
         if key.startswith(("caravan_raid_", "caravan_protect_")):
@@ -112,6 +151,11 @@ class MeritSystem:
                      and ((raid and e.data.get("side") == "raid" and not e.data.get("survived"))
                           or (not raid and e.data.get("side", "escort") == "escort" and e.data.get("survived")))}
             return len(trips) >= threshold
+        if key.startswith("pve_"):
+            _, metric, threshold = key.split("_")
+            progress = pve_counts if pve_counts is not None else pve_progress(self.world, actor_id)
+            count = progress[metric]
+            return int(threshold) in count if metric == "tier" else count >= int(threshold)
         if key.startswith("wealth_"):
             if net_worth is None:
                 net_worth = net_worth_estimate(self.world, actor)
@@ -175,11 +219,13 @@ class MeritSystem:
             net_worth = net_worth_estimate(self.world, self.world._actor(actor_id))
         claimed = self.world.state.merit_claims.get(actor_id, set())
         upgrades = self.world.state.merit_upgrades.get(actor_id, set())
+        pve_counts = pve_progress(self.world, actor_id)
         return {"balance": self.world.state.merit_balance.get(actor_id, 0),
                 "total_earned": sum(ACHIEVEMENTS[k].award for k in claimed),
                 "achievements": [{
                     "id": k, "name": spec.name, "description": spec.description,
-                    "claimed": k in claimed, "eligible": k in claimed or self.earned(actor_id, k, net_worth),
+                    "claimed": k in claimed, "eligible": k in claimed or self.earned(actor_id, k, net_worth, pve_counts),
+                    **({"category": spec.category} if spec.category else {}),
                     "award": spec.award} for k, spec in ACHIEVEMENTS.items()
                     ],
                 "upgrades": [

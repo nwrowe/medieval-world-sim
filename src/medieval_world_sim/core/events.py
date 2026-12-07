@@ -231,6 +231,8 @@ def event_payload(kind: str, details: tuple) -> dict[str, object]:
     labels = EVENT_FIELDS.get(kind)
     # New caravan reports carry their complete shared battle log. Historical
     # journal/checkpoint events retain the original payload and event IDs.
+    if kind == "encounter_finished" and len(details) == len(labels) + 1:
+        labels = [*labels, "tier"]
     if kind == "bounty_accepted" and len(details) == len(labels) + 1:
         labels = [*labels, "city"]
     if kind == "duel_draw" and len(details) == len(labels) + 1:

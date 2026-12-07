@@ -55,6 +55,7 @@ ASSETS = {
     "/map-interactions.mjs": ("map-interactions.mjs", "application/javascript; charset=utf-8"),
     "/world-views.mjs": ("world-views.mjs", "application/javascript; charset=utf-8"),
     "/community-views.mjs": ("community-views.mjs", "application/javascript; charset=utf-8"),
+    "/city-map.mjs": ("city-map.mjs", "application/javascript; charset=utf-8"),
     "/city-views.mjs": ("city-views.mjs", "application/javascript; charset=utf-8"),
     "/character-views.mjs": ("character-views.mjs", "application/javascript; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
