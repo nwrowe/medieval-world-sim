@@ -22,6 +22,12 @@ class PlayerRaidTests(unittest.TestCase):
         c = next(c for c in w.caravans.visible(w.actors["a"]) if c["raid"])
         return w, c
 
+    @staticmethod
+    def light_strike(actor,target,*args,**kwargs):
+        damage=min(target.hp,1)
+        target.hp-=damage
+        return damage,False
+
     def test_caravan_commitment_replaces_ordinary_journey(self):
         for kind in ("raid", "escort"):
             with self.subTest(kind=kind):
@@ -227,7 +233,7 @@ class PlayerRaidTests(unittest.TestCase):
         # Invalid requests roll back without consuming stamina.
         with self.assertRaises(ActionError):
             w.caravan_raid_turn("a","observer","fists","")
-        with patch.object(w.combat,"_duel_rolls",return_value=(99,99,100)):
+        with patch.object(w.combat,"duel_strike",side_effect=self.light_strike):
             w.caravan_raid_turn("a","d","fists","")
         self.assertLess(w.actors["d"].hp,w.actors["d"].max_hp)
         self.assertEqual(w.actors["d"].stamina,100)
@@ -256,11 +262,11 @@ class PlayerRaidTests(unittest.TestCase):
         w.advance(w.state.caravan_raid_orders["a"].join_minute)
         battle = w.state.caravan_battles[c["id"]]
         guard = next(iter(battle["guards"]))
-        with patch.object(w.combat, "_duel_rolls", side_effect=[(0, 99, 100), (99, 99, 100)]):
+        with patch.object(w.combat, "duel_strike", side_effect=lambda a,t,*args,**kw: (0,False) if a.id=="a" else self.light_strike(a,t)):
             w.caravan_raid_turn("a", guard, "fists", "")
         view = w.caravans.battle_view("a", {})
         self.assertEqual(view["last_target_id"], guard)
-        self.assertEqual(len(view["impacts"]), 2)
+        self.assertEqual(len(view["impacts"]), 1 + len(battle["guards"]))
         self.assertEqual(view["impacts"][0]["region"], None)
         self.assertEqual(view["impacts"][0]["outcome"], "miss")
         self.assertEqual(view["impacts"][1]["target"], "a")
@@ -304,7 +310,7 @@ class PlayerRaidTests(unittest.TestCase):
         trip = w.caravans._battle_trip(battle)
         position = trip.position(w.minute)
         target = next(iter(battle["guards"]))
-        with patch.object(w.combat,"_duel_rolls",return_value=(99,99,100)):
+        with patch.object(w.combat,"duel_strike",side_effect=self.light_strike):
             w.caravan_raid_turn("a",target,"fists","")
             hits = list(battle["log"])
             hp = w.actors["a"].hp
@@ -358,6 +364,80 @@ class PlayerRaidTests(unittest.TestCase):
         self.assertEqual(w.state.last_duels["a"]["draw_reason"],"round_limit")
         self.assertFalse(w.state.caravan_battles)
 
+    def test_solo_all_living_guards_counter_once_and_stop_on_defeat(self):
+        w,c = self.setup_world()
+        w.raid_caravan("a",c["id"])
+        w.advance(c["raid"]["meet_minutes"])
+        battle = w.caravans.battle_for("a")
+        guards = list(battle["guards"])
+        self.assertGreater(len(guards), 1)
+        def strike(actor,target,slot,**kwargs):
+            if actor.id == "a":
+                damage = target.hp
+            else:
+                damage = min(target.hp, 1)
+            target.hp -= damage
+            return damage,False
+        with patch.object(w.combat,"duel_strike",side_effect=strike):
+            w.caravan_raid_turn("a",guards[0],"fists","")
+        log = battle["log"]
+        self.assertEqual(log[0]["attacker"],"a")
+        self.assertEqual(log[0]["target"],guards[0])
+        self.assertEqual([s["attacker"] for s in log[1:]],guards[1:])
+        self.assertTrue(all(s["round"]==1 and s["stamina"]==0 for s in log[1:]))
+        self.assertEqual(w.actors["a"].hp,w.actors["a"].max_hp-len(guards)+1)
+        self.assertEqual(w.caravans.battle_view("a",{})["strikes"][0]["id"],c["id"]+":0")
+        w.actors["a"].hp=1
+        with patch.object(w.combat,"duel_strike",side_effect=lambda a,t,*args,**kw: (0,False) if a.id=="a" else strike(a,t,None)):
+            result=w.caravan_raid_turn("a",guards[1],"fists","")
+        self.assertEqual(result["outcome"],"lost")
+        self.assertEqual(len([s for s in log if s["round"]==2]),2)
+        self.assertEqual(w.actors["a"].hp,0)
+        self.assertIsNotNone(w.actors["a"].defeated_until)
+
+    def test_group_round_waits_for_each_raider_and_spends_guard_reserve_once(self):
+        w,c = self.setup_world()
+        w.raid_caravan("a",c["id"])
+        w.raid_caravan("b",c["id"])
+        w.advance(c["raid"]["meet_minutes"])
+        battle=w.caravans.battle_for("a")
+        guards=list(battle["guards"])
+        def strike(actor,target,slot,**kwargs):
+            if actor.id in ("a","b"):
+                return 0,False
+            target.hp -= 4
+            return 4,False
+        with patch.object(w.combat,"duel_strike",side_effect=strike):
+            w.caravan_raid_turn("a",guards[0],"guard","")
+            self.assertEqual(len(battle["log"]),1)
+            self.assertTrue(w.caravans.battle_view("a",{})["waiting_for_party"])
+            self.assertFalse(w.caravans.battle_view("b",{})["waiting_for_party"])
+            with self.assertRaises(ActionError):
+                w.caravan_raid_turn("a",guards[0],"fists","")
+            battle=w.caravans.battle_for("a")
+            w.caravan_raid_turn("b",guards[0],"fists","")
+        self.assertEqual(battle["round"],1)
+        self.assertEqual(battle["turns"],{"a":1,"b":1})
+        self.assertEqual([s["attacker"] for s in battle["log"][2:]],guards)
+        self.assertEqual([s["target"] for s in battle["log"][2:]],["a","b"]*(len(guards)//2)+(["a"] if len(guards)%2 else []))
+        received=[s["damage"] for s in battle["log"][2:] if s["target"]=="a"]
+        self.assertEqual(sum(received),max(0,4*len(received)-6))
+        self.assertEqual(w.caravans.target_rounds(battle,"a",guards[0]),1)
+        self.assertFalse(w.caravans.battle_view("a",{})["waiting_for_party"])
+        w.assert_invariants()
+
+    def test_failed_flee_is_group_action(self):
+        w,c=self.setup_world()
+        w.raid_caravan("a",c["id"])
+        w.advance(c["raid"]["meet_minutes"])
+        battle=w.caravans.battle_for("a")
+        w._flee_success=False
+        with patch.object(w.combat,"_duel_rolls",return_value=(0,99,100)):
+            result=w.flee_duel("a")
+        self.assertFalse(result["escaped"])
+        self.assertEqual(battle["log"][0]["outcome"],"flee_failed")
+        self.assertEqual(len(battle["log"]),1+len(battle["guards"]))
+
     def test_historical_timed_battle_still_replays(self):
         w,c = self.setup_world()
         w.caravans.use_legacy_battle_rules(True)
@@ -373,6 +453,8 @@ class PlayerRaidTests(unittest.TestCase):
         battle = w.state.caravan_battles[c["id"]]
         targets = list(battle["guards"])
         def strike(actor,target,slot,**kwargs):
+            if actor.id != "a":
+                return 0,False
             before=target.hp
             target.hp=0
             return before,False
@@ -440,6 +522,48 @@ class PlayerRaidTests(unittest.TestCase):
             self.assertIsNone(game.snapshot(aid)["world_map"]["raid"])
             game.close()
 
+    def test_group_round_checkpoint_and_journal_waiting_state(self):
+        with TemporaryDirectory() as tmp:
+            db=Path(tmp)/"party.sqlite"
+            opts=dict(require_invites=False,dev_fast_forward=True)
+            game=MultiplayerGame(db,**opts)
+            try:
+                aid=game.register("raider_a","secure passphrase 123","Raid A")
+                bid=game.register("raider_b","secure passphrase 123","Raid B")
+                for i in range(12):
+                    c=next((c for c in game.world.caravans.visible(game.world.actors[aid]) if c["raid"]),None)
+                    if c: break
+                    game.advance(aid,10,f"wait-{i}")
+                self.assertIsNotNone(c)
+                game.action(aid,"raid_caravan",{"caravan_id":c["id"]},"commit-a")
+                game.action(bid,"raid_caravan",{"caravan_id":c["id"]},"commit-b")
+                game.advance(aid,c["raid"]["meet_minutes"],"battle")
+                target=game.snapshot(aid)["duel"]["targets"][0]["id"]
+                game.action(aid,"caravan_raid_turn",{"target_id":target,"move":"guard","node_id":""},"guard")
+                waiting=game.snapshot(aid)["duel"]
+                self.assertTrue(waiting["waiting_for_party"])
+                self.assertEqual(len(waiting["strikes"]),1)
+                game.create_checkpoint()
+            finally:
+                game.close()
+            game=MultiplayerGame(db,**opts)
+            try:
+                self.assertEqual(game.snapshot(aid)["duel"],waiting)
+                game.action(bid,"caravan_raid_turn",{"target_id":target,"move":"guard","node_id":""},"guard-b")
+                report=game.snapshot(aid)
+                result=report["duel"] or report["last_duel"]
+                self.assertEqual(len([s for s in result["strikes"] if s["attacker"] in (aid,bid)]),2)
+                self.assertEqual(len({s["attacker"] for s in result["strikes"][2:]}),len(result["strikes"][2:]))
+                game.db.execute("DELETE FROM world_checkpoints")
+            finally:
+                game.close()
+            game=MultiplayerGame(db,**opts)
+            try:
+                report=game.snapshot(aid)
+                self.assertEqual(report["duel"] or report["last_duel"],result)
+            finally:
+                game.close()
+
     def test_offline_live_clock_expires_raid_at_three_minutes_and_replays(self):
         with TemporaryDirectory() as tmp:
             db=Path(tmp)/"live-raid.sqlite"
@@ -480,6 +604,7 @@ class PlayerRaidTests(unittest.TestCase):
             game=MultiplayerGame(db,require_invites=False,dev_fast_forward=True)
             aid=game.register("raider","secure passphrase 123","Raid Test")
             game.world.caravans.use_legacy_battle_rules(True)
+            game.world.caravans.legacy_group_rounds = True
             for i in range(12):
                 c=next((c for c in game.world.caravans.visible(game.world.actors[aid]) if c["raid"]),None)
                 if c:
@@ -494,6 +619,7 @@ class PlayerRaidTests(unittest.TestCase):
             before=game.world.caravans.battle_for(aid)["log"].copy()
             game.db.execute("DELETE FROM world_checkpoints")
             game.db.execute("DELETE FROM world_meta WHERE name='combat_rules_after'")
+            game.db.execute("DELETE FROM world_meta WHERE name='caravan_group_rounds_after'")
             game.close()
             game=MultiplayerGame(db,require_invites=False,dev_fast_forward=True)
             self.assertIsNone(game.world.caravans.battle_for(aid)["deadline"])

@@ -158,6 +158,9 @@ def create_schema(game: MultiplayerGame) -> None:
         cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
         game.db.execute("INSERT INTO world_meta(name,value) VALUES('caravan_interactive_after',?)",
                         (str(cutoff).encode(),))
+    if game.db.execute("SELECT 1 FROM world_meta WHERE name='caravan_group_rounds_after'").fetchone() is None:
+        cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('caravan_group_rounds_after',?)", (str(cutoff).encode(),))
     if game.db.execute("SELECT 1 FROM world_meta WHERE name='combat_rules_after'").fetchone() is None:
         cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
         game.db.execute("INSERT INTO world_meta(name,value) VALUES('combat_rules_after',?)",
@@ -215,6 +218,7 @@ def load_world(game: MultiplayerGame) -> None:
     stake_cutoff = int(game.db.execute(
         "SELECT value FROM world_meta WHERE name='caravan_free_raids_after'").fetchone()[0])
     interactive_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='caravan_interactive_after'").fetchone()[0])
+    group_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='caravan_group_rounds_after'").fetchone()[0])
     combat_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='combat_rules_after'").fetchone()[0])
     limits_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='combat_limits_after'").fetchone()[0])
     escort_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='caravan_escort_rules_after'").fetchone()[0])
@@ -240,6 +244,7 @@ def load_world(game: MultiplayerGame) -> None:
         game.world.training_exponent = PREVIOUS_TRAINING_EXPONENT if seq <= curve_cutoff else TRAINING_EXPONENT
         game.world.caravans.legacy_raid_stakes = seq <= stake_cutoff
         game.world.caravans.legacy_auto_raids = seq <= interactive_cutoff
+        game.world.caravans.legacy_group_rounds = seq <= group_cutoff
         game.world.caravans.use_legacy_battle_rules(seq <= combat_cutoff)
         game.world.combat.legacy_combat_limits = seq <= limits_cutoff
         game.world.caravans.legacy_escort_rules = seq <= escort_cutoff
@@ -313,6 +318,7 @@ def load_world(game: MultiplayerGame) -> None:
     game.world.training_exponent = TRAINING_EXPONENT
     game.world.caravans.legacy_raid_stakes = False
     game.world.caravans.legacy_auto_raids = False
+    game.world.caravans.legacy_group_rounds = False
     game.world.caravans.use_legacy_battle_rules(False)
     game.world.combat.legacy_combat_limits = False
     game.world.caravans.legacy_escort_rules = False

@@ -104,6 +104,7 @@ class CaravanSystem(PlayerRaidMixin):
         # Only historical journal replay uses the former raid stake rules.
         self.legacy_raid_stakes = False
         self.legacy_auto_raids = False
+        self.legacy_group_rounds = False
         self.legacy_timed_battles = False
         self.legacy_escort_rules = False
         # A private realm key salts raid schedules and swings in multiplayer.

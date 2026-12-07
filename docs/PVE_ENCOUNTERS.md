@@ -63,3 +63,19 @@ account-specific; abandoning or losing an encounter does not count.
 
 Existing encounter history qualifies; new victories record their actual
 difficulty tier so future tuning does not change the reward eligibility.
+
+## Shared caravan combat rounds
+
+New interactive caravan raids use one action per living raider each round.
+The party may choose different living targets; once all have acted, every
+surviving guard and active escort counters once. Counterattacks rotate among
+living raiders, skip incapacitated characters, and cost defenders no stamina.
+Killing a defender before the response phase prevents their counterattack.
+Guard protection is a six-point reserve for the entire response phase, not
+six points per incoming attack. Failed escape consumes the raider's action;
+successful escape removes them from the round and its response targets.
+The existing 180-second timer and 15-round-per-opponent draw rule remain.
+The combat client plays individual committed strikes 750 ms apart, including
+those triggered by a party member. This rule applies to new raids; historical
+battles and replayed journals retain their original rules. Random NPC ambush
+defense and individual PvE encounters are unchanged.

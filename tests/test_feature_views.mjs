@@ -1,6 +1,6 @@
 /* Pure view-module checks; no DOM, network or browser globals required. */
 import assert from "node:assert/strict";
-import { createCommunityViews, beforeCombatCounter, combatTimeRemaining, combatOutcome } from "../src/medieval_world_sim/web/static/community-views.mjs";
+import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome } from "../src/medieval_world_sim/web/static/community-views.mjs";
 import { createCityViews, trainingFeedback, meadFeedback } from "../src/medieval_world_sim/web/static/city-views.mjs";
 import { groupCombatChronicle, groupChronicle } from "../src/medieval_world_sim/web/static/chronicle-views.mjs";
 import { createCharacterViews } from "../src/medieval_world_sim/web/static/character-views.mjs";
@@ -146,6 +146,32 @@ assert.equal(staged.duel.opponent_hp,16);
 assert.equal(staged.duel.impacts.length,1);
 assert.doesNotMatch(staged.duel.report_log[0],/Fists/);
 assert.equal(afterStrike.player.hp,20,"authoritative snapshot unchanged");
+// Caravan party counters are staged from the committed strike records, not
+// inferred from a round number (two party updates can share one round).
+const guard1 = {id:"guard1",name:"Caravan guard 1",hp:15,max_hp:18};
+const guard2 = {id:"guard2",name:"Caravan guard 2",hp:18,max_hp:18};
+const guard3 = {id:"guard3",name:"Caravan guard 3",hp:18,max_hp:18};
+const groupBefore = {...state, player:{...state.player,hp:24},duel:{
+  group_rounds:true,caravan:true,opponent_id:"trip",opponent_name:"Merchant caravan",
+  round:1, waiting_for_party:true, strikes:[{attacker:"player:alice",target:"guard1",damage:3,round:1,region:"chest"}]}};
+const groupStrikes = [...groupBefore.duel.strikes,
+  {attacker:"player:bob",target:"guard2",damage:2,round:1,region:"head"},
+  {attacker:"guard1",target:"player:alice",damage:4,round:1,region:"chest"},
+  {attacker:"guard2",target:"player:bob",damage:2,round:1,region:"head"},
+  {attacker:"guard3",target:"player:alice",damage:6,round:1,region:"left_arm"}];
+const groupAfter = {...groupBefore,player:{...groupBefore.player,hp:14},duel:{
+  ...groupBefore.duel,waiting_for_party:false,targets:[guard1,{...guard2,hp:16},guard3],
+  strikes:groupStrikes,report_log:groupStrikes.map((_,i)=>"Round 1: strike "+i)}};
+const frames = groupCombatFrames(groupBefore,groupAfter);
+assert.deepEqual(frames.map(f=>f.state.player.hp),[24,20,20,14]);
+assert.deepEqual(frames.map(f=>f.damage),[0,4,0,6]);
+assert.deepEqual(frames.map(f=>f.state.duel.report_log.length),[2,3,4,5]);
+assert.equal(frames[1].state.duel.impacts[0].attacker,"guard1");
+assert.equal(frames[3].state.duel.impacts[0].attacker,"guard3");
+assert.equal(groupAfter.player.hp,14);
+assert.deepEqual(groupCombatFrames(groupAfter,groupAfter),[]);
+const finishedFrames=groupCombatFrames(groupBefore,{...groupAfter,duel:null,last_duel:{...groupAfter.duel,outcome:"lost",rounds:1}});
+assert.equal(finishedFrames.at(-1).state.duel.report_log.length,5);
 const beforeCombat = state;
 state = { ...state, player: { ...state.player, mana: 8, max_mana: 10 },
   combat_moves: [{ move: "strike", label: "Sword", stamina: 4, available: true }],
@@ -198,6 +224,14 @@ assert.match(detailed, /combat-name">Caravan guard 2<\/span>/);
 assert.match(detailed, /data-ui="profile-open" data-character="player:alice">Alice/);
 assert.doesNotMatch(detailed, /damage · 22 HP/);
 assert.match(detailed, /0 \/ 0 mana/);
+state.duel.group_rounds = true;
+state.duel.waiting_for_party = true;
+const waiting = battleViews.renderDuel();
+assert.match(waiting,/Waiting for other raiders/);
+assert.match(waiting,/data-ui="duel-swing"[^>]* disabled/);
+assert.match(waiting,/data-ui="duel-flee"[^>]* disabled/);
+delete state.duel.group_rounds;
+delete state.duel.waiting_for_party;
 const ascending = createCommunityViews({...helpers,getState:()=>state,getPending:()=>false,getCombatLogOrder:()=>"oldest"});
 assert.ok(ascending.renderDuel().indexOf("<h4>Round 1") < ascending.renderDuel().indexOf("<h4>Round 2"));
 const completedState = {...state,duel:null,last_duel:{outcome:"lost",caravan:true,gold:0,xp:0,rounds:2,report_log:state.duel.report_log}};

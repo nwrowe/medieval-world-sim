@@ -70,6 +70,7 @@ class GameSession:
         self.records: list[dict] = []
         self._free_raids_after = 0
         self._interactive_raids_after = 0
+        self._group_rounds_after = 0
         self._combat_rules_after = 0
         self._combat_limits_after = 0
         self._escort_rules_after = 0
@@ -136,6 +137,7 @@ class GameSession:
             "caravan_defense_epoch": self.world.caravans.defense_epoch,
             "caravan_free_raids_after": self._free_raids_after,
             "caravan_interactive_after": self._interactive_raids_after,
+            "caravan_group_rounds_after": self._group_rounds_after,
             "combat_rules_after": self._combat_rules_after,
             "combat_limits_after": self._combat_limits_after,
             "caravan_escort_rules_after": self._escort_rules_after,
@@ -195,6 +197,10 @@ class GameSession:
             if type(interactive) is not int or not 0 <= interactive <= len(data["records"]):
                 raise ValueError("Invalid caravan interactive cutover")
             self._interactive_raids_after = interactive
+            group = data.get("caravan_group_rounds_after", len(data["records"]))
+            if type(group) is not int or not 0 <= group <= len(data["records"]):
+                raise ValueError("Invalid caravan group rounds cutover")
+            self._group_rounds_after = group
             combat = data.get("combat_rules_after", len(data["records"]))
             if type(combat) is not int or not 0 <= combat <= len(data["records"]):
                 raise ValueError("Invalid combat cutover")
@@ -227,6 +233,7 @@ class GameSession:
                     activate_attributes(self.world, pending_hero=self._attributes_at_start)
                 self.world.caravans.legacy_raid_stakes = i < cutoff
                 self.world.caravans.legacy_auto_raids = i < interactive
+                self.world.caravans.legacy_group_rounds = i < group
                 self.world.caravans.use_legacy_battle_rules(i < combat)
                 self.world.combat.legacy_combat_limits = i < limits
                 self.world.caravans.legacy_escort_rules = i < escort_rules
@@ -236,6 +243,7 @@ class GameSession:
             self.world.training_exponent = TRAINING_EXPONENT
             self.world.caravans.legacy_raid_stakes = False
             self.world.caravans.legacy_auto_raids = False
+            self.world.caravans.legacy_group_rounds = False
             self.world.caravans.use_legacy_battle_rules(False)
             self.world.combat.legacy_combat_limits = False
             self.world.caravans.legacy_escort_rules = False

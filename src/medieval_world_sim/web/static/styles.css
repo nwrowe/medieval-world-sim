@@ -1708,7 +1708,7 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 .caravan-notice-log li {padding:4px 0;border-bottom:1px solid var(--line)}
 .caravan-notice-controls {display:flex;justify-content:flex-end;margin-top:12px}
 /* Each positive incoming hit gets its own highlight and explicit HP delta. */
-.vital-health.defensive-impact {animation:defensive-impact 380ms ease-out}
+.vital-health:is(.defensive-impact,.group-combat-impact) {animation:defensive-impact 380ms ease-out}
 .defensive-hit-value {position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);
   font:bold 12px system-ui,sans-serif;white-space:nowrap;padding:3px 7px;border-radius:4px;
   background:#872f29;color:#fff2e8;box-shadow:0 2px 5px #0006;pointer-events:none;z-index:5}
@@ -1717,7 +1717,7 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
   100% {outline-color:transparent;box-shadow:none;filter:none}
 }
 @media(prefers-reduced-motion:reduce) {
-  .vital-health.defensive-impact {animation:none;outline:2px solid #b95d4b}
+  .vital-health:is(.defensive-impact,.group-combat-impact) {animation:none;outline:2px solid #b95d4b}
 }
 
 /* Compact combat: fixed portrait artwork above the controls and latest log.

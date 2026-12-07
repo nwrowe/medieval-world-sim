@@ -1,6 +1,6 @@
 import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,prewarmCombatPortrait,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
-import { createCommunityViews, beforeCombatCounter, combatTimeRemaining, combatOutcome } from "/community-views.mjs";
+import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome } from "/community-views.mjs";
 import { isAtCity, pendingCityArrival, renderCityOverview } from "/city-map.mjs";
 import { createCityViews, trainingFeedback, meadFeedback } from "/city-views.mjs";
 import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey } from "/world-views.mjs";
@@ -478,7 +478,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function paintDefensiveHit(vital) {
     if (!vital) return;
     const hit = defensivePlayback.current;
-    let badge = vital.querySelector(".defensive-hit-value");
+    let badge = vital.querySelector(".defensive-hit-value:not(.group-combat-hit)");
     if (!hit) {
       if (badge) badge.remove();
       vital.classList.remove("defensive-impact");
@@ -662,13 +662,34 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
   }
 
+  async function playGroupCombat(before, after) {
+    const frames = groupCombatFrames(before, after);
+    if (!frames.length) return;
+    for (const frame of frames) {
+      if (!state?.started || state.actor_id !== after.actor_id) break;
+      combatPresentation = frame.state;
+      render();
+      if (frame.damage) {
+        const vital = root.querySelector(".vital-health");
+        if (vital) {
+          vital.classList.add("group-combat-impact");
+          const badge = document.createElement("span");
+          badge.className = "defensive-hit-value group-combat-hit";
+          badge.textContent = "−" + frame.damage + " HP";
+          vital.appendChild(badge);
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 750));
+    }
+    combatPresentation = null;
+  }
   function syncAttunements() {
     if (state && state.started) selectedAttunements = new Set(state.player.attuned_paths);
   }
   async function send(path, body, success = "Action complete") {
-    if (pending) return;
+    if (pending || combatPresentation) return;
     pending = true;
-    const combatAction = path === "/api/action" && ["engage_duel","duel_turn","caravan_raid_turn"].includes(body?.action);
+    const combatAction = path === "/api/action" && ["engage_duel","duel_turn","caravan_raid_turn","flee_duel"].includes(body?.action);
     const priorCombat = combatAction ? {...state, player:{...state.player}, duel:state.duel, users:state.users} : null;
     // Freeze the displayed round until the authoritative response arrives,
     // including any SSE packet that races ahead of the HTTP response.
@@ -712,10 +733,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         if (body.action === "engage_duel") duelPreviewTarget = null;
       }
       if (combatAction) {
-        combatPresentation = beforeCombatCounter(priorCombat, state);
-        if (combatPresentation) {
-          render();
-          await new Promise(resolve => setTimeout(resolve, 750));
+        if (priorCombat.duel?.group_rounds) await playGroupCombat(priorCombat, state);
+        else {
+          combatPresentation = beforeCombatCounter(priorCombat, state);
+          if (combatPresentation) {
+            render();
+            await new Promise(resolve => setTimeout(resolve, 750));
+          }
         }
         combatPresentation = null;
       }
@@ -1537,7 +1561,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getCombatProfileId: () => combatProfileId,
       getMultiMode: () => multiMode,
       getSelectedCharacterId: () => selectedCharacterId,
-      getPending: () => pending,
+      getPending: () => pending || Boolean(combatPresentation),
       esc, pretty, money, dur, button, disabled, isBusy, isPersonalBusy, heading, panel,
       characterRow, progress, chip,
     });
@@ -1751,6 +1775,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       try { update = JSON.parse(event.data); } catch { return; }
       if (update.actor_id !== state.actor_id ||
           update.revision < (state.activity_revision || 0)) return;
+      const priorGroup = !pending && !combatPresentation && state.duel?.group_rounds ?
+        {...state, player:{...state.player}, duel:state.duel} : null;
       state.activity_revision = update.revision;
       if ("chat" in update) state.chat = update.chat;
       if ("trades" in update) state.trades = update.trades;
@@ -1828,6 +1854,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         }
       }
       if (chatOpen) markChannelRead(chatChannelKey);
+      if (priorGroup && groupCombatFrames(priorGroup, state).length) {
+        void playGroupCombat(priorGroup, state).finally(() => {
+          combatPresentation = null;
+          render();
+        });
+      }
       refreshLiveSurfaces();
       refreshJourneyProgress();
       refreshCaravanMap();
@@ -2540,7 +2572,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       return;
     }
     const element = event.target.closest("button, [data-ui=\"explore-hex\"], [data-ui=\"caravan-inspect\"], [data-city-service]");
-    if (!element || pending || element.disabled ||
+    if (!element || pending || combatPresentation || element.disabled ||
         (offline && element.dataset.ui !== "reload")) return;
     if (element.dataset.tab) {
       navigateTo(element.dataset.tab);

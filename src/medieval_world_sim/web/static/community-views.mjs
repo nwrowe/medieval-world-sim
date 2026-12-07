@@ -33,6 +33,39 @@ export function beforeCombatCounter(before, after) {
     defeated_until:before.player.defeated_until};
   return {...after, player, duel};
 }
+// Group reports carry every strike in authoritative order. Present only
+// newly committed counterattacks, including those triggered by another raider.
+export function groupCombatFrames(before, after) {
+  const result = after.duel || after.last_duel;
+  if (!before.duel?.group_rounds || !result?.group_rounds ||
+      before.duel.opponent_id !== result.opponent_id) return [];
+  const own = after.actor_id || "hero";
+  const strikes = result.strikes || [];
+  const previous = before.duel.strikes?.length || 0;
+  const defenders = new Set((result.targets || []).map(t => t.id));
+  const first = strikes.findIndex((s,i) => i >= previous && defenders.has(s.attacker));
+  if (first < 0) return [];
+  const reports = result.report_log || result.log || [];
+  const frames = [];
+  for (let n = first; n <= strikes.length; n++) {
+    const shown = strikes.slice(0,n);
+    const last = shown.at(-1);
+    const hidden = strikes.slice(n);
+    const hp = id => hidden.reduce((sum,s) => sum + (s.target === id ? s.damage : 0),0);
+    const impacts = last && "region" in last ? [last] : [];
+    frames.push({
+      damage: n > first && last.target === own ? last.damage : 0,
+      state: {...after, player:{...after.player,
+        hp:Math.min(after.player.max_hp,after.player.hp + hp(own)),
+        defeated_until:before.player.defeated_until},
+        duel:{...before.duel,...result,round:result.round ?? result.rounds,
+          role:"attacker",attack_started:true,waiting_for_party:true,
+          opponent_name:result.opponent_name || before.duel.opponent_name,
+          targets:(result.targets || []).map(t=>({...t,hp:Math.min(t.max_hp,t.hp+hp(t.id))})),
+          strikes:shown,impacts,report_log:reports.slice(0,n),log:reports.slice(0,n)}}});
+  }
+  return frames;
+}
 export function combatTimeRemaining(deadline, now = Date.now()) {
   const seconds = Math.max(0, Math.ceil((deadline - now)/1000));
   return Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0");
@@ -389,7 +422,7 @@ export function createCommunityViews(ctx) {
     const own = state.actor_id || "hero";
     const renderAction = action => {
       const source = /^\[\[([^\]]+)\]\]/.exec(action.trim())?.[1];
-      const tone = source === own ? "dealt" : source || /^Caravan guard \d+/.test(action) ? "taken" : "";
+      const tone = source === own ? "dealt" : action.includes("hit [[" + own + "]]") ? "taken" : "";
       return action.split(/(\[\[[^\]]+\]\]|Caravan guard \d+|\d+ damage)/g).map(part => {
         const id = /^\[\[([^\]]+)\]\]$/.exec(part)?.[1];
         if (id) return combatName(id, id === own ? state.name : id === report?.opponent_id && report.pve ? report.opponent_name : id.startsWith("npc:war:") ? "Sparring Guard " + id.split(":").at(-1) : undefined, state);
@@ -502,7 +535,7 @@ export function createCommunityViews(ctx) {
       // Selecting another defender immediately changes the portrait.
       const selected = targets.find(t => t.id === ctx.getCaravanRaidTarget?.()) ||
         targets.find(t => t.id === duel.last_target_id) || living[0];
-      const blocked = pending || p.hp <= 0 || duel.turns_remaining <= 0 || duel.withdrawn || !selected || selected.hp <= 0;
+      const blocked = pending || duel.waiting_for_party || p.hp <= 0 || duel.turns_remaining <= 0 || duel.withdrawn || !selected || selected.hp <= 0;
       const mainSwing = (state.combat_moves || []).find(m => m.move === "strike");
       const choices = selected?.hp === 0 ? [selected, ...living] : living;
       const targetOptions = choices.map(t => '<option value="' + esc(t.id) + '"' +
@@ -524,8 +557,10 @@ export function createCommunityViews(ctx) {
           button(option.label, 'data-ui="duel-swing" data-move="' + esc(option.move) + '"' +
           disabled(blocked || !option.available), option.move === "strike" ? "gold" : "secondary")).join("") +
           button("Guard", 'data-ui="duel-guard"' + disabled(blocked || p.stamina < state.guard_stamina_cost), "secondary") +
-          button("Flee", 'data-ui="duel-flee"' + disabled(pending || p.hp <= 0 || duel.withdrawn || duel.turns_remaining <= 0), "secondary") + '</div>' +
+          button("Flee", 'data-ui="duel-flee"' + disabled(pending || duel.waiting_for_party || p.hp <= 0 || duel.withdrawn || duel.turns_remaining <= 0), "secondary") + '</div>' +
           (casts ? '<div class="combat-actions">' + casts + '</div>' : '') +
+          (duel.group_rounds && duel.waiting_for_party ?
+            '<p role="status">' + (pending ? "Resolving round…" : "Waiting for other raiders…") + '</p>' : '') +
           '<p>Rounds against target: ' + esc(duel.target_rounds?.[selected?.id] || 0) + ' / 15</p>') +
         panel("Defenders", "", '<div class="combat-defender-list">' + targetRows + '</div>') +
         '</div><div class="combat-round-chronicle">' + panel("Battle report", "", combatLog(duel, state)) + '</div></div>';

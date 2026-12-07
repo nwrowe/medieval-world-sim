@@ -8,6 +8,7 @@ from ..equipment import effective_attack, effective_defense
 from ..errors import ActionError
 from .combat import ARMOR_SLOTS, DEFEAT_RECOVERY_MINUTES, GUARD_STAMINA, physical_impact
 from .duels import MAGIC_STAMINA_COST
+from .combat_rounds import counter_round
 from .caravan_combat import SkirmishResult, battle_roll, resolve_skirmish
 from ..content.combat_attributes import ATTRIBUTES, guard_attributes
 
@@ -320,6 +321,8 @@ class PlayerRaidMixin:
                   "wards": {a.id: a.magic.ward_charge for a in attackers},
                   "contributions": {a.id: {"damage": 0, "taken": 0, "stamina": 0}
                                     for a in attackers+defenders}}
+        if not self.legacy_group_rounds:
+            battle.update(group_rounds=True, acted=[], protection={})
         if not w.combat.legacy_combat_limits:
             battle["deadline_at"] = w.combat.deadline(180)
         state.caravan_battles[trip.id] = battle
@@ -388,8 +391,8 @@ class PlayerRaidMixin:
             battle["guards"][target.id] = target.hp
 
     def _counter(self, battle, target, attacker, protection=0):
-        if target.hp <= 0:
-            return
+        if target.hp <= 0 or attacker.hp <= 0:
+            return 0
         label, slot, _ = self.world.combat.melee_option(target, "dagger" if not target.equipped.get("weapon") and target.equipped.get("secondary") else "strike")
         before = attacker.hp
         raw, critical = self.world.combat.duel_strike(target, attacker, slot or "unarmed",
@@ -398,12 +401,56 @@ class PlayerRaidMixin:
         attacker.hp = before-damage
         battle["wards"][attacker.id] = 0
         self._raid_record(battle,target,attacker,label,0,damage,critical, physical=True, blocked=max(0, raw-damage) if not damage else 0)
+        return min(protection, raw)
+
+    def _living_raiders(self, battle):
+        return [self.world.actors[aid] for aid in battle["attackers"]
+                if aid not in battle["withdrawn"] and self.world.actors[aid].hp > 0]
+
+    def _require_turn(self, battle, actor_id):
+        if battle.get("group_rounds") and actor_id in battle["acted"]:
+            raise ActionError("Waiting for the other raiders to act")
+
+    def _next_round(self, battle):
+        return battle["round"] + (not battle.get("group_rounds") or not battle["acted"])
+
+    def _record_turn(self, battle, actor_id, protection=0):
+        battle["round"] = self._next_round(battle)
+        battle["turns"][actor_id] += 1
+        if battle.get("group_rounds"):
+            battle["acted"].append(actor_id)
+            battle["protection"][actor_id] = protection
+
+    def _complete_group_round(self, battle):
+        """Resolve one shared response phase after every living raider has acted."""
+        raiders = self._living_raiders(battle)
+        defenders = self._targets(battle)
+        if not raiders or not any(d.hp > 0 for d in defenders):
+            return self._check_battle(battle)
+        if any(a.id not in battle["acted"] for a in raiders):
+            return {"outcome": "ongoing", "round": battle["round"]}
+        def respond(defender, raider):
+            reserve = battle["protection"].get(raider.id, 0)
+            used = self._counter(battle, defender, raider, reserve)
+            battle["protection"][raider.id] = max(0, reserve - used)
+        counter_round(defenders, raiders, battle["round"], respond)
+        battle["acted"].clear()
+        battle["protection"].clear()
+        if (self._living_raiders(battle) and not self.world.combat.legacy_combat_limits and
+                any(d.hp > 0 and self.target_rounds(battle, None, d.id) >= MAX_TARGET_ROUNDS
+                    for d in self._targets(battle))):
+            self.finish_draw(battle, "round_limit")
+            return {"outcome": "draw"}
+        return self._check_battle(battle)
 
     def max_turns(self, battle):
         return (MAX_TURNS if self.world.combat.legacy_combat_limits
                 else MAX_TARGET_ROUNDS * (len(battle["guards"]) + len(battle["defenders"])))
 
     def target_rounds(self, battle, actor_id, target_id):
+        if battle.get("group_rounds"):
+            return len({s["round"] for s in battle["log"]
+                        if s["attacker"] in battle["attackers"] and s["target"] == target_id})
         return sum(s["attacker"] == actor_id and s["target"] == target_id for s in battle["log"])
 
     def raid_turn(self, actor_id, target_id, move, node_id):
@@ -412,6 +459,7 @@ class PlayerRaidMixin:
         if not battle or actor_id not in battle["attackers"] or actor_id in battle["withdrawn"]:
             raise ActionError("No active caravan raid")
         a = w.actors[actor_id]
+        self._require_turn(battle, actor_id)
         if a.hp <= 0 or battle["turns"][actor_id] >= self.max_turns(battle):
             raise ActionError("No attacks remaining")
         target = next((t for t in self._targets(battle) if t.id == target_id and t.hp > 0), None)
@@ -419,7 +467,7 @@ class PlayerRaidMixin:
             raise ActionError("Choose a living caravan defender")
         if move not in ("strike","fists","dagger","guard","cast") or not isinstance(node_id,str) or (move != "cast" and node_id):
             raise ActionError("Unknown combat move")
-        w._emit("caravan_raid_move", actor_id, battle["trip_id"], battle["round"]+1, move)
+        w._emit("caravan_raid_move", actor_id, battle["trip_id"], self._next_round(battle), move)
         protection = 0
         critical = False
         physical = move in ("strike", "fists", "dagger")
@@ -429,7 +477,7 @@ class PlayerRaidMixin:
             if a.stamina < cost:
                 raise ActionError("Not enough stamina")
             a.stamina -= cost
-            _, critical = w.combat.duel_strike(a,target,slot or "unarmed",region=w.combat.region_for(a,target,battle["round"]+1))
+            _, critical = w.combat.duel_strike(a,target,slot or "unarmed",region=w.combat.region_for(a,target,self._next_round(battle)))
         elif move == "guard":
             label, cost, protection = "Guard", GUARD_STAMINA, 6
             if a.stamina < cost:
@@ -445,15 +493,16 @@ class PlayerRaidMixin:
             if a.stamina < cost:
                 raise ActionError("Not enough stamina")
             a.stamina -= cost
-            _, protection, description = w.spell_system.combat_cast(a,target,node_id,region=w.combat.region_for(a,target,battle["round"]+1))
+            _, protection, description = w.spell_system.combat_cast(a,target,node_id,region=w.combat.region_for(a,target,self._next_round(battle)))
             critical = "critical hit" in description
             label = node_id.split(".")[-1].replace("_"," ").title()
             if physical and not self.legacy_timed_battles:
                 label = spell_weapon + " (" + label + ")"
-        battle["round"] += 1
-        battle["turns"][actor_id] += 1
+        self._record_turn(battle, actor_id, protection)
         self._raid_record(battle,a,target,label,cost,before-target.hp,critical,
                           "guard" if move == "guard" else "cast" if move == "cast" and before == target.hp else None, physical=physical)
+        if battle.get("group_rounds"):
+            return self._complete_group_round(battle)
         self._counter(battle,target,a,protection)
         if (not w.combat.legacy_combat_limits and a.hp > 0 and target.hp > 0
                 and self.target_rounds(battle, actor_id, target_id) >= MAX_TARGET_ROUNDS):
@@ -466,14 +515,14 @@ class PlayerRaidMixin:
         if not battle or actor_id not in battle["attackers"] or actor_id in battle["withdrawn"]:
             raise ActionError("No active caravan raid")
         a = self.world.actors[actor_id]
+        self._require_turn(battle, actor_id)
         if a.hp <= 0 or battle["turns"][actor_id] >= self.max_turns(battle):
             raise ActionError("No turns remaining")
         roll = getattr(self.world,"_flee_success",None)
         if roll is None:
             roll = bool(battle_roll(self.world.seed,battle["trip_id"],actor_id,battle["round"],"flee")%2)
-        self.world._emit("caravan_raid_move", actor_id, battle["trip_id"], battle["round"]+1, "flee")
-        battle["round"] += 1
-        battle["turns"][actor_id] += 1
+        self.world._emit("caravan_raid_move", actor_id, battle["trip_id"], self._next_round(battle), "flee")
+        self._record_turn(battle, actor_id)
         target = next((t for t in self._targets(battle) if t.hp > 0),None)
         if target:
             self._raid_record(battle,a,target,"Flee",0,0,outcome="fled" if roll else "flee_failed")
@@ -484,13 +533,13 @@ class PlayerRaidMixin:
                 "gold":0,"xp":0,"rounds":battle["round"],"log":self.battle_lines(battle),
                 "role":"attacker","war_id":None,"caravan":True,
                 "targets": self.raid_targets(battle, {}), **self.raid_combat_display(battle, actor_id)}
-        elif target:
+        elif target and not battle.get("group_rounds"):
             self._counter(battle,target,a)
             if (not self.world.combat.legacy_combat_limits and a.hp > 0 and target.hp > 0
                     and self.target_rounds(battle, actor_id, target.id) >= MAX_TARGET_ROUNDS):
                 self.finish_draw(battle, "round_limit")
                 return {"outcome": "draw", "escaped": False}
-        result = self._check_battle(battle)
+        result = self._complete_group_round(battle) if battle.get("group_rounds") else self._check_battle(battle)
         return {**result, "escaped": roll, "outcome": "fled" if roll else result["outcome"]}
 
     def _check_battle(self, battle):
@@ -556,14 +605,17 @@ class PlayerRaidMixin:
     def raid_combat_display(self, battle, actor_id):
         strikes = [(i, s) for i, s in enumerate(battle["log"])
                    if actor_id in (s["attacker"], s["target"])]
+        group = ({"group_rounds": True, "strikes": [
+            {**s, "id": f'{battle["trip_id"]}:{i}'} for i, s in enumerate(battle["log"])]}
+                 if battle.get("group_rounds") else {})
         if not strikes:
-            return {"impacts": []}
+            return {"impacts": [], **group}
         last_round = strikes[-1][1]["round"]
         impacts = [{**s, "id": f'{battle["trip_id"]}:{i}'} for i, s in strikes
                    if s["round"] == last_round and "region" in s]
         target_id = next((s["target"] for _, s in reversed(strikes)
                           if s["attacker"] == actor_id), None)
-        return {"impacts": impacts, "last_target_id": target_id}
+        return {"impacts": impacts, "last_target_id": target_id, **group}
 
     def raid_targets(self, battle, names):
         return [{"id": t.id, "name": ("Caravan guard " + str(int(t.id.rsplit(":", 1)[1])+1)
@@ -579,7 +631,12 @@ class PlayerRaidMixin:
         targets = self.raid_targets(battle, names)
         trip = self._battle_trip(battle)
         return {"caravan":True,"opponent_id":trip.id,"opponent_name":trip.name,"role":"attacker",
-                "round":battle["turns"][actor_id],"max_rounds":self.max_turns(battle),"attack_started":True,
+                "round":battle["round"] if battle.get("group_rounds") else battle["turns"][actor_id],
+                **({"waiting_for_party": actor_id in battle["acted"],
+                    "party_pending": [names.get(a.id, a.id) for a in self._living_raiders(battle)
+                                      if a.id not in battle["acted"]]}
+                   if battle.get("group_rounds") else {}),
+                "max_rounds":self.max_turns(battle),"attack_started":True,
                 "deadline_at":battle.get("deadline_at"),
                 "target_rounds":{t["id"]: self.target_rounds(battle, actor_id, t["id"]) for t in targets},
                 "targets":targets, **self.raid_combat_display(battle, actor_id), "log":self.battle_lines(battle),"pending_ward":battle["wards"][actor_id],
@@ -668,7 +725,12 @@ class PlayerRaidMixin:
                             for aid in people) or
                     set(b["turns"]) != set(b["attackers"]) or
                     not all(0 <= n <= self.max_turns(b) for n in b["turns"].values()) or
-                    b["round"] != sum(b["turns"].values()) or
+                    (b["round"] != sum(b["turns"].values()) if not b.get("group_rounds")
+                     else (b["round"] != max(b["turns"].values()) or
+                           len(set(b["acted"])) != len(b["acted"]) or
+                           not set(b["acted"]) <= set(b["attackers"]) or
+                           set(b["protection"]) != set(b["acted"]) or
+                           any(v < 0 for v in b["protection"].values()))) or
                     not set(b["withdrawn"]) <= set(b["attackers"]) or
                     any(not 0 <= hp <= 14+4*trip.tier for hp in b["guards"].values()) or
                     any(aid not in state.caravan_escorts or state.caravan_escorts[aid].phase!="fighting"
