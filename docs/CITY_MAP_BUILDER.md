@@ -1,0 +1,74 @@
+# City Map Builder — Crownreach first pass
+
+Crownreach is the first individually authored oblique SVG city layout. Its
+world-map location is hex **(15, 27)**. The adjacent ocean lies west and
+northwest, and the outgoing roads initially approach from the northeast
+(Elderhaven) and east (the shared Goldenhaven/Elderridge road). The local map
+interprets these constraints rather than pretending the world hex gives
+street-level detail. The walls follow the headland, the harbor faces the
+western sea, and the roads connect the gates and market. The citadel occupies
+a modest hill. The Track is outside the eastern walls.
+
+Other cities retain their existing placeholder plans until individually
+authored layouts are ready. No game mechanics or service availability change.
+
+## Start the builder
+
+From the repository root:
+
+```powershell
+python tools/city_map_builder.py
+```
+
+Open [http://127.0.0.1:8766/tools/city-map-builder.html](http://127.0.0.1:8766/tools/city-map-builder.html).
+The development server binds only to localhost. It is not part of the live
+game server or a player-accessible admin feature.
+
+- Select a layer and a feature, or click a building/tower on the preview.
+- Edit numeric coordinates and materials using the property fields. The
+  feature JSON field exposes every property, including roof styles, service
+  marker offsets and exact vertices.
+- For coastlines, roads, walls and district polygons, drag the numbered
+  vertices to reshape the plan. Add/remove vertices with the buttons.
+- Drag the central handle of a placed object, or use **Place selected here**.
+- Use **Add feature** to create a building, gate, road, hill, district, forest
+  or map label. The service mapping uses existing game service IDs.
+- Camera elevation defaults to 45 degrees; change rotation, elevation,
+  scale or origin to examine the same layout from a different viewpoint.
+- The district generator uses the layout seed, polygons and house-size
+  limits. Homes are deterministic and avoid roads, walls and other
+  building footprints. Count is a maximum, not a guarantee of placement.
+- Undo/redo, local browser draft saving and JSON import/export are provided.
+  **Export SVG** produces standalone vector artwork with optional markers.
+
+To incorporate an edited layout in the local game, export layout JSON from
+the editor and use:
+
+```powershell
+node tools/install-city-layout.mjs "C:\Users\YOURNAME\Downloads\crownreach.json"
+```
+
+The command validates the data before replacing that city's entry in the
+layout registry. It does not change other cities, modify game data, or commit
+anything to Git. Reload the local Oathmere page to see the result.
+
+## Architecture
+
+- `web/static/city-layout-data.mjs` — independently authored city layouts,
+  keyed by actual city ID. New cities can be added without new drawing code.
+- `web/static/city-layouts.mjs` — map registry and stable service identifiers.
+- `web/static/city-renderer.mjs` — world-to-SVG orthographic projection,
+  elevation, architecture primitives, roofs and wall surfaces, terrain,
+  vegetation, depth ordering, deterministic district infill and map markers.
+- `web/static/city-map.mjs` — game integration and bounded render cache.
+  Markers are keyboard-accessible and use the same existing service routing
+  and availability rules as the regular service buttons.
+- `tools/city-map-builder.html` and `tools/city-map-builder.mjs` — standalone
+  visual authoring workspace; `tools/city-builder-model.mjs` validates imports
+  and manages history.
+
+Crownreach uses a restrained parchment/ink palette, individually drawn
+building elevations and roof geometry, crenellated walls, three gates,
+harbor piers, ships, residential blocks and nearby forest/farmland. Building
+art remains vector geometry, so iterative changes to an individual landmark
+or terrain feature do not require redrawing the rest of the city.

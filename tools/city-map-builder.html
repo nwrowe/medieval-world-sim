@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Oathmere · City Map Builder</title>
+<style>
+:root{color-scheme:dark;--bg:#252820;--panel:#30352c;--border:#646451;--text:#e8dfc5;--muted:#bdb59c;--accent:#d8ae69;font-family:system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text)}
+header{background:#20241e;border-bottom:1px solid var(--border);padding:12px 18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{font:700 23px Georgia,serif;margin:0 13px 0 0;color:#e9d0a0;letter-spacing:.6px}h2{font:700 17px Georgia,serif;color:#e7c992;margin:0 0 9px}h3{font:600 14px system-ui;margin:8px 0}
+button,select,input,textarea{font:inherit;color:var(--text);background:#252a23;border:1px solid var(--border);border-radius:5px;padding:7px 9px;min-width:0}button{cursor:pointer}button:not(:disabled):hover,button.active,button:focus-visible{border-color:var(--accent);color:#ffdf9b}button:disabled{opacity:.45;cursor:default}label{display:grid;gap:4px;font-size:12px;color:var(--muted)}input[type=color]{padding:3px;height:37px;width:100%}input[type=checkbox]{width:auto}select{width:100%}textarea{width:100%;resize:vertical;font:12px ui-monospace,monospace;line-height:1.5;min-height:96px}small{color:var(--muted);line-height:1.4}main{display:grid;grid-template-columns:320px minmax(0,1fr);min-height:calc(100vh - 72px)}
+aside{padding:13px;overflow:auto;border-right:1px solid var(--border);background:var(--panel);max-height:calc(100vh - 65px)}
+section{border-bottom:1px solid var(--border);padding:0 0 13px;margin:0 0 13px}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:auto}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.field{display:grid;gap:5px;margin:8px 0}.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--border);background:#262b24}
+.workspace{min-width:0;display:flex;flex-direction:column}.viewport{overflow:auto;flex:1;background:#1a1e19;padding:12px;max-height:calc(100vh - 122px)}#preview{min-width:740px;width:100%;margin:auto;line-height:0;touch-action:none;user-select:none;box-shadow:0 4px 24px #0007}#preview svg{display:block;width:100%;height:auto}
+#preview [data-city-object]{cursor:pointer}#editor-overlay{pointer-events:none}#editor-overlay [data-handle]{pointer-events:all;cursor:grab;touch-action:none}#status{min-height:24px;font-size:13px;color:#e8c98d}#status.error{color:#f6a69b}#layout-file{display:none}#points-control[hidden],#numbers[hidden],#feature-control[hidden]{display:none}
+@media(max-width:860px){main{grid-template-columns:1fr}aside{max-height:none;border-right:0} .viewport{max-height:none}.toolbar{position:sticky;top:0;z-index:1}}
+</style>
+</head>
+<body>
+<header><h1>Oathmere · City Map Builder</h1>
+<button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button>
+<button id="save">Save draft</button><button id="import">Import JSON</button><input type="file" id="layout-file" accept=".json,application/json">
+<button id="download">Export layout JSON</button><button id="svg">Export SVG</button><button id="reset">Reset to Crownreach</button>
+</header>
+<main>
+<aside>
+<section><h2>City &amp; camera</h2>
+<div class="grid"><label>City ID<input id="city-id"></label><label>City name<input id="city-name"></label></div>
+<label class="field">Subtitle<input id="subtitle"></label>
+<div class="grid">
+<label>Rotation (°)<input id="angle" type="number" min="-180" max="180" step="1"></label>
+<label>Elevation (°)<input id="elevation" type="number" min="15" max="85" step="1"></label>
+<label>Scale<input id="scale" type="number" min=".3" max="3" step=".05"></label>
+<label>Seed<input id="seed" type="number" min="0" max="4294967295"></label>
+<label>Origin X<input id="origin-x" type="number" step="5"></label>
+<label>Origin Y<input id="origin-y" type="number" step="5"></label>
+</div>
+<button id="apply-camera" style="margin-top:8px">Apply city &amp; camera</button>
+</section>
+<section><h2>Design layers</h2>
+<label>Layer<select id="layer"><option value="land">Coastline / land</option><option value="hills">Elevation hills</option><option value="roads">Roads</option><option value="walls">Walls &amp; towers</option><option value="gates">Gates</option><option value="landmarks">Service landmarks</option><option value="districts">Residential districts</option><option value="scenery">Forests &amp; fields</option><option value="extras">Ships &amp; other buildings</option><option value="labels">Map labels</option><option value="palette">Materials &amp; roof colors</option></select></label>
+<div id="feature-control" class="field"><label>Feature<select id="feature"></select></label><div class="row"><button id="add">Add feature</button><button id="remove">Delete feature</button></div></div>
+<div id="numbers" class="grid"></div>
+<div id="points-control" class="field" hidden>
+<label>Selected vertex<select id="vertex"></select></label>
+<div class="row"><button id="point-add">Insert vertex</button><button id="point-remove">Remove vertex</button></div>
+<small>Drag the numbered handles to edit the outline, or insert a vertex between two points.</small>
+</div>
+<div class="row" style="margin:10px 0"><button id="place">Place selected here</button></div>
+<label>Selected feature (JSON)<textarea id="feature-json" rows="10" spellcheck="false"></textarea></label>
+<div class="row" style="margin-top:8px"><button id="apply">Apply feature changes</button></div>
+<small>District houses regenerate deterministically around roads, walls and fixed landmarks. Change the seed or the district's size/count to vary the result.</small>
+</section>
+<section><h2>Display</h2><label class="field"><span><input id="pins" type="checkbox" checked> Service markers</span></label><label><span><input id="handles" type="checkbox" checked> Editing handles</span></label></section>
+<small>Drafts stay in this browser. Export layout JSON to share or commit it. This is a standalone development tool, not a live server administration page.</small>
+</aside>
+<div class="workspace">
+<div class="toolbar"><span id="summary"></span><label style="display:flex;align-items:center;gap:5px">Preview zoom <input id="zoom" type="range" min="70" max="190" value="100"></label><span id="status" role="status"></span></div>
+<div class="viewport"><div id="preview"></div></div>
+</div>
+</main>
+<script type="module" src="./city-map-builder.mjs"></script>
+</body>
+</html>

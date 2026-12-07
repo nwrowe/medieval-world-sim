@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import {CITY_LAYOUTS,CROWNREACH,CITY_SERVICE_NAMES} from "../src/medieval_world_sim/web/static/city-layouts.mjs";
+import {projection,generateDistricts,renderCitySvg,inPolygon,nearestRoad,elevationAt} from "../src/medieval_world_sim/web/static/city-renderer.mjs";
+import {History,clone,parseLayout,validateLayout} from "../tools/city-builder-model.mjs";
+assert.equal(CITY_LAYOUTS.crownreach,CROWNREACH);
+assert.equal(CROWNREACH.camera.elevation,45);
+assert.deepEqual(CROWNREACH.geography.hex,[15,27]);
+assert.deepEqual(CROWNREACH.geography.ocean,["west","northwest"]);
+assert.equal(CROWNREACH.landmarks.length,Object.keys(CITY_SERVICE_NAMES).length);
+assert.deepEqual(new Set(CROWNREACH.landmarks.map(l=>l.service)),new Set(Object.keys(CITY_SERVICE_NAMES)));
+assert.equal(validateLayout(CROWNREACH),CROWNREACH);
+const p=projection(CROWNREACH.camera);
+const pos=[450,555,20],projected=p.project(pos);
+assert.ok(p.project([450,555,0])[1]>projected[1]);
+const inverse=p.unproject(projected,pos[2]);
+assert.ok(Math.hypot(inverse[0]-pos[0],inverse[1]-pos[1])<.1);
+assert.ok(elevationAt(CROWNREACH,639,329)>20);
+assert.equal(elevationAt(CROWNREACH,100,900),0);
+const houses=generateDistricts(CROWNREACH);
+assert.ok(houses.length>=180);
+assert.deepEqual(houses,generateDistricts(CROWNREACH),"same seed and layout produce identical houses");
+for(const h of houses){
+  const p=[h.x,h.y],road=nearestRoad(CROWNREACH,p);
+  assert.ok(inPolygon(p,CROWNREACH.land));
+  assert.ok(road.distance>=road.width/2+Math.hypot(h.w,h.d)/2+1.9);
+}
+for(let i=0;i<houses.length;i++)for(let j=i+1;j<houses.length;j++){
+  const a=houses[i],b=houses[j];
+  assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>=Math.hypot(a.w,a.d)/2+Math.hypot(b.w,b.d)/2+1.2);
+}
+const svg=renderCitySvg(CROWNREACH);
+assert.ok(svg.startsWith("<svg "));
+assert.ok(svg.includes('data-layer="terrain"')&&svg.includes('data-layer="roads"')&&svg.includes('data-layer="structures"'));
+assert.ok(svg.includes('data-city-object="ship-one"')&&svg.includes('data-city-object="royal-citadel"'));
+assert.equal((svg.match(/data-city-service=/g)||[]).length,14);
+assert.doesNotMatch(svg,/NaN|Infinity/);
+assert.equal(svg,renderCitySvg(CROWNREACH),"render deterministic");
+const edited=clone(CROWNREACH);edited.landmarks[1].x+=24;edited.camera.angle=20;
+const altered=renderCitySvg(edited,{services:[{id:"church",title:"Church"}]});
+assert.notEqual(altered,svg);
+assert.equal((altered.match(/data-city-service=/g)||[]).length,1);
+assert.doesNotMatch(renderCitySvg(CROWNREACH,{markers:false}),/data-city-service=/);
+const history=new History(CROWNREACH);
+history.replace(edited);assert.equal(history.value.camera.angle,20);
+assert.equal(history.undo().camera.angle,12);assert.equal(history.redo().camera.angle,20);
+assert.deepEqual(parseLayout(JSON.stringify(edited)),edited);
+const invalid=clone(CROWNREACH);invalid.landmarks[0].roof='" onclick="alert(1)';
+assert.throws(()=>validateLayout(invalid),/Invalid building/);
+const dupe=clone(CROWNREACH);dupe.landmarks[0].service=dupe.landmarks[1].service;
+assert.throws(()=>validateLayout(dupe),/distinct service/);
+const bad=clone(CROWNREACH);bad.land=[];
+assert.throws(()=>validateLayout(bad),/coastline/);
+console.log("Oblique projection, geography, district generation, SVG markers and editor validation passed.");
