@@ -53,6 +53,13 @@ function nearestSegment(lines,p){
 }
 export function nearestRoad(layout,p){return nearestSegment(segments(layout.roads),p);}
 const footprintRadius = b => Math.hypot(b.w,b.d)/2;
+const hash = value => [...String(value)].reduce((n,c)=>Math.imul(n^c.charCodeAt(0),16777619)>>>0,2166136261);
+const STONE_KINDS=new Set(["castle","cathedral","academy","hall","forge","barracks","tower"]);
+function buildingMaterial(b){return (["plaster","timber","stone"].includes(b.material)?b.material:null)||(b.timber||["tavern","workshop","stable"].includes(b.kind)?"timber":STONE_KINDS.has(b.kind)?"stone":"plaster");}
+function roofing(b){return (["thatch","clay","slate"].includes(b.roofMaterial)?b.roofMaterial:null)||(b.kind==="tower"||b.kind==="castle"||b.kind==="cathedral"||b.kind==="academy"?"slate":b.roof?"clay":"thatch");}
+const THATCH=["#b49159","#a58a55","#b39a65","#9c8555","#c0a16b"];
+const CLAY=["#a0644c","#a97152","#935d47","#b17d5c"];
+const SLATE=["#697572","#6e7777","#77796c","#5e686b"];
 export function generateDistricts(layout) {
   const rng=random(layout.seed), occupied=[...layout.landmarks,...layout.extras].filter(b=>!["ship","pier"].includes(b.kind));
   const result=[], roads=segments(layout.roads),walls=segments(layout.walls),radii=occupied.map(footprintRadius);
@@ -71,6 +78,13 @@ export function generateDistricts(layout) {
         h:f(w*(.68+rng()*.38)),angle:f(road.angle+(rng()-.5)*14),
         roof:layout.palette.roof[Math.floor(rng()*layout.palette.roof.length)],
         timber:rng()>.63,chimney:rng()>.6};
+      // Independent decoration stream keeps lot positions and sizes fixed.
+      const decoration=random(hash(house.id)+layout.seed),v=decoration();
+      house.roofMaterial=v<.61?"thatch":v<.86?"clay":"slate";
+      const colors=layout.palette[house.roofMaterial]||(house.roofMaterial==="thatch"?THATCH:house.roofMaterial==="clay"?CLAY:SLATE);
+      house.roof=colors[Math.floor(decoration()*colors.length)];
+      house.material=decoration()<.12?"stone":house.timber?"timber":"plaster";
+      if(house.material==="stone")house.wall="#b2a68c";
       occupied.push(house);radii.push(footprintRadius(house));result.push(house);placed++;
     }
   }
@@ -113,9 +127,95 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
     const t=local(b,ground(b.x,b.y));
     shadows.push(poly(rect(b,b.w+8,b.d+7).map(([x,y,z])=>t(x+5,y+6,z)), "#5b5847","none",0,'opacity=".18"'));
   }
+  // Batch surface engravings into a few paths: fine detail without thousands
+  // of individual SVG nodes. All marks are projected from the physical plane.
+  const strokes=(lines,color,width,opacity=1)=>{
+    const d=lines.filter(l=>l.length>1).map(l=>l.map((v,i)=>(i?"L":"M")+project(v).join(" ")).join("")).join("");
+    return d?'<path d="'+d+'" fill="none" stroke="'+color+'" stroke-width="'+width+'" stroke-linecap="round" stroke-linejoin="round" opacity="'+opacity+'"/>':"";
+  };
+  function masonry(a,c,A,C,color,{rowHeight=5,block=10,offset=0}={}){
+    const w=dist(a,c),h=(Math.abs(A[2]-a[2])+Math.abs(C[2]-c[2]))/2;
+    if(w<.2||h<.2)return "";
+    const surface=(u,v)=>lerp(lerp(a,c,u),lerp(A,C,u),v);
+    const rows=Math.max(1,Math.ceil(h/rowHeight)),cols=Math.max(1,Math.ceil(w/block)),joints=[],highlights=[],patches=[[],[]];
+    const rnd=random(hash(a.map(f).join(",")+":"+c.map(f).join(","))+offset);
+    for(let r=0;r<rows;r++){
+      const v=r/rows,v2=(r+1)/rows;
+      if(r){joints.push([surface(0,v),surface(1,v)]);highlights.push([surface(0,v+.11/rows),surface(1,v+.11/rows)]);}
+      const cuts=[0];
+      for(let k=0;k<=cols;k++){
+        const u=(k+(r%2?.5:0)+(rnd()-.5)*.19)/cols;
+        if(u>.035&&u<.965)cuts.push(u);
+      }
+      cuts.push(1);
+      for(let k=1;k<cuts.length-1;k++)joints.push([surface(cuts[k],v),surface(cuts[k]+(rnd()-.5)*.07/cols,v2)]);
+      for(let k=1;k<cuts.length;k++){
+        const chance=rnd(),u=cuts[k-1],u2=cuts[k];
+        if(chance<.28&&u2-u>.08)patches[chance<.13?0:1].push([surface(u+.008,v+.04/rows),surface(u2-.008,v+.04/rows),surface(u2-.008,v2-.04/rows),surface(u+.008,v2-.04/rows)]);
+      }
+    }
+    const mottled=patches.map((group,i)=>group.length?'<path d="'+group.map(g=>g.map((v,j)=>(j?"L":"M")+project(v).join(" ")).join("")+"Z").join("")+'" fill="'+shade(color,i?1.08:.90)+'" opacity=".68"/>':"").join("");
+    return mottled+strokes(joints,shade(color,.58),.42,.74)+strokes(highlights,shade(color,1.26),.32,.65);
+  }
+  // The same recessed-opening primitive works on both timber cottages and
+  // ashlar façades. Stone arches use individual voussoir joints.
+  function opening(surface,u,du,bottom,top,color,{arched=false,door=false,shutters=false,glass=false}={}){
+    const arch=arched?Math.min((top-bottom)*.36,2.5):0;
+    const shape=(x,width,y,z)=>[[x-width,y],[x+width,y],[x+width,z-arch],...(arched?Array.from({length:7},(_,k)=>[x+width*Math.cos(k*Math.PI/6),z-arch+arch*Math.sin(k*Math.PI/6)]):[[x+width,z],[x-width,z]]),[x-width,z-arch]].map(v=>surface(...v));
+    let out=poly(shape(u,du*1.26,bottom-.45,top+.62),shade(color,1.22),shade(color,.62),.42)
+      +poly(shape(u,du,bottom,top),door?"#5f4937":glass?"#596866":"#49443a",ink,.42);
+    if(door){
+      out+=strokes([-0.55,0,.55].map(t=>[surface(u+t*du,bottom),surface(u+t*du,top-arch*.8)]),"#9a7f58",.35,.82);
+      out+=line([surface(u-du,bottom+(top-bottom)*.36),surface(u+du,bottom+(top-bottom)*.36)],"#473b31",.6);
+    }else{
+      if(shutters)for(const sign of [-1,1]){
+        const a=u+sign*du*1.08,b=u+sign*du*1.7;
+        out+=poly([surface(a,bottom),surface(b,bottom+.18),surface(b,top-.3),surface(a,top)],"#7c8066",ink,.32)
+          +line([surface((a+b)/2,bottom+.3),surface((a+b)/2,top-.5)],"#b6ae84",.33);
+      }
+      out+=line([surface(u,bottom),surface(u,top-arch*.15)],shade(color,1.19),.52);
+      out+=line([surface(u-du,bottom+(top-bottom)*.48),surface(u+du,bottom+(top-bottom)*.48)],shade(color,1.13),.47);
+      if(glass)out+=line([surface(u-du*.78,bottom+.4),surface(u-du*.78,top-arch-.2)],"#a9b3a0",.33);
+      out+=line([surface(u-du*1.38,bottom-.55),surface(u+du*1.38,bottom-.55)],shade(color,.67),.7);
+    }
+    return out;
+  }
+  function roofTexture(eaveA,eaveB,ridgeA,ridgeB,color,material,seed){
+    const w=dist(eaveA,eaveB),d=Math.hypot(eaveA[0]-ridgeA[0],eaveA[1]-ridgeA[1],eaveA[2]-ridgeA[2]);
+    const at=(u,v)=>lerp(lerp(eaveA,eaveB,u),lerp(ridgeA,ridgeB,u),v);
+    const dark=[],light=[],rnd=random(seed);
+    if(material==="thatch"){
+      // Brushed straw follows the fall of the roof, with layered eave ends.
+      const n=Math.max(9,Math.ceil(w/1.3));
+      for(let k=0;k<n;k++){
+        const u=(k+.25+rnd()*.5)/n,v=.44+rnd()*.48,drift=(rnd()-.5)*.65/n;
+        dark.push([at(u,.015),at(u+drift,v*.53),at(u,v)]);
+        light.push([at(Math.min(.99,u+.38/n),.05+rnd()*.3),at(Math.min(.99,u+.38/n),.8+rnd()*.17)]);
+      }
+      for(let j=0;j<3;j++){
+        const v=.05+j*.105;
+        dark.push(Array.from({length:n+1},(_,k)=>at(k/n,v+(rnd()-.5)*.05)));
+      }
+      return strokes(dark,shade(color,.66),.37,.67)+strokes(light,shade(color,1.28),.36,.85);
+    }
+    const courses=Math.max(3,Math.ceil(d/(material==="slate"?2.5:3.3))),tiles=Math.max(3,Math.ceil(w/(material==="slate"?3.6:4.1)));
+    for(let r=0;r<courses;r++){
+      const v=r/courses,v2=(r+1)/courses;
+      if(r){dark.push([at(0,v),at(1,v)]);light.push([at(0,v+.12/courses),at(1,v+.12/courses)]);}
+      for(let k=0;k<=tiles;k++){
+        const u=(k+(r%2?.5:0))/tiles;
+        if(u>0&&u<1){
+          dark.push([at(u,v),at(u,v2)]);
+          if(material==="clay"&&u+.34/tiles<1)light.push([at(u+.34/tiles,v),at(u+.34/tiles,v2)]);
+        }
+      }
+    }
+    return strokes(dark,shade(color,.58),.4,.68)+strokes(light,shade(color,1.3),.32,.71);
+  }
   function house(b,{flat=false,wallColor=null,roofColor=null,detail=true}={}){
-    const t=local(b), w=b.w,d=b.d,h=b.h;
-    const wall=safeColor(wallColor||b.wall||p.stone), roof=safeColor(roofColor||b.roof||p.roof[0]);
+    const t=local(b), w=b.w,d=b.d,h=b.h,material=buildingMaterial(b),roofMaterial=roofing(b);
+    const wall=safeColor(wallColor||b.wall||(material==="stone"?p.stone:material==="timber"?"#cbb68e":"#cfbd99"));
+    const roof=safeColor(roofColor||b.roof||(roofMaterial==="thatch"?THATCH[hash(b.id)%THATCH.length]:roofMaterial==="slate"?SLATE[0]:p.roof[0]));
     const base=rect(b).map(v=>t(...v)), top=rect(b,w,d,h).map(v=>t(...v));
     let out="";
     const visible=[];
@@ -125,85 +225,130 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
     }
     for(const i of visible){
       const j=(i+1)%4, a=base[i], c=base[j], l=dist(a,c);
-      const color=shade(wall,i===1||i===3?.84:1.04);
-      out+=poly([a,c,top[j],top[i]],color,ink,.8);
+      const color=shade(wall,i===1||i===3?.82:1.04);
+      out+=poly([a,c,top[j],top[i]],color,ink,.72,'data-wall-material="'+material+'"');
       if(!detail)continue;
       function facade(u,z){const v=lerp(a,c,u);v[2]+=z;return v;}
-      const rows=h>27?[h*.32,h*.69]:[h*.61], count=Math.max(1,Math.floor(l/11));
-      for(const row of rows)for(let k=0;k<count;k++){
-        const u=(k+.5)/count,du=Math.min(.12,2/l),hh=Math.min(4.3,h*.17);
-        out+=poly([facade(u-du,row-hh),facade(u+du,row-hh),facade(u+du,row+hh),facade(u-du,row+hh)],"#574d3e",ink,.38);
-        out+=line([facade(u,row-hh),facade(u,row+hh)],shade(wall,1.2),.38);
-      }
-      if(i===2||visible.length===1){
-        const u=.5,du=Math.min(.12,3.5/l);
-        out+=poly([facade(u-du,0),facade(u+du,0),facade(u+du,Math.min(h*.43,11)),facade(u-du,Math.min(h*.43,11))],"#69503b",ink,.5);
-      }
-      if(b.timber){
-        for(let j=0;j<=count;j++)out+=line([facade(j/count,0),facade(j/count,h)],"#70523e",.9);
-        out+=line([facade(0,h*.49),facade(1,h*.49)],"#70523e",1.2);
-      }else {
-        for(let z=6;z<h-2;z+=7)out+=line([facade(0,z),facade(Math.min(.24,5/l),z)],shade(wall,.78),.5);
-      }
-    }
-    if(flat)return out+poly(top,shade(wall,1.06),ink,.85);
-    const over=1.4,rise=Math.max(4,Math.min(d*.43,h*.68));
-    const ridge=[t(-w/2-over,0,h+rise),t(w/2+over,0,h+rise)];
-    const eaves=rect(b,w+over*2,d+over*2,h).map(v=>t(...v));
-    // End gables close the roof volume; the two sloping faces share a ridge.
-    out+=poly([eaves[0],eaves[3],ridge[0]],shade(wall,.88),ink,.65)+poly([eaves[1],eaves[2],ridge[1]],shade(wall,.95),ink,.65);
-    const panels=[[eaves[0],eaves[1],ridge[1],ridge[0]],[ridge[0],ridge[1],eaves[2],eaves[3]]];
-    const sorted=panels.map((v,i)=>({v,i,depth:v.reduce((s,k)=>s+project(k)[1],0)})).sort((a,b)=>a.depth-b.depth);
-    for(const {v,i} of sorted){
-      out+=poly(v,shade(roof,i?.81:1.09),ink,.9);
-      // Tile courses and offset seams, increasingly subtle on small houses.
-      for(let j=1;j<4;j++){
-        const a=lerp(v[0],v[3],j/4),c=lerp(v[1],v[2],j/4);
-        out+=line([a,c],shade(roof,.72),.42,'opacity=".63"');
-        for(let k=1;k<Math.floor(w/7);k++){
-          const u=(k+(j%2)*.38)/Math.floor(w/7);
-          if(u<1)out+=line([lerp(a,c,u),lerp(lerp(v[0],v[3],(j-1)/4),lerp(v[1],v[2],(j-1)/4),u)],shade(roof,.8),.36,'opacity=".42"');
+      if(material==="stone")out+=masonry(a,c,top[i],top[j],color,{rowHeight:3.6,block:6.6});
+      else{
+        // Stone plinth and corner quoins underneath limewashed or framed walls.
+        const plinth=Math.min(2.7,h*.19),pa=facade(0,plinth),pc=facade(1,plinth);
+        out+=poly([a,c,pc,pa],shade(color,.77),ink,.32)+masonry(a,c,pa,pc,shade(color,.77),{rowHeight:2,block:4});
+        if(material==="timber"){
+          const count=Math.max(1,Math.round(l/8));
+          const beams=[[facade(0,plinth),facade(1,plinth)],[facade(0,h*.51),facade(1,h*.51)],[facade(0,h-.45),facade(1,h-.45)]];
+          for(let k=0;k<=count;k++)beams.push([facade(k/count,plinth),facade(k/count,h)]);
+          for(let k=0;k<count;k++)beams.push([facade(k/count,h*.51),facade((k+1)/count,h-.5)]);
+          out+=strokes(beams,"#72543d",.85,.9);
+        }else for(let z=plinth+3;z<h-1;z+=4){
+          const u=Math.min(.2,3/l);
+          out+=line([facade(0,z),facade(u,z)],shade(color,.78),.42);
+          out+=line([facade(1-u,z),facade(1,z)],shade(color,.78),.42);
         }
       }
+      const cathedral=b.architecture==="church";
+      const rows=cathedral?[h*.56]:h>25?[h*.32,h*.72]:[h*.64],count=Math.max(1,Math.floor(l/(cathedral?13:material==="stone"?9:10)));
+      const hasDoor=i===2||visible.length===1;
+      for(const row of rows)for(let k=0;k<count;k++){
+        const u=(k+.5)/count,du=Math.min(.115,(cathedral?2.6:1.9)/l),hh=cathedral?Math.min(8,h*.30):Math.min(4.1,h*.155);
+        if(hasDoor&&row<h*.4&&Math.abs(u-.5)<.2)continue;
+        out+=opening(facade,u,du,row-hh,row+hh,color,{arched:material==="stone",glass:material==="stone",shutters:material!=="stone"&&l>=12});
+      }
+      if(hasDoor)out+=opening(facade,.5,Math.min(.13,3.1/l),.05,Math.min(h*.43,10),color,{arched:material==="stone",door:true});
     }
-    out+=line(ridge,shade(roof,.63),1.1);
+    if(flat){
+      out+=poly(top,shade(wall,1.06),ink,.85);
+      if(b.battlement){
+        const tRect=rect(b,w-4.6,d-4.6,h).map(v=>t(...v));
+        const paving=[];
+        for(let i=1;i<Math.ceil(w/10);i++){const u=i/Math.ceil(w/10);paving.push([lerp(tRect[0],tRect[1],u),lerp(tRect[3],tRect[2],u)]);}
+        out+=strokes(paving,shade(wall,.8),.5,.64);
+        for(const i of [0,1,2,3].sort((a,b)=>Number(visible.includes(a))-Number(visible.includes(b)))){
+          const j=(i+1)%4,n=Math.max(1,Math.round(dist(top[i],top[j])/7.5));
+          for(let k=0;k<n;k++){
+            const u=k/n,m=(k+.64)/n,v=(k+1)/n,strip=(a,b)=>[lerp(top[i],top[j],a),lerp(top[i],top[j],b),lerp(tRect[i],tRect[j],b),lerp(tRect[i],tRect[j],a)];
+            out+=parapet(strip(u,m),wall,2.8,3.4)+parapet(strip(m,v),wall,2.8);
+          }
+        }
+      }
+      return out;
+    }
+    const over=roofMaterial==="thatch"?1.8:1.15,rise=Math.max(4,Math.min(d*(roofMaterial==="thatch"?.55:.43),h*.82));
+    const ridge=[t(-w/2-over,0,h+rise),t(w/2+over,0,h+rise)];
+    const eaves=rect(b,w+over*2,d+over*2,h).map(v=>t(...v));
+    out+=poly([eaves[0],eaves[3],ridge[0]],shade(wall,.88),ink,.65)+poly([eaves[1],eaves[2],ridge[1]],shade(wall,.95),ink,.65);
+    const panels=[{a:eaves[0],b:eaves[1],i:0},{a:eaves[3],b:eaves[2],i:1}].sort((a,b)=>project(a.a)[1]+project(a.b)[1]-project(b.a)[1]-project(b.b)[1]);
+    for(const {a,b:edge,i} of panels){
+      const color=shade(roof,i?.79:1.10),bottom=[a,edge].map(v=>[v[0],v[1],v[2]-(roofMaterial==="thatch"?1.75:.9)]);
+      out+=poly([a,edge,bottom[1],bottom[0]],shade(roof,.61),ink,.42);
+      out+=poly([a,edge,ridge[1],ridge[0]],color,ink,.74,'data-roof-material="'+roofMaterial+'"');
+      out+=roofTexture(a,edge,ridge[0],ridge[1],color,roofMaterial,hash(b.id)+i);
+      if(roofMaterial==="thatch"){
+        // Uneven cut straw ends make the thick edge visibly different from a tiled eave.
+        const n=Math.max(8,Math.round(dist(a,edge)/1.1)),rnd=random(hash(b.id)+i+172),ends=[];
+        for(let k=0;k<n;k++){
+          const u=(k+.5)/n,v=lerp(a,edge,u);
+          ends.push([raised(v,.2),raised(v,-1.1-rnd()*.9)]);
+        }
+        out+=strokes(ends,shade(roof,.71),.4,.91);
+      }
+      out+=line([a,edge],shade(roof,.68),roofMaterial==="thatch"?1.15:.76);
+    }
+    out+=line(ridge,shade(roof,.60),roofMaterial==="thatch"?1.8:1.2)+line(ridge.map(v=>[v[0],v[1],v[2]+.55]),shade(roof,1.23),.7);
     if(b.chimney){
       const q={...b,x:t(w*.27,d*.15)[0],y:t(w*.27,d*.15)[1],w:4,d:4,h:6};
       const tt=local(q,t(0,0,h+rise*.6)[2]);
       const lower=rect(q).map(v=>tt(...v)),upper=rect(q,4,4,6).map(v=>tt(...v));
-      out+=poly([lower[1],lower[2],upper[2],upper[1]],"#8e7160",ink,.5)+poly([lower[2],lower[3],upper[3],upper[2]],"#a38a71",ink,.5)+poly(upper,"#6f5748",ink,.5);
+      for(const i of [1,2]){const j=(i+1)%4,c=i===1?"#8e7160":"#a38a71";out+=poly([lower[i],lower[j],upper[j],upper[i]],c,ink,.5)+masonry(lower[i],lower[j],upper[i],upper[j],c,{rowHeight:2,block:3});}
+      out+=poly(rect(q,5,5,6).map(v=>tt(...v)),"#9f8a6b",ink,.5)+poly(rect(q,2.7,2.7,6.1).map(v=>tt(...v)),"#544737",ink,.35);
     }
     return out;
   }
   function tower(b,roofed=true){
-    const t=local(b),r=b.w/2,h=b.h,roof=safeColor(b.roof||"#697775");
-    const ring=(z,scale=1)=>Array.from({length:10},(_,i)=>t(Math.cos(i*2*Math.PI/10)*r*scale,Math.sin(i*2*Math.PI/10)*r*scale,z));
+    const t=local(b),r=b.w/2,h=b.h,roof=safeColor(b.roof||"#697775"),sides=16,turn=2*Math.PI/sides;
+    const ring=(z,scale=1)=>Array.from({length:sides},(_,i)=>t(Math.cos((i+.5)*turn)*r*scale,Math.sin((i+.5)*turn)*r*scale,z));
     const low=ring(0),high=ring(h),wall=safeColor(b.wall||p.stone);
-    let out="";
-    for(let i=0;i<10;i++){
-      const j=(i+1)%10;
+    let out="",entrances=new Map();
+    for(const entry of b.entries||[]){
+      const theta=rad(entry.angle-(b.angle||0)),face=((Math.round(theta/turn)-1)%sides+sides)%sides;
+      entrances.set(face,entry.z);
+    }
+    for(let i=0;i<sides;i++){
+      const j=(i+1)%sides;
       if(project(low[j])[0]>=project(low[i])[0])continue;
-      out+=poly([low[i],low[j],high[j],high[i]],shade(wall,.8+(i%4)*.085),ink,.7);
-      const mid=lerp(low[i],low[j],.5),cut=(u,z)=>{const q=lerp(low[i],low[j],u);q[2]+=z;return q;};
-      out+=poly([cut(.43,h*.45),cut(.57,h*.45),cut(.57,h*.65),cut(.43,h*.65)],"#51483c",ink,.4);
-      if(h>23)out+=line([cut(0,h*.2),cut(1,h*.2)],shade(wall,.76),.6);
+      const c=shade(wall,.80+.22*(.5+.5*Math.cos((i+.5)*turn+rad(b.angle||0))));
+      out+=poly([low[i],low[j],high[j],high[i]],c,shade(c,.73),.38)+masonry(low[i],low[j],high[i],high[j],c,{rowHeight:4.2,block:5.8,offset:i});
+      const cut=(u,z)=>{const q=lerp(low[i],low[j],u);q[2]+=z;return q;};
+      if(entrances.has(i)){
+        const z=entrances.get(i);out+=opening(cut,.5,.39,z,Math.min(h-.8,z+10),c,{arched:true,door:true});
+      }else if(i%2===0&&h>14){
+        out+=opening(cut,.5,.16,h*.52,h*.73,c,{arched:true,glass:false});
+      }
     }
     if(roofed){
-      const rim=ring(h,1.1),peak=t(0,0,h+r*1.35);
-      const faces=rim.map((v,i)=>[v,rim[(i+1)%10],peak]).sort((a,b)=>a.reduce((s,v)=>s+project(v)[1],0)-b.reduce((s,v)=>s+project(v)[1],0));
-      faces.forEach((v,i)=>out+=poly(v,shade(roof,.78+(i%5)*.07),ink,.65));
-      out+=line([peak,t(0,0,h+r*1.35+6)],ink,1);
+      const rim=ring(h,1.11),peak=t(0,0,h+r*1.14);
+      const faces=rim.map((v,i)=>[v,rim[(i+1)%sides],peak]).sort((a,b)=>a.reduce((s,v)=>s+project(v)[1],0)-b.reduce((s,v)=>s+project(v)[1],0));
+      faces.forEach((v,i)=>{
+        const c=shade(roof,.83+(i%5)*.06);
+        out+=poly(v,c,shade(roof,.62),.55)+roofTexture(v[0],v[1],peak,peak,c,"slate",hash(b.id||"tower")+i);
+      });
+      out+=line([peak,t(0,0,h+r*1.14+6)],ink,.95);
     }else{
-      out+=poly(high,shade(wall,.94),ink,.7);
-      for(let i=0;i<10;i+=2){
-        const j=(i+1)%10,up=v=>[v[0],v[1],v[2]+4];
-        out+=poly([high[i],high[j],up(high[j]),up(high[i])],shade(wall,.95),ink,.6);
+      out+=poly(high,shade(wall,1.03),ink,.7);
+      const inner=ring(h,.73);
+      for(let i=0;i<sides;i++){
+        const j=(i+1)%sides,face=[high[i],high[j],inner[j],inner[i]],visible=project(high[j])[0]<project(high[i])[0];
+        if(!visible)out+=parapet(face,wall,3.4,i%2===0?2.9:0);
+      }
+      for(let i=0;i<sides;i++){
+        const j=(i+1)%sides;
+        if(project(high[j])[0]<project(high[i])[0])out+=parapet([high[i],high[j],inner[j],inner[i]],wall,3.4,i%2===0?2.9:0);
       }
     }return out;
   }
   const component=(b,dx,dy,w,d,h,kind="house",more={})=>{
     const t=local(b),[x,y]=t(dx,dy);
-    return {...b,x,y,w,d,h,kind,...more};
+    return {...b,x,y,w,d,h,kind,material:buildingMaterial(b),roofMaterial:roofing(b),...more};
   };
   const ordered=parts=>parts.sort((a,b)=>point(a.x,a.y)[1]-point(b.x,b.y)[1]).map(c=>c.kind==="tower"?tower(c,c.roofed!==false):house(c,{flat:c.flat,wallColor:c.wall,detail:c.detail!==false})).join("");
   function court(b,color="#c4ac7d"){
@@ -213,7 +358,7 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
     const t=local(b),w=b.w,d=b.d,h=b.h;
     switch(b.kind){
       case "castle":{
-        const keep=component(b,0,0,w*.69,d*.67,h,"house",{roof:"#677270",flat:true});
+        const keep=component(b,0,0,w*.69,d*.67,h,"house",{roof:"#677270",flat:true,battlement:true});
         const towers=[[-.38,-.38],[.38,-.38],[-.38,.38],[.38,.38]].map(([x,y])=>component(b,w*x,d*y,20,20,h*.76,"tower",{roofed:false}));
         let out=court(b,"#b7a789")+ordered([...towers.slice(0,2),keep]);
         // A separate watchtower rises above the roof, not from the ground.
@@ -227,8 +372,8 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
       case "cathedral":{
         const stone="#ccb994";
         return court(b,"#c9b38b")+ordered([
-          component(b,0,0,w*.72,d*.55,h*.66,"house",{wall:stone}),
-          component(b,5,0,w*.26,d*.91,h*.58,"house",{angle:b.angle+90,wall:stone}),
+          component(b,0,0,w*.72,d*.55,h*.66,"house",{wall:stone,architecture:"church"}),
+          component(b,5,0,w*.26,d*.91,h*.58,"house",{angle:b.angle+90,wall:stone,architecture:"church"}),
           component(b,-w*.39,0,22,22,h,"tower",{roof:"#687e7a",wall:stone}),
           component(b,w*.26,d*.20,14,14,h*.8,"tower",{wall:stone,roof:"#687e7a"})]);
       }
@@ -357,42 +502,144 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
     if(!["pier","ship","track","market","yard","harbor"].includes(b.kind))shadow(b);
     add(b.id,b.x,b.y,landmark(b),b.d*.22);
   }
-  function wallSegment(a,b,h){
-    const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy),nx=-dy/l*4,ny=dx/l*4;
-    if(l<.1)return "";
-    const base=[[a[0]+nx,a[1]+ny],[b[0]+nx,b[1]+ny],[b[0]-nx,b[1]-ny],[a[0]-nx,a[1]-ny]].map(v=>[...v,ground(...v)]);
-    const top=base.map(v=>[v[0],v[1],v[2]+h]),stone=safeColor(p.stone);let out="";
-    for(let i=0;i<4;i++){const j=(i+1)%4;if(project(base[j])[0]>=project(base[i])[0])continue;
-      out+=poly([base[i],base[j],top[j],top[i]],shade(stone,i===0||i===2?.83:.94),ink,.8);
-      for(let z=5;z<h;z+=6)out+=line([lerp(base[i],top[i],z/h),lerp(base[j],top[j],z/h)],shade(stone,.73),.45);
+  // Fortifications use a continuous wall walk, outer crenellated parapet,
+  // lower inner guard wall and actual tower entrances at the walkway level.
+  function raised(v,z){return [v[0],v[1],v[2]+z];}
+  function parapet(q,stone,low,merlon=0){
+    const box=(base,height)=>{
+      const top=base.map(v=>raised(v,height));let out="";
+      // q can be either winding (outer/inner strip); normalize.
+      const area=base.reduce((a,v,i)=>{const j=base[(i+1)%4];return a+v[0]*j[1]-j[0]*v[1];},0);
+      const indices=area>=0?[0,1,2,3]:[3,2,1,0];
+      for(let k=0;k<4;k++){
+        const i=indices[k],j=indices[(k+1)%4];
+        if(project(base[j])[0]>=project(base[i])[0])continue;
+        const c=shade(stone,k%2?.83:.92);
+        out+=poly([base[i],base[j],top[j],top[i]],c,ink,.43);
+        if(dist(base[i],base[j])>4)out+=masonry(base[i],base[j],top[i],top[j],c,{rowHeight:2.4,block:5.5});
+      }
+      return out+poly(top,shade(stone,1.17),ink,.43);
+    };
+    let out=box(q,low);
+    if(merlon>0){
+      const v=q.map(p=>raised(p,low)),a=lerp(v[0],v[1],.05),b=lerp(v[0],v[1],.95),c=lerp(v[3],v[2],.95),d=lerp(v[3],v[2],.05);
+      out+=box([a,b,c,d],merlon);
     }
-    out+=poly(top,shade(stone,1.13),ink,.6);
-    const n=Math.max(1,Math.round(l/8));
-    for(let k=0;k<n;k+=2){
-      const u=k/n,v=Math.min(1,(k+.78)/n),q=[lerp(top[0],top[1],u),lerp(top[0],top[1],v),lerp(top[3],top[2],v),lerp(top[3],top[2],u)],up=q.map(v=>[v[0],v[1],v[2]+4]);
-      out+=poly([q[2],q[3],up[3],up[2]],shade(stone,.88),ink,.5)+poly(up,shade(stone,1.12),ink,.5);
-    }return out;
+    return out;
   }
-  for(const wall of layout.walls){
-    for(let i=1;i<wall.points.length;i++){
-      const a=wall.points[i-1],b=wall.points[i],len=dist(a,b),n=Math.ceil(len/30);
+  function wallWalk(a,b,stone,width=13){
+    const len=dist(a,b),dx=(b[0]-a[0])/len,dy=(b[1]-a[1])/len,nx=-dy,ny=dx;
+    // a/b carry absolute deck elevations; interpolate for a gentle ramp
+    // when walls cross uneven terrain. The two edges are level in section.
+    const topAt=(u,v)=>[a[0]+(b[0]-a[0])*u+nx*v,a[1]+(b[1]-a[1])*u+ny*v,a[2]+(b[2]-a[2])*u];
+    const side=width/2,lip=2.25,strip=(u,v,lo,hi)=>[topAt(u,lo),topAt(v,lo),topAt(v,hi),topAt(u,hi)];
+    const deck=strip(0,1,-side,side);
+    const outer=strip(0,1,-side,-side+lip),inner=strip(0,1,side-lip,side);
+    const outerNear=project(outer[1])[0]<project(outer[0])[0];
+    const crenellations=()=>{
+      let out="";const n=Math.max(1,Math.round(len/7.9));
       for(let k=0;k<n;k++){
-        const u=lerp(a,b,k/n),v=lerp(a,b,(k+1)/n),m=lerp(u,v,.5);
-        add(wall.id+"-segment-"+i+"-"+k,...m,wallSegment(u,v,wall.height));
+        const u=k/n,v=(k+1)/n,m=u+(v-u)*.61;
+        out+=parapet(strip(u,m,-side,-side+lip),stone,3,3.6);
+        out+=parapet(strip(m,v,-side,-side+lip),stone,3);
+      }
+      return out;
+    };
+    let out=poly(deck,shade(stone,1.12),ink,.48,'data-fortification="walkway"');
+    const paving=[];
+    for(let k=1;k<Math.ceil(len/7);k++){
+      const u=k/Math.ceil(len/7);paving.push([topAt(u,-side+lip),topAt(u,side-lip)]);
+    }
+    out+=strokes(paving,shade(stone,.73),.43,.74);
+    out+=line([topAt(0,0),topAt(1,0)],shade(stone,.8),.43,'opacity=".67"');
+    // Draw far parapet first, then near one, leaving a central clear lane.
+    if(outerNear)out+=parapet(inner,stone,2.2)+crenellations();
+    else out+=crenellations()+parapet(inner,stone,2.2);
+    return out;
+  }
+  function wallSegment(a,b,za,zb,width){
+    const len=dist(a,b);if(len<.1)return "";
+    const dx=(b[0]-a[0])/len,dy=(b[1]-a[1])/len,nx=-dy*width/2,ny=dx*width/2;
+    const base=[[a[0]-nx,a[1]-ny],[b[0]-nx,b[1]-ny],[b[0]+nx,b[1]+ny],[a[0]+nx,a[1]+ny]].map(v=>[...v,ground(...v)]);
+    const top=base.map((v,i)=>[v[0],v[1],i===0||i===3?za:zb]),stone=safeColor(p.stone);let out="";
+    for(const i of [0,2]){
+      const j=(i+1)%4;if(project(base[j])[0]>=project(base[i])[0])continue;
+      const c=shade(stone,i===0?.91:.83);
+      out+=poly([base[i],base[j],top[j],top[i]],c,"none",0)+line([base[i],base[j]],ink,.55)+masonry(base[i],base[j],top[i],top[j],c,{rowHeight:4.4,block:9});
+      const band=(z)=>[raised(top[i],z),raised(top[j],z)];
+      out+=line(band(-2.1),shade(c,.68),.63)+line(band(-1.3),shade(c,1.24),.72);
+    }
+    return out+wallWalk([...a,za],[...b,zb],stone,width);
+  }
+  const ends=layout.walls.flatMap(wall=>[0,wall.points.length-1].map(i=>({wall,i,p:wall.points[i],key:wall.id+":"+i})));
+  const gateLinks=new Map(),joined=new Set();
+  // Pair gate towers with the ends of their adjacent curtain walls instead
+  // of drawing a second, overlapping tower at each gate.
+  for(const gate of layout.gates){
+    const near=ends.filter(e=>!joined.has(e.key)&&dist(e.p,[gate.x,gate.y])<32).sort((a,b)=>dist(a.p,[gate.x,gate.y])-dist(b.p,[gate.x,gate.y]));
+    if(near.length>=2&&dist(near[0].p,near[1].p)>20&&dist(near[0].p,near[1].p)<64){
+      const pair=near.slice(0,2).sort((a,b)=>Number(a.i===0)-Number(b.i===0));for(const e of pair)joined.add(e.key);gateLinks.set(gate.id,pair);
+    }
+  }
+  const towerRadius=13;
+  const direct=(a,b)=>Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI;
+  const deckZ=(p,h)=>ground(...p)+h;
+  for(const wall of layout.walls){
+    const width=wall.width??13;
+    for(let i=1;i<wall.points.length;i++){
+      const a=wall.points[i-1],b=wall.points[i],len=dist(a,b);
+      if(len<1)continue;
+      // Stop at the tower's side, overlapping the masonry by only a small
+      // amount. The walk ends at the doorway in the round tower.
+      const trim=Math.min(.45,towerRadius*.86/len),lo=trim,hi=1-trim,n=Math.max(1,Math.ceil((hi-lo)*len/33));
+      const za=deckZ(a,wall.height),zb=deckZ(b,wall.height);
+      for(let k=0;k<n;k++){
+        const u=lo+(hi-lo)*k/n,v=lo+(hi-lo)*(k+1)/n,m=lerp(a,b,(u+v)/2);
+        add(wall.id+"-segment-"+i+"-"+k,...m,wallSegment(lerp(a,b,u),lerp(a,b,v),za+(zb-za)*u,za+(zb-za)*v,width));
       }
     }
     for(const [i,[x,y]] of wall.points.entries()){
-      const b={x,y,w:20,d:20,h:wall.height+9,roof:"#72817a"};
-      shadow(b);add(wall.id+"-tower-"+i,x,y,tower(b),4);
+      if(joined.has(wall.id+":"+i))continue;
+      const entries=[wall.points[i-1],wall.points[i+1]].filter(Boolean).map(p=>({angle:direct([x,y],p),z:wall.height}));
+      const b={id:wall.id+"-tower-"+i,x,y,w:2*towerRadius,d:2*towerRadius,h:wall.height+12,roof:"#72817a",entries};
+      shadow(b);add(b.id,x,y,tower(b),3);
     }
   }
   for(const gate of layout.gates){
-    const b={...gate,w:42,d:13,h:30,roof:"#77807a"},t=local(b);
-    const a=component(b,-17,0,20,20,36,"tower"),c=component(b,17,0,20,20,36,"tower");
-    const arch=poly([t(-13,-6,18),t(13,-6,18),t(13,-6,29),t(-13,-6,29)],p.stone,ink,.8)+
-      poly([t(-13,-6,29),t(13,-6,29),t(13,6,29),t(-13,6,29)],shade(p.stone,1.14),ink,.8)+
-      poly([t(-13,6,18),t(13,6,18),t(13,6,29),t(-13,6,29)],shade(p.stone,.82),ink,.8);
-    add(gate.id,b.x,b.y,arch+ordered([a,c]),5);
+    const links=gateLinks.get(gate.id),angle=rad(gate.angle);
+    const pair=links??[-1,1].map(sign=>({p:[gate.x+sign*20*Math.cos(angle),gate.y+sign*20*Math.sin(angle)],wall:{height:26}}));
+    const [a,c]=pair,span=dist(a.p,c.p);if(span<1)continue;
+    const theta=direct(a.p,c.p),ux=(c.p[0]-a.p[0])/span,uy=(c.p[1]-a.p[1])/span;
+    const x=(a.p[0]+c.p[0])/2,y=(a.p[1]+c.p[1])/2,stone=safeColor(p.stone);
+    const za=deckZ(a.p,a.wall.height),zc=deckZ(c.p,c.wall.height),top=(za+zc)/2,base=ground(x,y),h=top-base;
+    const t=local({x,y,angle:theta},base),clear=span/2-towerRadius*.80,depth=7;
+    const archR=Math.max(3,Math.min(clear-1.3,9)),spring=h-archR-4.8;
+    let out="";
+    // A vaulted gateway: outline follows the arch and is open to the road.
+    for(const v of [-depth,depth]){
+      const c=shade(stone,v<0?.91:.82),surface=(u,z)=>t(u,v,z);
+      for(let k=0;k<10;k++){
+        const fa=k*Math.PI/10,fb=(k+1)*Math.PI/10;
+        const xa=-archR*Math.cos(fa),xb=-archR*Math.cos(fb),z1=spring+archR*Math.sin(fa),z2=spring+archR*Math.sin(fb);
+        out+=poly([surface(xa,z1),surface(xb,z2),surface(xb,h),surface(xa,h)],c,shade(c,.74),.38);
+        const r=archR+1.8;
+        out+=poly([surface(xa,z1),surface(xb,z2),surface(-r*Math.cos(fb),spring+r*Math.sin(fb)),surface(-r*Math.cos(fa),spring+r*Math.sin(fa))],shade(c,1.15+(k%2)*.06),shade(c,.59),.4);
+      }
+      for(const sign of [-1,1]){
+        const a=surface(sign*archR,0),b=surface(sign*clear,0),A=surface(sign*archR,h),B=surface(sign*clear,h);
+        out+=poly([a,b,B,A],c,ink,.48)+masonry(a,b,A,B,c,{rowHeight:4,block:6});
+      }
+    }
+    // Deck joins the same level on both flanking towers.
+    const start=[a.p[0]+ux*towerRadius*.86,a.p[1]+uy*towerRadius*.86,za],end=[c.p[0]-ux*towerRadius*.86,c.p[1]-uy*towerRadius*.86,zc];
+    if(dist(start,end)>1)out+=wallWalk(start,end,stone,Math.min(a.wall.width??13,c.wall.width??13));
+    add(gate.id,x,y,out,0);
+    for(const [i,e] of pair.entries()){
+      const other=pair[1-i],neighbors=e.wall.points?[e.wall.points[e.i===0?1:e.i-1]]:[];
+      const entries=[other.p,...neighbors].map(p=>({angle:direct(e.p,p),z:e.wall.height}));
+      const b={id:gate.id+"-tower-"+i,x:e.p[0],y:e.p[1],w:2*towerRadius,d:2*towerRadius,h:e.wall.height+14,roof:"#77807a",entries};
+      shadow(b);add(b.id,b.x,b.y,tower(b),3);
+    }
   }
   art.sort((a,b)=>a.depth-b.depth||a.id.localeCompare(b.id));
   const objects=art.map(a=>'<g data-city-object="'+escapeXml(a.id)+'">'+a.markup+'</g>').join("");

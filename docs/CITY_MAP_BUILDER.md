@@ -72,3 +72,21 @@ building elevations and roof geometry, crenellated walls, three gates,
 harbor piers, ships, residential blocks and nearby forest/farmland. Building
 art remains vector geometry, so iterative changes to an individual landmark
 or terrain feature do not require redrawing the rest of the city.
+
+### Architecture materials (second art pass)
+
+Curtain walls now have an editable width, staggered stone masonry, a paved
+wall walk, low inner guard wall, and projecting outer merlons. Their round
+towers are shared with the gatehouses, and the wall walks connect to tower
+doorways at deck height. Gates have vaulted stone arches rather than solid
+crossbars.
+
+The generated lot positions, sizes and seed remain unchanged. A separate
+decoration seed chooses thatch (the majority), clay or slate roofs and lime
+plaster, timber framing or masonry. Roof textures and masonry courses are
+drawn in the projected surface plane. Landmarks/extras can override
+`material` (plaster, timber, stone) and `roofMaterial` (thatch, clay, slate)
+using the editor dropdowns; their existing wall/roof colors remain editable.
+The palette JSON supports separate optional color lists `thatch`, `clay`
+and `slate` for generated residences. Old saved layouts remain valid and
+receive automatic material defaults.

@@ -5,6 +5,8 @@ const str=(v,max=80)=>typeof v==="string"&&v.length<=max;
 const color=v=>typeof v==="string"&&/^#[\da-f]{6}$/i.test(v);
 const xy=v=>Array.isArray(v)&&v.length===2&&v.every(n=>num(n));
 const points=(v,min)=>Array.isArray(v)&&v.length>=min&&v.length<=100&&v.every(xy);
+export const WALL_MATERIALS=["plaster","timber","stone"];
+export const ROOF_MATERIALS=["thatch","clay","slate"];
 const kinds=new Set(["house","castle","cathedral","academy","market","board","yard","track","harbor",
   "barracks","stable","forge","workshop","tavern","hall","pier","ship","tower"]);
 export const ARRAY_LAYERS=["hills","roads","walls","gates","landmarks","districts","scenery","extras","labels"];
@@ -17,7 +19,7 @@ export function validateLayout(d){
   if(!points(d.land,3))fail("The coastline needs 3–100 valid vertices.");
   const p=d.palette;
   if(!p||!["sea","shallow","land","grass","road","stone","ink"].every(k=>color(p[k]))||
-     !Array.isArray(p.roof)||!p.roof.length||p.roof.length>16||!p.roof.every(color))fail("Use six-digit hex colors in the material palette.");
+     !Array.isArray(p.roof)||!p.roof.length||p.roof.length>16||!p.roof.every(color)||ROOF_MATERIALS.some(k=>p[k]!=null&&(!Array.isArray(p[k])||!p[k].length||p[k].length>16||!p[k].every(color))))fail("Use six-digit hex colors in the material palette.");
   const seen=new Set(), services=new Set();
   for(const layer of ARRAY_LAYERS){
     if(!Array.isArray(d[layer])||d[layer].length>100)fail("Invalid or oversized "+layer+" layer.");
@@ -27,11 +29,12 @@ export function validateLayout(d){
       if(["hills","gates","landmarks","extras","labels"].includes(layer)&&!xy([f.x,f.y]))fail("Invalid position: "+f.id);
       if(layer==="hills"&&(!num(f.r,5,1000)||!num(f.height,0,250)))fail("Invalid hill.");
       if(layer==="roads"&&(!points(f.points,2)||!num(f.width,1,100)))fail("Invalid road.");
-      if(layer==="walls"&&(!points(f.points,2)||!num(f.height,1,100)))fail("Invalid wall.");
+      if(layer==="walls"&&(!points(f.points,2)||!num(f.height,1,100)||(f.width!=null&&!num(f.width,8,18))))fail("Invalid wall.");
       if(layer==="gates"&&(!num(f.angle,-360,360)||!str(f.name)))fail("Invalid gate.");
       if(["landmarks","extras"].includes(layer)){
         if(!kinds.has(f.kind)||!num(f.w,3,400)||!num(f.d,3,400)||!num(f.h,1,200)||!num(f.angle,-360,360)||
-          (f.roof!=null&&!color(f.roof))||(f.wall!=null&&!color(f.wall))||(f.pin!=null&&!xy(f.pin)))fail("Invalid building: "+f.id);
+          (f.roof!=null&&!color(f.roof))||(f.wall!=null&&!color(f.wall))||(f.pin!=null&&!xy(f.pin))||
+          (f.material!=null&&!WALL_MATERIALS.includes(f.material))||(f.roofMaterial!=null&&!ROOF_MATERIALS.includes(f.roofMaterial)))fail("Invalid building: "+f.id);
         if(layer==="landmarks"){
           if(!Object.hasOwn(CITY_SERVICE_NAMES,f.service)||services.has(f.service))fail("Each landmark must have a distinct service ID.");
           services.add(f.service);

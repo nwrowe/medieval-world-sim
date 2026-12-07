@@ -1,6 +1,6 @@
 import {CROWNREACH,CITY_SERVICE_NAMES} from "../src/medieval_world_sim/web/static/city-layouts.mjs";
 import {renderCitySvg,projection,elevationAt,generateDistricts} from "../src/medieval_world_sim/web/static/city-renderer.mjs";
-import {History,parseLayout,clone,ARRAY_LAYERS} from "./city-builder-model.mjs";
+import {History,parseLayout,clone,ARRAY_LAYERS,WALL_MATERIALS,ROOF_MATERIALS} from "./city-builder-model.mjs";
 const el=id=>document.getElementById(id);
 const ns="http://www.w3.org/2000/svg";
 const STORAGE="oathmere.city-builder.v1";
@@ -37,6 +37,18 @@ function sync(){
     label.textContent=k;input.type=typeof v==="number"?"number":"color";input.step="any";input.value=v;
     input.addEventListener("change",()=>attempt(()=>{const next=clone(layout),f=clone(feature());f[k]=input.type==="number"?Number(input.value):input.value;setFeature(next,f);commit(next);}));
     label.append(input);nums.append(label);
+  }
+  // Material choices are optional overrides; older layouts retain the
+  // architectural defaults. Export includes only explicitly selected values.
+  if(["landmarks","extras"].includes(layer)&&feature()){
+    for(const [key,title,choices] of [["material","Wall material",WALL_MATERIALS],["roofMaterial","Roof material",ROOF_MATERIALS]]){
+      const label=document.createElement("label"),select=document.createElement("select");
+      label.textContent=title;
+      select.add(new Option("Automatic",""));for(const v of choices)select.add(new Option(v[0].toUpperCase()+v.slice(1),v));
+      select.value=feature()[key]||"";
+      select.addEventListener("change",()=>attempt(()=>{const next=clone(layout),f=next[layer][index];if(select.value)f[key]=select.value;else delete f[key];commit(next);}));
+      label.append(select);nums.append(label);
+    }
   }
   // A service selector makes the important routing assignment discoverable.
   if(layer==="landmarks"&&feature()){
@@ -146,7 +158,7 @@ el("add").addEventListener("click",()=>attempt(()=>{
   const next=clone(layout),id=nextId(layer),center={id,x:600,y:600};
   const newFeature={
     hills:{...center,r:120,height:20},roads:{id,width:12,points:[[600,600],[660,650]]},
-    walls:{id,height:24,points:[[600,600],[660,650]]},gates:{...center,angle:0,name:"New Gate"},
+    walls:{id,height:24,width:13,points:[[600,600],[660,650]]},gates:{...center,angle:0,name:"New Gate"},
     landmarks:{...center,kind:"house",service:Object.keys(CITY_SERVICE_NAMES).find(k=>!layout.landmarks.some(b=>b.service===k)),w:34,d:23,h:22,angle:0,roof:"#9a6d51",name:"New Landmark"},
     districts:{id,polygon:[[550,550],[650,550],[650,650],[550,650]],count:20,min:10,max:20},
     scenery:{id,kind:"forest",polygon:[[550,550],[650,550],[650,650],[550,650]],count:20},

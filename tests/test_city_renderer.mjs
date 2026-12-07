@@ -18,6 +18,9 @@ assert.ok(elevationAt(CROWNREACH,639,329)>20);
 assert.equal(elevationAt(CROWNREACH,100,900),0);
 const houses=generateDistricts(CROWNREACH);
 assert.ok(houses.length>=180);
+assert.deepEqual(new Set(houses.map(h=>h.roofMaterial)),new Set(["thatch","clay","slate"]));
+assert.deepEqual(new Set(houses.map(h=>h.material)),new Set(["plaster","timber","stone"]));
+assert.ok(houses.filter(h=>h.roofMaterial==="thatch").length>houses.length/2,"thatch dominates residential roofs");
 assert.deepEqual(houses,generateDistricts(CROWNREACH),"same seed and layout produce identical houses");
 for(const h of houses){
   const p=[h.x,h.y],road=nearestRoad(CROWNREACH,p);
@@ -34,6 +37,12 @@ assert.ok(svg.includes('data-layer="terrain"')&&svg.includes('data-layer="roads"
 assert.ok(svg.includes('data-city-object="ship-one"')&&svg.includes('data-city-object="royal-citadel"'));
 assert.equal((svg.match(/data-city-service=/g)||[]).length,14);
 assert.doesNotMatch(svg,/NaN|Infinity/);
+for(const roof of ["thatch","clay","slate"])assert.ok(svg.includes('data-roof-material="'+roof+'"'));
+for(const wall of ["plaster","timber","stone"])assert.ok(svg.includes('data-wall-material="'+wall+'"'));
+assert.ok((svg.match(/data-fortification="walkway"/g)||[]).length>25);
+for(const gate of CROWNREACH.gates)for(const i of [0,1])assert.ok(svg.includes('data-city-object="'+gate.id+'-tower-'+i+'"'));
+assert.ok(!svg.includes('data-city-object="north-curtain-tower-7"'),"gate tower replaces adjacent curtain endpoint");
+assert.ok(!svg.includes('data-city-object="east-curtain-tower-0"'),"no duplicate gate towers");
 assert.equal(svg,renderCitySvg(CROWNREACH),"render deterministic");
 const edited=clone(CROWNREACH);edited.landmarks[1].x+=24;edited.camera.angle=20;
 const altered=renderCitySvg(edited,{services:[{id:"church",title:"Church"}]});
@@ -46,6 +55,10 @@ assert.equal(history.undo().camera.angle,12);assert.equal(history.redo().camera.
 assert.deepEqual(parseLayout(JSON.stringify(edited)),edited);
 const invalid=clone(CROWNREACH);invalid.landmarks[0].roof='" onclick="alert(1)';
 assert.throws(()=>validateLayout(invalid),/Invalid building/);
+const badMaterial=clone(CROWNREACH);badMaterial.landmarks[0].roofMaterial="asphalt";
+assert.throws(()=>validateLayout(badMaterial),/Invalid building/);
+const badPalette=clone(CROWNREACH);badPalette.palette.thatch=[];
+assert.throws(()=>validateLayout(badPalette),/material palette/);
 const dupe=clone(CROWNREACH);dupe.landmarks[0].service=dupe.landmarks[1].service;
 assert.throws(()=>validateLayout(dupe),/distinct service/);
 const bad=clone(CROWNREACH);bad.land=[];
