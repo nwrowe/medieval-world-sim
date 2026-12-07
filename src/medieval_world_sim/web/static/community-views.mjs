@@ -1,3 +1,42 @@
+// Present the first action of an atomically committed turn before its
+// automatic counter. No client-side combat decisions or resource mutation.
+export function beforeCombatCounter(before, after) {
+  const result = after.duel || after.last_duel;
+  if (!result) return null;
+  const own = after.actor_id || "hero";
+  const counter = (result.impacts || []).find(hit => hit.target === own && hit.attacker !== own);
+  const priorRound = before.duel?.round || 0;
+  const round = result.round ?? result.rounds;
+  if (!counter || round <= priorRound) return null;
+  const reportLog = [...(result.report_log || result.log || [])];
+  // One caravan row per strike; ordinary duels combine both actions.
+  if (result.caravan) {
+    const counterIndex = reportLog.findLastIndex(line => line.startsWith("Round " + counter.round + ":"));
+    if (counterIndex >= 0) reportLog.splice(counterIndex,1);
+    else if (reportLog.length) reportLog.pop();
+  } else {
+    while (reportLog.length && !/^Round \d+:/.test(reportLog.at(-1))) reportLog.pop();
+    if (reportLog.length) reportLog[reportLog.length-1] = reportLog.at(-1).split(/\. (?=\[\[)/)[0] + ".";
+  }
+  const foe = (after.users || []).find(u => u.id === result.opponent_id);
+  const duel = {...(before.duel || {}), ...result, round, role:"attacker", attack_started:true,
+    opponent_name: result.opponent_name || before.duel?.opponent_name || foe?.name || "Opponent",
+    opponent_hp: result.opponent_hp ?? foe?.hp,
+    opponent_max_hp: result.opponent_max_hp ?? foe?.max_hp,
+    opponent_mana: result.opponent_mana ?? foe?.mana,
+    opponent_max_mana: result.opponent_max_mana ?? foe?.max_mana,
+    max_rounds: result.max_rounds ?? before.duel?.max_rounds ?? 15,
+    turns_remaining: result.turns_remaining ?? 1,
+    impacts: (result.impacts || []).filter(hit => hit.target !== own),
+    report_log: reportLog, log:reportLog};
+  const player = {...after.player, hp:Math.min(after.player.max_hp, after.player.hp + counter.damage),
+    defeated_until:before.player.defeated_until};
+  return {...after, player, duel};
+}
+export function combatTimeRemaining(deadline, now = Date.now()) {
+  const seconds = Math.max(0, Math.ceil((deadline - now)/1000));
+  return Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0");
+}
 import {characterMarkup,playerVisual} from "./character-renderer/adapter.mjs";
 /* Character search, profiles, person-to-person trade, and duel presentation.
  * All views are projections of caller-provided state. No credentials,
@@ -140,7 +179,7 @@ export function createCommunityViews(ctx) {
           'This is a computer-controlled adventurer. Direct messaging and trade is disabled' :
           (self ? 'You are viewing your own public profile.' :
            (multiMode ? 'Player duels use the same weapon, spell, and stamina choices as NPC battles. ' +
-            'Defenders automatically counterattack; the fight ends on defeat, retreat, or a ten-round draw.' :
+            'Defenders automatically counterattack; the fight ends on defeat, retreat, or a timed or fifteen-round draw.' :
             'Messaging and trading with players requires authenticated multiplayer accounts.'))) + '</p>')) + '</div>';
   }
 
@@ -319,6 +358,12 @@ export function createCommunityViews(ctx) {
       renderProfile(profileId, true) + '</section></div>' : "";
     return '<div class="combat-screen">'+renderDuelContent()+profile+'</div>';
   }
+  function combatTimer(duel) {
+    if (!Number.isFinite(duel.deadline_at)) return "";
+    return '<div class="combat-timer"><strong>Time remaining</strong> ' +
+      '<span data-combat-deadline="' + esc(duel.deadline_at) + '">' +
+      '–:–</span></div>';
+  }
   function renderDuelContent() {
     const state = ctx.getState();
     const pending = ctx.getPending();
@@ -355,6 +400,7 @@ export function createCommunityViews(ctx) {
       const opponent = result && (state.users || []).find(u => u.id === result.opponent_id);
       const text = result?.caravan ? (result.outcome === "won" ?
         "Caravan defeated · " + money(result.gold) + " earned" :
+        result.outcome === "draw" ? (result.draw_reason === "timeout" ? "Time expired." : "Round limit reached.") + " The caravan continues. No spoils." :
         result.outcome === "fled" ? "You withdrew from the raid." : "The caravan held the field.") :
         result ? (result.outcome === "won" ?
         (result.war_id ? 'War victory · +' + (result.war_honor || 0) +
@@ -370,7 +416,8 @@ export function createCommunityViews(ctx) {
             '. ' + ((p.defeated_until || 0) > state.minute ?
               'Recovery: ' + dur(p.defeated_until - state.minute) + '.' :
               'You have recovered.')) :
-        result.outcome === "draw" ? 'Both fighters survived ten rounds. No loot or incapacitation.' :
+        result.outcome === "draw" ? (result.draw_reason === "timeout" ? "Time expired." :
+          result.draw_reason === "round_limit" ? "Fifteen rounds completed." : "Both fighters survived ten rounds.") + " No loot or incapacitation." :
         result.outcome === "opponent_fled" ? 'Your opponent withdrew. No loot or incapacitation.' :
         'You escaped without loot or incapacitation.') : 'Search for someone to fight.';
       const logs = combatLog(result, state, true);
@@ -402,7 +449,7 @@ export function createCommunityViews(ctx) {
         return button(n.title, 'data-ui="duel-cast" data-node="' + esc(n.node_id) + '"' +
           disabled(blocked || p.mana < n.mana_cost || p.stamina < cost), "secondary");
       }).join("");
-      return heading("", "Combat · " + duel.opponent_name, "") +
+      return heading("", "Combat · " + duel.opponent_name, "") + combatTimer(duel) +
         combatPortraits(state, selected, duel.impacts) +
         '<div class="combat-lower"><div class="combat-control-stack">' +
         panel("Choose your move", "", '<label for="caravan-raid-target">Target</label> ' +
@@ -413,7 +460,7 @@ export function createCommunityViews(ctx) {
           button("Guard", 'data-ui="duel-guard"' + disabled(blocked || p.stamina < state.guard_stamina_cost), "secondary") +
           button("Flee", 'data-ui="duel-flee"' + disabled(pending || p.hp <= 0 || duel.withdrawn || duel.turns_remaining <= 0), "secondary") + '</div>' +
           (casts ? '<div class="combat-actions">' + casts + '</div>' : '') +
-          '<p>Turns remaining: ' + esc(duel.turns_remaining) + '</p>') +
+          '<p>Rounds against target: ' + esc(duel.target_rounds?.[selected?.id] || 0) + ' / 15</p>') +
         panel("Defenders", "", '<div class="combat-defender-list">' + targetRows + '</div>') +
         '</div><div class="combat-round-chronicle">' + panel("Battle report", "", combatLog(duel, state)) + '</div></div>';
     }
@@ -436,7 +483,7 @@ export function createCommunityViews(ctx) {
       (defending ? "Defending automatically · " : "Choose your move · ") +
       "Round " + (duel.round + 1) +
       (duel.max_rounds ? " of " + duel.max_rounds : "") +
-      "") +
+      "") + combatTimer(duel) +
       combatPortraits(state, {id:duel.opponent_id || "opponent",
         name:duel.opponent_name, hp:duel.opponent_hp, max_hp:duel.opponent_max_hp, mana:duel.opponent_mana, max_mana:duel.opponent_max_mana}, duel.impacts) +
       '<div class="combat-lower"><div class="combat-control-stack">' +

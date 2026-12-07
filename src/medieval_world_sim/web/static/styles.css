@@ -1778,10 +1778,16 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 .combat-log-round h4 {margin:0 0 3px;font-size:12px}
 .combat-log-round p {margin:2px 0;line-height:1.4}
 .combat-name {color:#609fe9;font-weight:600}
-button.combat-name-link {background:none;border:none;padding:0;font:inherit;font-weight:600;color:#609fe9;cursor:pointer;text-decoration:underline;display:inline}
+button.combat-name-link {background:none;border:none;padding:0;font:inherit;font-weight:600;color:#609fe9;cursor:pointer;text-decoration:none;display:inline}
 .combat-damage-dealt {color:#369e55;font-weight:700}
 .combat-damage-taken {color:#db4646;font-weight:700}
 .combat-profile-overlay {position:fixed;inset:0;z-index:1000;background:#0009;display:grid;place-items:center;padding:12px}
 .combat-profile-card {width:min(560px,100%);max-height:90vh;overflow:auto}
 .combat-profile-card .profile-grid {display:block}
 @media(max-width:760px){.combat-portraits .character-art-stage{width:min(100%,215px);height:clamp(180px,31.5vh,270px)}}
+
+.combat-timer {display:flex;justify-content:center;gap:8px;align-items:center;margin:0 0 6px;font-size:13px}
+.combat-timer span {font-variant-numeric:tabular-nums;color:var(--ink);font-weight:700}
+.combat-timer span[data-expired="true"] {color:#db4646}
+.terrain-atlas .survey-player.incapacitated {pointer-events:visiblePainted;cursor:help}
+.survey-player.incapacitated .map-player-pin {fill:#dc4444;stroke:#651e25}

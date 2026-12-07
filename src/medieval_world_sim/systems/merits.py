@@ -102,7 +102,7 @@ class MeritSystem:
             trips = {e.data["caravan_id"] for e in events
                      if e.kind in ("caravan_raid", "caravan_player_battle")
                      and e.data.get("actor_id") == actor_id
-                     and not e.data.get("defeated") and not e.data.get("withdrawn") and e.data.get("damage", 0) > 0
+                     and not e.data.get("draw_reason") and not e.data.get("defeated") and not e.data.get("withdrawn") and e.data.get("damage", 0) > 0
                      and ((raid and e.data.get("side") == "raid" and not e.data.get("survived"))
                           or (not raid and e.data.get("side", "escort") == "escort" and e.data.get("survived")))}
             return len(trips) >= threshold

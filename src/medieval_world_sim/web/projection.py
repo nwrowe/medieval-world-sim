@@ -232,7 +232,8 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             "attack_started": duel.first_attack,
             "pending_ward": duel.pending_ward if duel_role == "attacker" else 0,
             "role": duel_role,
-            "max_rounds": 10 if w.actors[duel.defender_id].kind == "human" else None,
+            "max_rounds": 15 if not w.combat.legacy_combat_limits else 10 if w.actors[duel.defender_id].kind == "human" else None,
+            "deadline_at": duel.deadline_at,
         }
     if active_duel is None:
         active_duel = w.caravans.battle_view(actor_id, public_names)

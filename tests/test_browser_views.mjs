@@ -158,6 +158,12 @@ assert.doesNotMatch(map, /class="survey-journey"/);
 assert.match(map, /class="survey-player"/);
 assert.match(map, /data-ui="travel" data-target="riverwatch"/);
 assert.doesNotMatch(map, /travel-confirm-overlay/);
+const healthyState = state;
+state = {...state, player:{...state.player, hp:0, defeated_until:state.minute+50}};
+const incapacitatedMap = views.renderWorld();
+assert.match(incapacitatedMap, /class="survey-player incapacitated"/);
+assert.match(incapacitatedMap, /<title>Incapacitated<\/title>/);
+state = healthyState;
 const idle = state;
 // Selection, idle, moving and paused all use the same single toolbar slot
 // above the map viewport. Nothing is inserted ahead of the atlas.

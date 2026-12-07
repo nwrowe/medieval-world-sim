@@ -71,6 +71,7 @@ class GameSession:
         self._free_raids_after = 0
         self._interactive_raids_after = 0
         self._combat_rules_after = 0
+        self._combat_limits_after = 0
         self.event_times: dict[int, str] = {}
         if self.save_path.exists():
             self._load()
@@ -129,6 +130,7 @@ class GameSession:
             "caravan_free_raids_after": self._free_raids_after,
             "caravan_interactive_after": self._interactive_raids_after,
             "combat_rules_after": self._combat_rules_after,
+            "combat_limits_after": self._combat_limits_after,
             "records": self.records,
         }
 
@@ -185,14 +187,21 @@ class GameSession:
             if type(combat) is not int or not 0 <= combat <= len(data["records"]):
                 raise ValueError("Invalid combat cutover")
             self._combat_rules_after = combat
+            limits = data.get("combat_limits_after", len(data["records"]))
+            if type(limits) is not int or not 0 <= limits <= len(data["records"]):
+                raise ValueError("Invalid combat limits cutover")
+            self._combat_limits_after = limits
             for i, record in enumerate(data["records"]):
                 self.world.caravans.legacy_raid_stakes = i < cutoff
                 self.world.caravans.legacy_auto_raids = i < interactive
                 self.world.caravans.use_legacy_battle_rules(i < combat)
+                self.world.combat.legacy_combat_limits = i < limits
                 self._replay(record)
             self.world.caravans.legacy_raid_stakes = False
             self.world.caravans.legacy_auto_raids = False
             self.world.caravans.use_legacy_battle_rules(False)
+            self.world.combat.legacy_combat_limits = False
+            self.world.combat.command_time = None
             self.world.assert_invariants()
             self.records = data["records"]
             # Older local saves don't have a creation timestamp. Use their
@@ -224,7 +233,10 @@ class GameSession:
         except ValueError as exc:
             raise ValueError("Invalid event timestamp") from exc
         before = len(self.world.events)
-        if record.get("kind") == "advance" and set(record) == {
+        self.world.combat.command_time = round(timestamp.timestamp()*1000)
+        if record.get("kind") == "combat_clock" and set(record) == {"kind", "recorded_at"} and not self.world.combat.legacy_combat_limits:
+            self.world.combat.resolve_clock(self.world.combat.command_time)
+        elif record.get("kind") == "advance" and set(record) == {
                 "kind", "minutes", "recorded_at"}:
             self._advance_world(record["minutes"])
         elif record.get("kind") == "action":
@@ -255,8 +267,12 @@ class GameSession:
             raise ActionError("Save journal full; snapshotting is not implemented")
         snapshot = deepcopy(self.world.state)
         prior_events = len(self.world.events)
+        recorded_at = datetime.fromtimestamp(time.time(), timezone.utc).isoformat()
+        self.world.combat.command_time = round(datetime.fromisoformat(recorded_at).timestamp()*1000)
         try:
-            if record["kind"] == "advance":
+            if record["kind"] == "combat_clock":
+                result = self.world.combat.resolve_clock(self.world.combat.command_time)
+            elif record["kind"] == "advance":
                 result = self._advance_world(record["minutes"])
             else:
                 if record.get("name") == "flee_duel":
@@ -268,7 +284,7 @@ class GameSession:
                     # Store this exact roll in the journal before clearing it.
                     if record.get("name") != "flee_duel":
                         self.world._flee_success = None
-            stored_record = {**record, "recorded_at": datetime.now(timezone.utc).isoformat()}
+            stored_record = {**record, "recorded_at": recorded_at}
             if record.get("name") == "flee_duel":
                 stored_record["flee_success"] = bool(self.world._flee_success)
             self.records.append(stored_record)
@@ -285,9 +301,18 @@ class GameSession:
             self.world.state = snapshot
             self.world._flee_success = None
             raise
+        finally:
+            self.world.combat.command_time = None
+
+    def _tick_combat_clock(self):
+        if self.world is not None:
+            due = self.world.combat.next_deadline()
+            if due is not None and due <= int(time.time()*1000):
+                self._record({"kind":"combat_clock"})
 
     def action(self, name: str, params: dict, request_id: str) -> object:
         with self._lock:
+            self._tick_combat_clock()
             if name not in UI_ACTIONS:
                 raise ActionError("This action is not available in the web prototype")
             if not isinstance(params, dict) or not isinstance(request_id, str) or not (
@@ -312,10 +337,12 @@ class GameSession:
 
     def advance(self, minutes: int) -> None:
         with self._lock:
+            self._tick_combat_clock()
             self._record({"kind": "advance", "minutes": minutes})
 
     def snapshot(self) -> dict:
         with self._lock:
+            self._tick_combat_clock()
             result = world_snapshot(self.world, PLAYER_ID, self.name, self.npc_names,
                                   {PLAYER_ID: self.name}, self.event_times, False,
                                   age_days=max(0, (int(time.time()) - self.created_at) // 86400))

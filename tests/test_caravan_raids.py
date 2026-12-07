@@ -65,6 +65,12 @@ class CaravanRaidTests(unittest.TestCase):
             self.assertEqual(len(notices), int(id_ != "observer"))
             if battle_events:
                 self.assertTrue(battle_events[0]["actions"])
+                self.assertTrue(battle_events[0]["defense_succeeded"])
+                summary = battle_events[0]["notice_summary"]
+                self.assertIn("Successfully defended", summary)
+                self.assertIn("damage taken", summary)
+                self.assertIn("damage dealt", summary)
+                self.assertNotIn("stamina", summary)
                 self.assertTrue(any("Round 1" in a["text"] for a in battle_events[0]["actions"]))
                 self.assertEqual(battle_events[0], notices[0])
                 expected = [{k: hit[k] for k in ("damage", "remaining_hp", "max_hp")}

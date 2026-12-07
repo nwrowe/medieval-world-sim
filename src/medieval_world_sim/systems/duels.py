@@ -7,7 +7,8 @@ from ..errors import ActionError
 from .combat import DEFEAT_RECOVERY_MINUTES, GUARD_STAMINA, physical_impact
 
 MAGIC_STAMINA_COST = 6
-MAX_PVP_ROUNDS = 10
+MAX_PVP_ROUNDS = 10  # historical replay
+MAX_COMBAT_ROUNDS = 15
 
 def _who(actor):
     # Names are account metadata; project the marker into a display name later.
@@ -66,7 +67,7 @@ class DuelSystem:
         w._emit("duel_started", attacker_id, defender_id, entrance_cost)
         return {"opponent_id": defender_id, "stamina_spent": entrance_cost}
 
-    def _finish(self, duel, winner, loser, outcome: str) -> dict:
+    def _finish(self, duel, winner, loser, outcome: str, *, draw_reason=None) -> dict:
         w = self.world
         gold = 0
         war_honor_attacker = 0
@@ -113,6 +114,8 @@ class DuelSystem:
                   "gold": gold, "xp": xp, "rounds": duel.round, "log": list(duel.log),
                   "role": "attacker", "war_id": duel.war_id,
                   "war_honor": war_honor_attacker}
+        if draw_reason:
+            result["draw_reason"] = draw_reason
         w.state.last_duels[duel.attacker_id] = result
         defender = w.actors[duel.defender_id]
         if defender.kind == "human":
@@ -123,9 +126,18 @@ class DuelSystem:
                 "gold": gold, "xp": 0, "rounds": duel.round,
                 "log": list(duel.log), "role": "defender",
                 "war_id": duel.war_id, "war_honor": war_honor_defender,
+                **({"draw_reason": draw_reason} if draw_reason else {}),
             }
         del w.state.duels[duel.attacker_id]
         return result
+
+    def draw(self, duel, reason):
+        w = self.world
+        duel.log.append("Time expired. Both fighters withdraw." if reason == "timeout"
+                        else "Fifteen rounds completed. Both fighters withdraw.")
+        w._emit("duel_draw", duel.attacker_id, duel.defender_id, duel.round, reason)
+        return self._finish(duel, w.actors[duel.attacker_id], w.actors[duel.defender_id],
+                            "draw", draw_reason=reason)
 
     def turn(self, attacker_id: str, move: str, node_id: str) -> dict:
         w = self.world
@@ -195,6 +207,8 @@ class DuelSystem:
                 if damage and shown_region:
                     description += f" with {spell_weapon} to {_who(defender)} in the {shown_region.replace('_', ' ')}"
             description = f"{_who(attacker)} cast {node_id.split('.')[-1].replace('_', ' ')}: {description} ({stamina_spent} stamina)"
+        if duel.deadline_at is None:
+            duel.deadline_at = w.combat.deadline(90)
         duel.round += 1
         if move in ("strike", "fists", "dagger") or (move == "cast" and damage > 0):
             duel.first_attack = True
@@ -228,7 +242,10 @@ class DuelSystem:
         if attacker.hp == 0:
             return self._finish(duel, defender, attacker, "lost")
         # Bound PvP duel duration so neither party is held indefinitely.
-        if defender.kind == "human" and duel.round >= MAX_PVP_ROUNDS:
+        if not w.combat.legacy_combat_limits and duel.round >= MAX_COMBAT_ROUNDS:
+            self.draw(duel, "round_limit")
+            return dict(w.state.last_duels[attacker_id])
+        if w.combat.legacy_combat_limits and defender.kind == "human" and duel.round >= MAX_PVP_ROUNDS:
             duel.log.append("The tenth round ends in a draw. Both fighters withdraw.")
             w._emit("duel_draw", duel.attacker_id, duel.defender_id, duel.round)
             return self._finish(duel, attacker, defender, "draw")
@@ -257,6 +274,8 @@ class DuelSystem:
         roll = getattr(w, "_flee_success", None)
         if roll is None:
             roll = bool(secrets.randbits(1))
+        if duel.deadline_at is None:
+            duel.deadline_at = w.combat.deadline(90)
         duel.round += 1
         # Emit before the counterattack, preserving the event-count-seeded
         # combat rolls. Populate the hit list before this action commits.
@@ -298,7 +317,10 @@ class DuelSystem:
                 return self._finish(duel, defender, attacker, "lost")
             self._finish(duel, attacker, defender, "won")
             return dict(w.state.last_duels[actor_id])
-        if defender.kind == "human" and duel.round >= MAX_PVP_ROUNDS:
+        if not w.combat.legacy_combat_limits and duel.round >= MAX_COMBAT_ROUNDS:
+            self.draw(duel, "round_limit")
+            return dict(w.state.last_duels[actor_id])
+        if w.combat.legacy_combat_limits and defender.kind == "human" and duel.round >= MAX_PVP_ROUNDS:
             duel.log.append("The tenth round ends in a draw. Both fighters withdraw.")
             w._emit("duel_draw", duel.attacker_id, duel.defender_id, duel.round)
             self._finish(duel, attacker, defender, "draw")

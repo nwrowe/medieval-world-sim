@@ -114,6 +114,7 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         "caravan_player_battle": (
             f"{info.get('name')} · {'Raider' if info.get('side') == 'raid' else 'Defender'} · "
             + ("convoy defended" if info.get("survived") else "convoy seized")
+            + (" · draw: time expired" if info.get("draw_reason") == "timeout" else " · draw: round limit reached" if info.get("draw_reason") else "")
             + (" · you were defeated" if info.get("defeated") else "")
             + f" · {info.get('attackers')} raiders vs {info.get('escorts')} escorts and "
               f"{info.get('guards_before')} guards · {info.get('rounds')} rounds · "
@@ -195,7 +196,7 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         ),
         "duel_fled": "Attacker retreated from combat",
         "duel_defender_fled": "Defending player withdrew from combat",
-        "duel_draw": f"Combat ended in a draw after {info.get('round')} rounds",
+        "duel_draw": ("Combat ended in a draw · Time expired" if info.get("draw_reason") == "timeout" else f"Combat ended in a draw after {info.get('round')} rounds"),
         "spell_cast": f"Cast {info.get('node_id')}: {info.get('message')}",
         "city_contract_started": f"Started assignment {str(info.get('contract_id')).replace('_',' ')}",
         "city_contract_completed": (
@@ -216,10 +217,22 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         projected["damage_taken"] = info.get("taken", 0)
         projected["side"] = info.get("side", "escort")
         projected["defeated"] = info.get("defeated", False)
+        projected["draw_reason"] = info.get("draw_reason")
+        projected["defense_succeeded"] = (projected["side"] == "escort" and info.get("survived", False)
+                                           and not info.get("draw_reason"))
+        if projected["side"] == "escort":
+            outcome = "Draw" if projected["draw_reason"] else "Successfully defended" if projected["defense_succeeded"] else "Defense failed"
+            projected["notice_summary"] = (f'{info["name"]} · {outcome} · '
+                                           f'{info.get("taken",0)} damage taken · {info.get("damage",0)} damage dealt')
+            if projected["draw_reason"]:
+                projected["notice_summary"] += " · Time expired" if projected["draw_reason"] == "timeout" else " · Round limit reached"
         if event.kind == "caravan_player_battle" and info.get("side") == "raid":
             projected["raid_succeeded"] = not info["survived"] and not info.get("defeated") and not info.get("withdrawn")
             projected["notice_summary"] = (f'{info["name"]} · {info["gold"]}g earned'
                                            if projected["raid_succeeded"] else f'{info["name"]} · No spoils')
+            if projected["draw_reason"]:
+                projected["notice_summary"] = (f'{info["name"]} · ' +
+                    ("Time expired" if projected["draw_reason"] == "timeout" else "Round limit reached") + " · No spoils")
         def combatant(identifier):
             prefix = info.get("caravan_id", "") + ":"
             if identifier.startswith(prefix):

@@ -97,6 +97,9 @@ def _decode(value, depth=0):
             # Cosmetic-only addition; older verified checkpoints use lineage defaults.
             value = {**value, "values": {**value["values"], "appearance": {"tag": "dict", "items": []}}}
             present = expected
+        if cls is DuelState and present == expected - {"deadline_at"}:
+            value = {**value, "values": {**value["values"], "deadline_at": None}}
+            present = expected
         if cls is WorldState and expected - present <= {"caravan_escorts", "caravan_raid_results", "caravan_raid_orders",
                 "caravan_player_raid_results", "caravan_sides", "caravan_raid_cooldowns", "caravan_pvp_pairs", "caravan_battles", "caravan_delays"} and present <= expected:
             # Additive caravan schema migrations; no change to prior assets.

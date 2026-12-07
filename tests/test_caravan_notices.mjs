@@ -15,4 +15,6 @@ assert.notEqual(caravanNoticeKey({actor_id:"a"}), caravanNoticeKey({actor_id:"b"
 assert.notEqual(caravanNoticeKey({notice_scope:"old"}), caravanNoticeKey({notice_scope:"new"}));
 assert.deepEqual(caravanChronicleEvents([{id: 20}, delivery], notices), [{id:20}, delivery, battle]);
 assert.deepEqual(notices, [delivery, battle], "sorting does not mutate the supplied projection");
+assert.equal(caravanNoticeTitle({kind:"caravan_raid",defense_succeeded:true}),"Caravan defended");
+assert.equal(caravanNoticeTitle({kind:"caravan_player_battle",side:"raid",draw_reason:"timeout"}),"Caravan raid drawn");
 console.log("caravan notices: OK");

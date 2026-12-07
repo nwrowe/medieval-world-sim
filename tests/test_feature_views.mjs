@@ -1,6 +1,6 @@
 /* Pure view-module checks; no DOM, network or browser globals required. */
 import assert from "node:assert/strict";
-import { createCommunityViews } from "../src/medieval_world_sim/web/static/community-views.mjs";
+import { createCommunityViews, beforeCombatCounter, combatTimeRemaining } from "../src/medieval_world_sim/web/static/community-views.mjs";
 import { createCityViews } from "../src/medieval_world_sim/web/static/city-views.mjs";
 import { groupCombatChronicle, groupChronicle } from "../src/medieval_world_sim/web/static/chronicle-views.mjs";
 import { createCharacterViews } from "../src/medieval_world_sim/web/static/character-views.mjs";
@@ -133,6 +133,19 @@ assert.doesNotMatch(liveSearch, /To attack, be in the same city/);
 query = "";
 assert.match(community.renderTrade(), /Propose a trade/);
 assert.match(community.renderDuel(), /No active duel/);
+assert.equal(combatTimeRemaining(90000,0),"1:30");
+assert.equal(combatTimeRemaining(180000,1),"3:00");
+assert.equal(combatTimeRemaining(500,1500),"0:00");
+const afterStrike = {...state,player:{...state.player,hp:20},duel:{
+  role:"attacker",round:1,opponent_id:"player:bob",opponent_hp:16,opponent_max_hp:24,
+  report_log:["Round 1: [[player:alice]] (Sword) hit [[player:bob]] in the head for 4 damage. [[player:bob]] (Fists) hit [[player:alice]] in the chest for 4 damage."],
+  impacts:[{attacker:"player:alice",target:"player:bob",damage:4},{attacker:"player:bob",target:"player:alice",damage:4}]}};
+const staged = beforeCombatCounter(state,afterStrike,"duel_turn");
+assert.equal(staged.player.hp,24);
+assert.equal(staged.duel.opponent_hp,16);
+assert.equal(staged.duel.impacts.length,1);
+assert.doesNotMatch(staged.duel.report_log[0],/Fists/);
+assert.equal(afterStrike.player.hp,20,"authoritative snapshot unchanged");
 const beforeCombat = state;
 state = { ...state, player: { ...state.player, mana: 8, max_mana: 10 },
   combat_moves: [{ move: "strike", label: "Sword", stamina: 4, available: true }],

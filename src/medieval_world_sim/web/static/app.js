@@ -1,6 +1,6 @@
 import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,prewarmCombatPortrait,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
-import { createCommunityViews } from "/community-views.mjs";
+import { createCommunityViews, beforeCombatCounter, combatTimeRemaining } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
 import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey } from "/world-views.mjs";
 import { installMapDrag } from "/map-interactions.mjs";
@@ -82,6 +82,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let duelPreviewTarget = null;
   let caravanRaidTarget = null;
   let combatMarkup = null;
+  let combatPresentation = null;
+  let combatExpiryRefresh = false;
+  let combatExpiryRetryAt = 0;
   let lineageCatalog = [];
   let tab = "character";
   const pageHistory = [];
@@ -104,7 +107,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   applyTheme();
   function combatNavigationLocked() {
-    return Boolean(state && state.duel && state.duel.attack_started);
+    return Boolean((combatPresentation || state)?.duel?.attack_started);
   }
   function navigateTo(nextTab) {
     if (combatNavigationLocked() && nextTab !== "duel") return;
@@ -457,10 +460,15 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     caravanReadMemory.set(key, id);
     try { localStorage.setItem(key, String(id)); } catch {}
     refreshCaravanNotices();
+    if (first.side === "raid" && first.kind === "caravan_player_battle" && !first.raid_succeeded && !state.duel) {
+      navigateTo("world");
+      duelPreviewTarget = null;
+      render();
+    }
   }
   function refreshCaravanNotices() {
     const slot = root.querySelector(".caravan-notice-slot");
-    if (!slot || !state?.started) return;
+    if (!slot || !state?.started || combatPresentation) return;
     const unread = unreadCaravanNotices(state.caravan_notices, caravanReadMarker());
     const notice = unread[0];
     if (!notice) { slot.replaceChildren(); delete slot.dataset.noticeKey; return; }
@@ -469,7 +477,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
 
     slot.dataset.noticeKey = viewKey;
     const battle = ["caravan_raid","caravan_player_battle"].includes(notice.kind);
-    const tone = notice.raid_succeeded ? "success" : battle || notice.kind === "caravan_escort_failed" ? "danger" :
+    const tone = notice.draw_reason ? "neutral" : notice.raid_succeeded || notice.defense_succeeded ? "success" : battle || notice.kind === "caravan_escort_failed" ? "danger" :
       notice.kind === "caravan_escort_completed" ? "success" : "neutral";
     slot.innerHTML = '<aside class="caravan-notice ' + tone + '" aria-label="Caravan notice">' +
       '<div class="caravan-notice-heading" role="status"><span>' + esc(caravanNoticeTitle(notice)) +
@@ -614,6 +622,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   async function send(path, body, success = "Action complete") {
     if (pending) return;
     pending = true;
+    const combatAction = path === "/api/action" && ["engage_duel","duel_turn","caravan_raid_turn"].includes(body?.action);
+    const priorCombat = combatAction ? {...state, player:{...state.player}, duel:state.duel, users:state.users} : null;
+    // Freeze the displayed round until the authoritative response arrives,
+    // including any SSE packet that races ahead of the HTTP response.
+    if (combatAction) combatPresentation = priorCombat;
     mapMutation++;
     const journeyCommand = path === "/api/action" &&
       ["explore_hex", "travel", "stop_travel", "resume_travel", "cancel_travel", "escort_caravan", "abandon_escort", "raid_caravan", "abandon_raid"].includes(body?.action);
@@ -652,6 +665,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         tab = "duel";
         if (body.action === "engage_duel") duelPreviewTarget = null;
       }
+      if (combatAction) {
+        combatPresentation = beforeCombatCounter(priorCombat, state);
+        if (combatPresentation) {
+          render();
+          await new Promise(resolve => setTimeout(resolve, 750));
+        }
+        combatPresentation = null;
+      }
       if (body && body.action === "practice_magic" && result.result) {
         latestPractice = { ...result.result, nodeId: body.params.node_id };
         tab = "magic";
@@ -673,6 +694,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     } catch (error) {
       notify(error.message, true);
     } finally {
+      combatPresentation = null;
       pending = false;
       render();
     }
@@ -1120,7 +1142,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<span>' + esc(entry.title) + '</span></button>';
   }
   function shell() {
-    const p = state.player;
+    const p = (combatPresentation || state).player;
     const location = (state.cities || []).find(c => c.id === p.city);
     const goalCity = (state.cities || []).find(c => c.id === p.destination);
     const inWilderness = Boolean(state.world_map?.in_wilderness);
@@ -1348,13 +1370,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let combatProfileId = null;
   const { renderPeople, renderProfile, renderTrade, renderDuel } =
     createCommunityViews({
-      getState: () => state,
+      getState: () => combatPresentation || state,
       getPeopleQuery: () => peopleQuery,
       getSearchScope: () => searchScope,
       getDuelPreviewTarget: () => duelPreviewTarget,
       getCaravanRaidTarget: () => caravanRaidTarget,
       getCombatLogOrder: () => {
-        if (state.duel) { finishedCombatOrder = "oldest"; return liveCombatOrder; }
+        if ((combatPresentation || state).duel) { finishedCombatOrder = "oldest"; return liveCombatOrder; }
         return finishedCombatOrder;
       },
       getCombatProfileId: () => combatProfileId,
@@ -1699,6 +1721,37 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       suggestions.hidden = nextSuggestions.hidden;
     }
   }
+  function refreshPlayerMarkerStatus() {
+    const marker = root.querySelector(".survey-player");
+    if (!marker || !state?.player) return;
+    const incapacitated = state.player.hp <= 0 || state.player.defeated_until > state.minute;
+    marker.classList.toggle("incapacitated", incapacitated);
+    const title = marker.querySelector("title");
+    if (title) title.textContent = incapacitated ? "Incapacitated" : "Your current position";
+  }
+  async function updateCombatTimer() {
+    const active = (combatPresentation || state)?.duel;
+    const deadline = active?.deadline_at;
+    if (!Number.isFinite(deadline)) return;
+    const now = Date.now();
+    const label = root.querySelector("[data-combat-deadline]");
+    if (label) {
+      label.textContent = combatTimeRemaining(deadline, now);
+      label.dataset.expired = String(now >= deadline);
+    }
+    if (now < deadline || pending || combatExpiryRefresh || now < combatExpiryRetryAt || !state?.started) return;
+    combatExpiryRefresh = true;
+    combatExpiryRetryAt = now + 1000;
+    try {
+      const latest = await request("/api/state");
+      if (state?.started && latest?.started && latest.actor_id === state.actor_id &&
+          (latest.activity_revision || 0) >= (state.activity_revision || 0)) {
+        state = latest;
+        render();
+      }
+    } catch { /* The next tick retries once the connection returns. */ }
+    finally { combatExpiryRefresh = false; }
+  }
   function refreshLiveSurfaces() {
     if (!state || !state.started) return;
     observeDefensiveHits();
@@ -1706,7 +1759,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const strip = document.querySelector(".activity-strip");
     if (strip) refreshActivityStrip(strip);
     // Pushed clock ticks also change the health, stamina and mana values.
-    const p = state.player;
+    const p = (combatPresentation || state).player;
+    refreshPlayerMarkerStatus();
     for (const [kind, label, value, maximum, next] of [
       ["health", "Life", p.hp, p.max_hp, p.health_next_sim_seconds],
       ["stamina", "Stamina", p.stamina, p.max_stamina, p.stamina_next_sim_seconds],
@@ -1756,6 +1810,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           replaceCharacterMarkup(content, markup);
           combatMarkup = markup;
         }
+        updateCombatTimer();
       }
     }
     if (tab === "people") {
@@ -1783,7 +1838,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const header = document.querySelector(".statbar");
     if (header) {
       refreshVital(header.querySelector(".vital-health"), "Life",
-                   state.player.hp, state.player.max_hp, "health",
+                   (combatPresentation || state).player.hp, (combatPresentation || state).player.max_hp, "health",
                    state.player.health_next_sim_seconds);
       refreshVital(header.querySelector(".vital-stamina"), "Stamina",
                    state.player.stamina, state.player.max_stamina, "stamina",
@@ -1960,6 +2015,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
     }
     refreshCaravanNotices();
+    updateCombatTimer();
     const map = root.querySelector(".terrain-map-scroll");
     if (map && state && state.world_map) {
       refreshMapMotion();
@@ -3116,6 +3172,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   load();
   requestAnimationFrame(animateMapFrame);
   setInterval(checkServerConnection, 5000);
+  setInterval(updateCombatTimer, 250);
   window.addEventListener("online", checkServerConnection);
   document.addEventListener("visibilitychange", () => {
     observeDefensiveHits();

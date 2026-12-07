@@ -264,6 +264,7 @@ class DuelState:
     log: list[str] = field(default_factory=list)
     war_id: str | None = None
     assistants: list[str] = field(default_factory=list)
+    deadline_at: int | None = None
 
 
 @dataclass(frozen=True)

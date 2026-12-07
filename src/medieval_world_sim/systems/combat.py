@@ -64,6 +64,38 @@ class CombatSystem:
     def __init__(self, world):
         self.world = world
         self.legacy_global_armor = False
+        # Trusted adapter command timestamps (Unix milliseconds). Stored
+        # deadlines and clock-only journal records make replay deterministic.
+        self.legacy_combat_limits = False
+        self.command_time = None
+
+    def deadline(self, seconds):
+        return (self.command_time + seconds * 1000
+                if not self.legacy_combat_limits and self.command_time is not None else None)
+
+    def next_deadline(self):
+        if self.legacy_combat_limits:
+            return None
+        deadlines = [d.deadline_at for d in self.world.state.duels.values() if d.round]
+        deadlines += [b.get("deadline_at") for b in self.world.state.caravan_battles.values()]
+        return min((d if d is not None else 0 for d in deadlines), default=None)
+
+    def resolve_clock(self, now):
+        if self.legacy_combat_limits:
+            return
+        w = self.world
+        for duel in list(w.state.duels.values()):
+            if not duel.round:
+                continue
+            if duel.deadline_at is None:
+                duel.deadline_at = now + 90_000
+            elif duel.deadline_at <= now:
+                w.duel_system.draw(duel, "timeout")
+        for battle in list(w.state.caravan_battles.values()):
+            if battle.get("deadline_at") is None:
+                battle["deadline_at"] = now + 180_000
+            elif battle["deadline_at"] <= now:
+                w.caravans.finish_draw(battle, "timeout")
 
     def region_for(self, attacker, target, round_number):
         return impact_region(attacker, target, round_number, self.legacy_global_armor)

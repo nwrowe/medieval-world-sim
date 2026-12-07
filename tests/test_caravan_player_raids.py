@@ -290,6 +290,43 @@ class PlayerRaidTests(unittest.TestCase):
         self.assertFalse(w.state.caravan_battles)
         w.assert_invariants()
 
+    def test_wall_clock_raid_draw_releases_caravan_and_preserves_gold(self):
+        w,c = self.setup_world()
+        w.escort_caravan("d",c["id"])
+        w.raid_caravan("a",c["id"])
+        w.combat.command_time = 1_000_000
+        w.advance(c["raid"]["meet_minutes"])
+        battle = w.caravans.battle_for("a")
+        self.assertEqual(battle["deadline_at"],1_180_000)
+        start_gold = w.total_gold
+        initial = w.caravans._battle_trip(battle).position(w.minute)
+        w.combat.resolve_clock(1_179_999)
+        self.assertIsNotNone(w.caravans.battle_for("a"))
+        w.advance(30)
+        w.combat.resolve_clock(1_180_000)
+        self.assertIsNone(w.caravans.battle_for("a"))
+        self.assertEqual(w.state.last_duels["a"]["outcome"],"draw")
+        self.assertEqual(w.state.last_duels["a"]["draw_reason"],"timeout")
+        self.assertEqual(w.state.last_duels["a"]["gold"],0)
+        self.assertEqual(w.total_gold,start_gold)
+        trip = w.caravans._trip_for(w.state.caravan_escorts["d"])
+        self.assertEqual(trip.position(w.minute),initial)
+        self.assertEqual(w.state.caravan_escorts["d"].phase,"escorting")
+        w.assert_invariants()
+
+    def test_fifteen_rounds_against_one_guard_draw(self):
+        w,c = self.setup_world()
+        w.raid_caravan("a",c["id"])
+        w.advance(c["raid"]["meet_minutes"])
+        battle = w.caravans.battle_for("a")
+        target = next(iter(battle["guards"]))
+        with patch.object(w.combat,"_duel_rolls",return_value=(0,99,100)):
+            for n in range(15):
+                result = w.caravan_raid_turn("a",target,"fists","")
+                self.assertEqual(result["outcome"],"draw" if n==14 else "ongoing")
+        self.assertEqual(w.state.last_duels["a"]["draw_reason"],"round_limit")
+        self.assertFalse(w.state.caravan_battles)
+
     def test_historical_timed_battle_still_replays(self):
         w,c = self.setup_world()
         w.caravans.use_legacy_battle_rules(True)
@@ -371,6 +408,40 @@ class PlayerRaidTests(unittest.TestCase):
             self.assertEqual([e.data for e in game.world.events if e.kind=="caravan_player_battle"],reports)
             self.assertIsNone(game.snapshot(aid)["world_map"]["raid"])
             game.close()
+
+    def test_offline_live_clock_expires_raid_at_three_minutes_and_replays(self):
+        with TemporaryDirectory() as tmp:
+            db=Path(tmp)/"live-raid.sqlite"
+            start=2_000_000_000
+            opts=dict(require_invites=False,dev_fast_forward=True,dev_travel_seconds=True,dev_live_caravans=True)
+            with patch("medieval_world_sim.web.multiplayer.time.time",return_value=start):
+                game=MultiplayerGame(db,**opts)
+                aid=game.register("raider","secure passphrase 123","Raid Test")
+                for i in range(12):
+                    c=next((c for c in game.world.caravans.visible(game.world.actors[aid]) if c["raid"]),None)
+                    if c: break
+                    game.advance(aid,10,f"wait-{i}")
+                self.assertIsNotNone(c)
+                game.action(aid,"raid_caravan",{"caravan_id":c["id"]},"commit")
+                game.advance(aid,c["raid"]["meet_minutes"],"battle")
+                battle=game.world.caravans.battle_for(aid)
+                self.assertEqual(battle["deadline_at"],(start+180)*1000)
+                minute=game.world.minute
+            with patch("medieval_world_sim.web.multiplayer.time.time",return_value=start+185):
+                snapshot=game.snapshot(aid)
+                self.assertEqual(snapshot["last_duel"]["outcome"],"draw")
+                self.assertEqual(snapshot["last_duel"]["draw_reason"],"timeout")
+                self.assertEqual(snapshot["minute"],minute+185)
+                delay=game.world.state.caravan_delays.get(c["id"])
+                if delay:
+                    self.assertEqual(delay[1]-delay[0],180)
+                notice=next(n for n in snapshot["caravan_notices"] if n["kind"]=="caravan_player_battle")
+                self.assertIn("Time expired",notice["notice_summary"])
+                game.db.execute("DELETE FROM world_checkpoints")
+                game.close()
+                game=MultiplayerGame(db,**opts)
+                self.assertEqual(game.snapshot(aid)["last_duel"]["draw_reason"],"timeout")
+                game.close()
 
     def test_upgrade_keeps_existing_timed_raid_open(self):
         with TemporaryDirectory() as tmp:

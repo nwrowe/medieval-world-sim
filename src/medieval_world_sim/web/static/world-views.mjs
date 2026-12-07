@@ -419,8 +419,9 @@ export function createWorldViews(ctx) {
       // and hit testing clear. The group opacity is composited only once.
       '<g class="survey-remembered" fill="#263840" opacity=".64" filter="url(#map-remembered-soft-edge)" mask="url(#map-continuous-sight)" pointer-events="none">'+remembered+'</g>' +
       outline + '<g class="survey-caravans">' + renderCaravanMarkers() + '</g>' +
-      '<g class="survey-player" transform="'+mapMarkerTransform(atlas)+'">'+
-      mapSymbol("player")+'<title>Your current position</title></g></svg>';
+      '<g class="survey-player' + (ctx.getState().player.hp <= 0 || ctx.getState().player.defeated_until > ctx.getState().minute ? ' incapacitated' : '') +
+      '" transform="'+mapMarkerTransform(atlas)+'">'+
+      mapSymbol("player")+'<title>' + (ctx.getState().player.hp <= 0 || ctx.getState().player.defeated_until > ctx.getState().minute ? 'Incapacitated' : 'Your current position') + '</title></g></svg>';
     return '<section class="terrain-atlas" aria-label="Oathmere exploration map">' +
       '<div class="terrain-map-toolbar">' +
       '<div class="map-journey-slot" aria-label="Journey controls" data-escort-phase="'+
