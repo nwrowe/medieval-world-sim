@@ -42,12 +42,15 @@ ASSETS = {
     "/character-renderer/shared-skin.mjs": ("character-renderer/shared-skin.mjs", "application/javascript; charset=utf-8"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+    "/defensive-hits.mjs": ("defensive-hits.mjs", "application/javascript; charset=utf-8"),
+    "/caravan-notices.mjs": ("caravan-notices.mjs", "application/javascript; charset=utf-8"),
     "/chronicle-views.mjs": ("chronicle-views.mjs", "application/javascript; charset=utf-8"),
     "/live-transitions.mjs": ("live-transitions.mjs", "application/javascript; charset=utf-8"),
     "/activity-state.mjs": ("activity-state.mjs", "application/javascript; charset=utf-8"),
     "/economy-views.mjs": ("economy-views.mjs", "application/javascript; charset=utf-8"),
     "/economy-actions.mjs": ("economy-actions.mjs", "application/javascript; charset=utf-8"),
     "/wilderness-views.mjs": ("wilderness-views.mjs", "application/javascript; charset=utf-8"),
+    "/map-terrain-worker.mjs": ("map-terrain-worker.mjs", "application/javascript; charset=utf-8"),
     "/map-terrain.mjs": ("map-terrain.mjs", "application/javascript; charset=utf-8"),
     "/map-interactions.mjs": ("map-interactions.mjs", "application/javascript; charset=utf-8"),
     "/world-views.mjs": ("world-views.mjs", "application/javascript; charset=utf-8"),
@@ -126,7 +129,7 @@ class GameHandler(BaseHTTPRequestHandler):
         # iframe. Its ancestor chain may include changing Google domains, so
         # iframe support must be an explicit local-only opt-in.
         csp = ("default-src 'self'; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
-               "connect-src 'self'; img-src 'self' data:; object-src 'none'; "
+               "connect-src 'self'; worker-src 'self'; img-src 'self' data:; object-src 'none'; "
                "base-uri 'none'")
         if not self.server.colab_preview:
             csp += "; frame-ancestors 'none'"
@@ -529,6 +532,8 @@ def main(argv=None):
                         help="LOCAL TEST ONLY: one game minute per real second; with fast-forward, live time runs during journeys")
     parser.add_argument("--dev-fast-forward", action="store_true",
                         help="UNSAFE for public use: allow users to advance shared time manually")
+    parser.add_argument("--dev-live-caravans", action="store_true",
+                        help="LOCAL TEST ONLY: keep the accelerated clock moving while idle, with both development clock flags")
     parser.add_argument("--no-npcs", action="store_true",
                         help="Pause autonomous NPC decisions in multiplayer (existing world/NPCs remain)")
     parser.add_argument("--access-token", default=None,
@@ -540,6 +545,8 @@ def main(argv=None):
     parser.add_argument("--email-auth", action="store_true",
                         help="Enable verified email signup/recovery with configured SMTP (localhost)")
     args = parser.parse_args(argv)
+    if args.dev_live_caravans and not (args.dev_fast_forward and args.dev_seconds_travel):
+        parser.error("--dev-live-caravans requires --dev-fast-forward and --dev-seconds-travel")
     preview_dir = None
     delivery = None
     if args.onboarding_preview:
@@ -582,6 +589,7 @@ def main(argv=None):
             args.multiplayer_db, require_invites=not args.dev_open_registration,
             dev_fast_forward=args.dev_fast_forward,
             dev_travel_seconds=args.dev_seconds_travel,
+            dev_live_caravans=args.dev_live_caravans,
             npc_enabled=not args.no_npcs)
         try:
             if args.issue_invites:

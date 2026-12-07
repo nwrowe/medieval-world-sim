@@ -53,7 +53,7 @@ class MultiplayerDuelTests(unittest.TestCase):
         self.assertEqual(att["role"], "attacker")
         self.assertEqual(deff["role"], "defender")
         self.assertEqual(deff["opponent_id"], self.alice)
-        self.assertEqual(deff["max_rounds"], 10)
+        self.assertEqual(deff["max_rounds"], 15)
         with self.assertRaises(ActionError):
             self.command(self.bob, "duel_turn",
                          {"move": "strike", "node_id": ""}, "forged-defender-turn")
@@ -92,19 +92,49 @@ class MultiplayerDuelTests(unittest.TestCase):
                          "opponent_fled")
         self.game.world.assert_invariants()
 
-    def test_tenth_round_draw_no_gold_hospital_or_infinite_encounter(self):
+    def test_exact_private_defensive_hits_for_duel_and_failed_escape(self):
+        self.begin()
+        bob = self.game.world.actors[self.bob]
+        before = bob.hp
+        self.command(self.alice, "duel_turn", {"move": "fists", "node_id": ""}, "damage-1")
+        actual = bob.hp
+        self.assertLess(actual, before)
+        expected = [{"damage": before - actual, "remaining_hp": actual, "max_hp": bob.max_hp}]
+        for projection in (self.game.snapshot(self.bob), self.game.social_snapshot(self.bob)):
+            hit = next(e for e in projection["events"] if e["kind"] == "duel_round")
+            self.assertEqual(hit["defensive_hits"], expected)
+        for player in (self.alice, self.carol):
+            self.assertFalse(any(e.get("defensive_hits") for e in self.game.snapshot(player)["events"]))
+        self.command(self.alice, "duel_turn", {"move": "guard", "node_id": ""}, "guard")
+        self.assertNotIn("defensive_hits", next(e for e in self.game.snapshot(self.bob)["events"]
+                                                  if e["kind"] == "duel_round"))
+        before = bob.hp
+        with patch("medieval_world_sim.web.multiplayer.secrets.randbits", return_value=0):
+            self.command(self.bob, "flee_duel", {}, "failed-escape")
+        actual = bob.hp
+        self.assertLess(actual, before)
+        hit = next(e for e in self.game.snapshot(self.bob)["events"] if e["kind"] == "duel_flee_attempt")
+        self.assertEqual(hit["defensive_hits"], [{"damage": before - actual,
+                                                   "remaining_hp": actual, "max_hp": bob.max_hp}])
+        self.game.create_checkpoint()
+        self.game.close()
+        self.game = MultiplayerGame(self.path, require_invites=False, dev_fast_forward=True)
+        restored = next(e for e in self.game.snapshot(self.bob)["events"] if e["kind"] == "duel_flee_attempt")
+        self.assertEqual(restored["defensive_hits"], hit["defensive_hits"])
+
+    def test_fifteenth_round_draw_no_gold_hospital_or_infinite_encounter(self):
         before = self.game.world.total_gold
         self.begin()
-        for n in range(1, 11):
+        for n in range(1, 16):
             answer = self.command(
                 self.alice, "duel_turn", {"move": "guard", "node_id": ""},
                 f"defensive-round-{n}")
-            if n < 10:
+            if n < 15:
                 self.assertEqual(answer["outcome"], "ongoing")
                 self.assertEqual(answer["round"], n)
             else:
                 self.assertEqual(answer["outcome"], "draw")
-                self.assertEqual(answer["rounds"], 10)
+                self.assertEqual(answer["rounds"], 15)
                 self.assertEqual(answer["gold"], 0)
         for player in (self.alice, self.bob):
             snapshot = self.game.snapshot(player)
@@ -112,19 +142,41 @@ class MultiplayerDuelTests(unittest.TestCase):
             self.assertIsNone(snapshot["duel"])
             self.assertIsNone(snapshot["player"]["defeated_until"])
             self.assertGreater(snapshot["player"]["hp"], 0)
-        self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"], 80)
+        self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"], 70)
         self.assertEqual(self.game.snapshot(self.bob)["player"]["stamina"], 100)
         self.assertEqual(self.game.world.total_gold, before)
         self.assertEqual(len([event for event in self.game.world.events
                              if event.kind == "duel_draw"]), 1)
         with self.assertRaises(ActionError):
             self.command(self.alice, "duel_turn",
-                         {"move": "guard", "node_id": ""}, "round-eleven")
+                         {"move": "guard", "node_id": ""}, "round-sixteen")
         self.game.close()
         self.game = MultiplayerGame(self.path, require_invites=False, dev_fast_forward=True)
-        self.assertEqual(self.game.snapshot(self.alice)["last_duel"]["rounds"], 10)
+        self.assertEqual(self.game.snapshot(self.alice)["last_duel"]["rounds"], 15)
         self.assertEqual(self.game.snapshot(self.bob)["last_duel"]["outcome"], "draw")
         self.game.world.assert_invariants()
+
+    def test_wall_clock_draw_replays_without_world_advance(self):
+        self.begin()
+        self.assertIsNone(self.game.snapshot(self.alice)["duel"]["deadline_at"])
+        with patch("medieval_world_sim.web.multiplayer.time.time", return_value=2_000_000_000):
+            self.command(self.alice,"duel_turn",{"move":"guard","node_id":""},"opening")
+            deadline = self.game.snapshot(self.alice)["duel"]["deadline_at"]
+            self.assertEqual(deadline,2_000_000_090_000)
+        minute = self.game.world.minute
+        with patch("medieval_world_sim.web.multiplayer.time.time", return_value=2_000_000_089):
+            self.assertIsNotNone(self.game.snapshot(self.alice)["duel"])
+        with patch("medieval_world_sim.web.multiplayer.time.time", return_value=2_000_000_090):
+            result = self.game.snapshot(self.alice)
+            self.assertIsNone(result["duel"])
+            self.assertEqual(result["last_duel"]["outcome"],"draw")
+            self.assertEqual(result["last_duel"]["draw_reason"],"timeout")
+            self.assertEqual(self.game.world.minute,minute)
+            self.assertEqual(self.game.snapshot(self.bob)["last_duel"]["outcome"],"draw")
+        self.game.db.execute("DELETE FROM world_checkpoints")
+        self.game.close()
+        self.game = MultiplayerGame(self.path,require_invites=False,dev_fast_forward=True)
+        self.assertEqual(self.game.snapshot(self.alice)["last_duel"]["draw_reason"],"timeout")
 
     def test_full_duel_can_finish_with_victory_loot_and_hospitalization(self):
         start_gold = self.game.world.total_gold

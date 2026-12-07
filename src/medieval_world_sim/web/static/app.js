@@ -1,13 +1,15 @@
-import {registerCharacterElement,restoreCharacterElement,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
+import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,prewarmCombatPortrait,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
-import { createCommunityViews } from "/community-views.mjs";
+import { createCommunityViews, beforeCombatCounter, combatTimeRemaining } from "/community-views.mjs";
 import { createCityViews } from "/city-views.mjs";
-import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform } from "/world-views.mjs";
+import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey } from "/world-views.mjs";
 import { installMapDrag } from "/map-interactions.mjs";
 import { createWildernessViews } from "/wilderness-views.mjs";
 import { createEconomyViews } from "/economy-views.mjs";
 import { createEconomyActions } from "/economy-actions.mjs";
-import { groupCombatChronicle } from "/chronicle-views.mjs";
+import { groupChronicle } from "/chronicle-views.mjs";
+import { createDefensiveHitPlayback } from "/defensive-hits.mjs";
+import { caravanNoticeTitle, unreadCaravanNotices, caravanChronicleEvents, caravanNoticeKey } from "/caravan-notices.mjs";
 import { travelJustArrived, activeCourseEnded } from "/live-transitions.mjs";
 import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
 
@@ -60,6 +62,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     { id: "companies", icon: "⚒", title: "Companies", onlyCity: "crownreach" },
     { id: "job", icon: "▣", title: "Occupation" },
     { id: "mercenary", icon: "⚔", title: "Mercenary Jobs" },
+    { id: "caravan-contracts", icon: "♞", title: "Caravan Contracts" },
     { id: "church", icon: "✝", title: "Church" },
     { id: "armory", icon: "⚒", title: "Armory", onlyCity: "crownreach" },
     { id: "harbor", icon: "⚓", title: "Harbor", onlyCity: "crownreach" },
@@ -78,6 +81,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   ];
   let state = null;
   let duelPreviewTarget = null;
+  let caravanRaidTarget = null;
+  let combatMarkup = null;
+  let combatPresentation = null;
+  let combatExpiryRefresh = false;
+  let combatExpiryRetryAt = 0;
   let lineageCatalog = [];
   let tab = "character";
   const pageHistory = [];
@@ -100,7 +108,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   applyTheme();
   function combatNavigationLocked() {
-    return Boolean(state && state.duel && state.duel.attack_started);
+    return Boolean((combatPresentation || state)?.duel?.attack_started);
   }
   function navigateTo(nextTab) {
     if (combatNavigationLocked() && nextTab !== "duel") return;
@@ -137,6 +145,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let mapZoom = 2.5;
   let forceMapCenter = false;
   let mapFollowPlayer = true;
+  let selectedCaravanId = null;
+  let caravanRefreshPending = false;
+  let caravanClickHeld = false;
   const mapDrag = installMapDrag(root, window, () => { mapFollowPlayer = false; });
   let mapPollBusy = false;
   let mapMutation = 0;
@@ -155,6 +166,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let chronicleQuery = "";
   let chronicleVisibleCount = 50;
   const chronicleOpenEncounters = new Set();
+  let renderedChronicleNotices = null;
   let renderedChronicleEvents = null;
   let renderedChronicleFilterKey = "";
   let chatOpen = false;
@@ -296,6 +308,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function timerEndMs(simSeconds) {
     if (!secureWorldClock || !state || state.next_world_tick_seconds == null)
       return 0;
+    // Use the raw authoritative map clock, not its smoothed prediction.
+    const clock = state.map_clock;
+    if (clock && clock.minute === state.minute) {
+      return Date.now() + (simSeconds / 60) * clock.tick_ms - clock.elapsed_ms - Math.max(0, performance.now() - clock.receivedAt);
+    }
     // Use one wall-clock deadline anchored to the authoritative snapshot.
     // Never subtract elapsed time once here and again while rebuilding chips.
     const secondsPerMinute = state.dev_travel_seconds ? 1 : 60;
@@ -320,12 +337,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       const seconds = Number(item.dataset.timerEnd) > 0 ?
         (Number(item.dataset.timerEnd) - Date.now()) / 1000 :
         Number(item.dataset.timerFixed);
-      const remaining = fullCountdown(seconds);
+      const waitingForServer = ["hospital", "caravan-contract"].includes(item.dataset.activityKey);
+      const displaySeconds = waitingForServer ? Math.max(1, seconds) : seconds;
+      const remaining = fullCountdown(displaySeconds);
       item.dataset.hoverText = item.dataset.timerLabel + remaining;
       const readout = item.querySelector("[data-timer-display]");
       if (readout) readout.textContent = remaining;
-      if (readout && ["university", "hospital"].includes(item.dataset.activityKey))
-        readout.textContent = compactWallTime(seconds);
+      if (readout && ["university", "hospital", "caravan-contract"].includes(item.dataset.activityKey))
+        readout.textContent = compactWallTime(displaySeconds);
       if (seconds <= 0 && item.dataset.activityKey === "civic-shift") {
         item.remove();
         if (state) state.active_contract = null;
@@ -363,7 +382,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function isPersonalBusy() {
     return pending || !state || !state.started || state.player.hp <= 0 ||
-      state.player.defeated_until != null || Boolean(state.duel);
+      state.player.defeated_until != null || Boolean(state.duel) || state.world_map?.escort?.phase === "fighting";
   }
   function isBusy() { return isPersonalBusy() || Boolean(state?.player?.destination); }
   function button(text, attrs = "", variant = "") {
@@ -390,6 +409,96 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     alert.textContent = message;
     document.body.appendChild(alert);
     setTimeout(() => { if (alert.isConnected) alert.remove(); }, 4300);
+  }
+  // A notice is acknowledged explicitly, never by rendering or by a timer.
+  const caravanReadMemory = new Map();
+  let defensiveHitStartedAt = 0;
+  const defensivePlayback = createDefensiveHitPlayback({onChange: showDefensiveHit});
+  function observeDefensiveHits() {
+    if (!state?.started || offline || authNeeded) {
+      defensivePlayback.reset();
+      return;
+    }
+    defensivePlayback.observe(caravanNoticeKey(state),
+      caravanChronicleEvents(state.events, state.caravan_notices),
+      document.visibilityState !== "hidden");
+  }
+  function showDefensiveHit(hit) {
+    defensiveHitStartedAt = hit ? performance.now() : 0;
+    const vital = root.querySelector(".vital-health");
+    if (!vital || !state?.started) return;
+    // Re-render only the caption/meter, not the header or tooltip.
+    refreshVital(vital, "Life", state.player.hp, state.player.max_hp,
+      "health", state.player.health_next_sim_seconds);
+    vital.classList.remove("defensive-impact");
+    vital.style.removeProperty("animation-delay");
+    if (hit) {
+      void vital.offsetWidth;
+      vital.classList.add("defensive-impact");
+    }
+  }
+  function paintDefensiveHit(vital) {
+    if (!vital) return;
+    const hit = defensivePlayback.current;
+    let badge = vital.querySelector(".defensive-hit-value");
+    if (!hit) {
+      if (badge) badge.remove();
+      vital.classList.remove("defensive-impact");
+      return;
+    }
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "defensive-hit-value";
+      badge.setAttribute("aria-live", "polite");
+      vital.appendChild(badge);
+    }
+    const text = "−" + hit.damage + " HP";
+    if (badge.textContent !== text) badge.textContent = text;
+  }
+  function caravanReadMarker() {
+    const key = caravanNoticeKey(state);
+    let saved = 0;
+    try { saved = Number(localStorage.getItem(key)) || 0; } catch {}
+    return Math.max(saved, caravanReadMemory.get(key) || 0);
+  }
+  function acknowledgeCaravanNotice(id) {
+    const first = unreadCaravanNotices(state.caravan_notices, caravanReadMarker())[0];
+    if (!first || first.id !== id) return;
+    const key = caravanNoticeKey(state);
+    caravanReadMemory.set(key, id);
+    try { localStorage.setItem(key, String(id)); } catch {}
+    refreshCaravanNotices();
+    if (first.side === "raid" && first.kind === "caravan_player_battle" && !first.raid_succeeded && !state.duel) {
+      navigateTo("world");
+      duelPreviewTarget = null;
+      render();
+    }
+  }
+  function refreshCaravanNotices() {
+    const slot = root.querySelector(".caravan-notice-slot");
+    if (!slot || !state?.started || combatPresentation) return;
+    const unread = unreadCaravanNotices(state.caravan_notices, caravanReadMarker());
+    const notice = unread[0];
+    if (!notice) { slot.replaceChildren(); delete slot.dataset.noticeKey; return; }
+    const viewKey = notice.id + ":" + unread.length;
+    if (slot.dataset.noticeKey === viewKey) return;
+
+    slot.dataset.noticeKey = viewKey;
+    const battle = ["caravan_raid","caravan_player_battle"].includes(notice.kind);
+    const tone = notice.draw_reason ? "neutral" : notice.raid_succeeded || notice.defense_succeeded ? "success" : battle || notice.kind === "caravan_escort_failed" ? "danger" :
+      notice.kind === "caravan_escort_completed" ? "success" : "neutral";
+    slot.innerHTML = '<aside class="caravan-notice ' + tone + '" aria-label="Caravan notice">' +
+      '<div class="caravan-notice-heading" role="status"><span>' + esc(caravanNoticeTitle(notice)) +
+      '</span><small>' + unread.length + ' unread</small></div>' +
+      '<p>' + esc(notice.notice_summary || notice.text) + '</p><small>' + esc(eventTime(notice)) + '</small>' +
+      (notice.side !== "raid" && notice.actions?.length ? '<details><summary>View battle log (' + notice.actions.length +
+        ' actions)</summary><ol class="caravan-notice-log">' + notice.actions.map(a =>
+        '<li>' + esc(a.text) + '</li>').join("") + '</ol>' +
+        chronicleCopyButton(notice) + '</details>' : '') +
+      '<div class="caravan-notice-controls">' +
+      button("Acknowledge", 'data-ui="caravan-notice-ack" data-id="' + esc(notice.id) + '"', "gold") +
+      '</div></aside>';
+
   }
   function nextId() {
     if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
@@ -423,11 +532,18 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       markServerDisconnected();
       throw Error("The game server is unavailable");
     }
+    const receivedAt = performance.now();
     let data;
     try { data = await response.json(); } catch { throw Error("The server sent an invalid response"); }
     if ((url === "/api/state" && data.next_world_tick_seconds !== undefined) ||
         (data.state && data.state.next_world_tick_seconds !== undefined)) {
       clockSyncedAt = Date.now();
+    }
+    for (const projection of [data, data.state]) {
+      if (projection?.map_clock) {
+        const priorClock = state?.actor_id === projection.actor_id && !offline ? state?.map_clock : null;
+        projection.map_clock = reconcileMapClock(priorClock, projection.map_clock, receivedAt);
+      }
     }
     if (response.status === 401) authNeeded = true;
     if (!response.ok) throw Error(data.error || "Request failed");
@@ -514,12 +630,17 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   async function send(path, body, success = "Action complete") {
     if (pending) return;
     pending = true;
+    const combatAction = path === "/api/action" && ["engage_duel","duel_turn","caravan_raid_turn"].includes(body?.action);
+    const priorCombat = combatAction ? {...state, player:{...state.player}, duel:state.duel, users:state.users} : null;
+    // Freeze the displayed round until the authoritative response arrives,
+    // including any SSE packet that races ahead of the HTTP response.
+    if (combatAction) combatPresentation = priorCombat;
     mapMutation++;
     const journeyCommand = path === "/api/action" &&
-      ["explore_hex", "travel", "stop_travel", "resume_travel", "cancel_travel"].includes(body?.action);
+      ["explore_hex", "travel", "stop_travel", "resume_travel", "cancel_travel", "escort_caravan", "abandon_escort", "raid_caravan", "abandon_raid"].includes(body?.action);
     // Do not tear down the map before a journey command returns.
     if (journeyCommand) {
-      for (const el of root.querySelectorAll(".journey button, .map-hotlist button, .travel-route-preview button"))
+      for (const el of root.querySelectorAll(".journey button, .map-hotlist button, .travel-route-preview button, .caravan-inspector button"))
         el.disabled = true;
     } else render();
     try {
@@ -548,9 +669,17 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       // Action responses already carry full map and University projections.
       mapTravelSettlePending = false;
       universityNeedsRefresh = false;
-      if (body && ["start_duel", "engage_duel", "duel_turn", "flee_duel"].includes(body.action)) {
+      if (body && ["start_duel", "engage_duel", "duel_turn", "caravan_raid_turn", "flee_duel"].includes(body.action)) {
         tab = "duel";
         if (body.action === "engage_duel") duelPreviewTarget = null;
+      }
+      if (combatAction) {
+        combatPresentation = beforeCombatCounter(priorCombat, state);
+        if (combatPresentation) {
+          render();
+          await new Promise(resolve => setTimeout(resolve, 750));
+        }
+        combatPresentation = null;
       }
       if (body && body.action === "practice_magic" && result.result) {
         latestPractice = { ...result.result, nodeId: body.params.node_id };
@@ -573,6 +702,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     } catch (error) {
       notify(error.message, true);
     } finally {
+      combatPresentation = null;
       pending = false;
       render();
     }
@@ -820,6 +950,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function refreshVital(old, label, value, maximum, kind, next) {
     if (!old) return;
+    const hit = kind === "health" ? defensivePlayback.current : null;
+    if (hit) {
+      value = hit.remaining_hp;
+      maximum = hit.max_hp ?? maximum;
+    }
     // Preserve the hovered/focused DOM node across each world tick. Replacing
     // it with outerHTML dismisses the CSS tooltip and causes flashing.
     const wrapper = document.createElement("div");
@@ -840,6 +975,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       oldProgress.max = newProgress.max;
       oldProgress.value = newProgress.value;
     }
+    if (kind === "health") paintDefensiveHit(old);
   }
   function offlinePage() {
     return '<div class="entry" role="alert"><div class="entry-card">' +
@@ -959,11 +1095,17 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const hospital = hospitalMinutes > 0 ?
       '<button type="button" class="cooldown-chip activity-clickable activity-hospital" ' +
       'data-activity-key="hospital" data-ui="activity-hospital"' +
-      timerAttrs("Hospitalized · ", hospitalMinutes * 60) +
-      ' aria-label="Hospitalized">' +
+      timerAttrs("Incapacitated · ", hospitalMinutes * 60) +
+      ' aria-label="Incapacitated">' +
       '<span aria-hidden="true">✚</span><strong data-timer-display>' +
-      compactWallTime(timerSeconds(hospitalMinutes * 60)) +
+      compactWallTime(Math.max(1, timerSeconds(hospitalMinutes * 60))) +
       '</strong></button>' : "";
+    const reservation = state.world_map?.escort;
+    const contractMinutes = reservation?.phase === "reserved" ? Math.max(0, reservation.join_minute - state.minute) : 0;
+    const caravanContract = contractMinutes > 0 ?
+      '<button class="cooldown-chip activity-clickable" type="button" data-activity-key="caravan-contract" data-ui="activity-caravan-contract"' +
+      timerAttrs("Caravan departure · ", contractMinutes * 60) + ' aria-label="Caravan departure"><span aria-hidden="true">♞</span><strong data-timer-display>' +
+      compactWallTime(Math.max(1, timerSeconds(contractMinutes * 60))) + '</strong></button>' : "";
     const defenderAlert = defendant && defendant.role === "defender" &&
       defendant.attack_started ?
       '<button class="cooldown-chip activity-clickable activity-combat" type="button" ' +
@@ -971,6 +1113,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       esc("Under attack by " + state.duel.opponent_name +
         " · your character automatically counterattacks. Open to watch or flee.") +
       '" aria-label="Under attack · open combat">' +
+       '<span aria-hidden="true">⚔</span><strong>Under attack</strong></button>' :
+      state.world_map?.escort?.phase === "fighting" ?
+      '<button class="cooldown-chip activity-clickable activity-combat" type="button" data-activity-key="combat" data-ui="activity-travel">' +
       '<span aria-hidden="true">⚔</span><strong>Under attack</strong></button>' : "";
     const roomRemaining = state.tavern?.room_boost_remaining || 0;
     const room = roomRemaining > 0 ?
@@ -998,7 +1143,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<span aria-hidden="true">⚑</span><strong>' +
       (guildWar.status === "live" ? 'War live' : 'War scheduled') +
       '</strong></button>' : "";
-    return items + room + shift + meritAlert + warActivity + letters + trade + travel + university + hospital + defenderAlert;
+    return items + room + shift + meritAlert + warActivity + letters + trade + travel + university + hospital + caravanContract + defenderAlert;
   }
   function navButton(entry, className = "") {
     const locked = combatNavigationLocked();
@@ -1010,18 +1155,26 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<span class="nav-icon" aria-hidden="true">' + navGlyph(entry) + '</span>' +
       '<span>' + esc(entry.title) + '</span></button>';
   }
+  function renderCaravanContracts() {
+    const c = state.world_map?.escort;
+    const reserved = c?.phase === "reserved";
+    const active = reserved ? '<div class="map-hotlist-row"><span><strong>' + esc(c.name) + ' · Tier ' + esc(c.tier) + '</strong><small>' + esc(c.origin) + ' → ' + esc(c.destination) + ' · ' + esc(c.reward) + 'g on delivery · Departs in ' + '<span' + timerAttrs("", (c.join_minute - state.minute) * 60) + '>' + '<span data-timer-display>' + fullCountdown(timerSeconds((c.join_minute - state.minute) * 60)) + '</span></span></small></span>' + button("Cancel contract", 'data-ui="caravan-abandon"', "secondary") + '</div>' : "";
+    const rows = renderCaravanDepartures();
+    return heading("", "Caravan Contracts", "") + '<div class="map-hotlist-rows" data-city-caravan-contracts>' + active + (rows || (!active ? '<p>No departures available.</p>' : "")) + '</div>';
+  }
   function shell() {
-    const p = state.player;
+    const p = (combatPresentation || state).player;
     const location = (state.cities || []).find(c => c.id === p.city);
     const goalCity = (state.cities || []).find(c => c.id === p.destination);
     const inWilderness = Boolean(state.world_map?.in_wilderness);
-    const place = p.destination ?
+    const place = state.world_map?.escort && state.world_map.escort.phase !== "reserved" ? (state.world_map.escort.phase === "escorting" ? "Escorting caravan" : "Caravan rendezvous") : p.destination ?
       (p.hex_target ? "Exploring the wilderness" :
         "En route to " + (goalCity ? goalCity.name : pretty(p.destination))) :
       inWilderness ? "Wilderness" :
       location ? location.name : pretty(p.city);
     const renderers = {
       world: () => renderWorld() + renderWilderness(),
+      "caravan-contracts": renderCaravanContracts,
       market: () => renderMarket() + renderStalls(),
       magic: renderMagic, home: renderHome,
       companies: renderCompanies, job: renderEmployment, letters: renderLetters,
@@ -1055,7 +1208,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<svg viewBox="0 0 40 40" fill="none"><path d="M20 2 38 20 20 38 2 20Z" stroke="currentColor" stroke-width="1.6"/><path d="M20 5 23 17 35 20 23 23 20 35 17 23 5 20 17 17Z" fill="currentColor"/><path d="M20 2V38M2 20H38" stroke="#fff0c0" stroke-opacity=".35"/></svg>' +
       '</div><span>OATHMERE</span></div>' +
       '<div class="statbar" aria-label="Character vitals">' +
-      meterStat("Life", p.hp, p.max_hp, "health", p.health_next_sim_seconds) +
+      meterStat("Life", defensivePlayback.current?.remaining_hp ?? p.hp,
+        defensivePlayback.current?.max_hp ?? p.max_hp, "health", p.health_next_sim_seconds) +
       meterStat("Stamina", p.stamina, p.max_stamina, "stamina", p.stamina_next_sim_seconds) +
       meterStat("Mana", p.mana, p.max_mana, "mana", p.mana_next_sim_seconds) +
       '<div class="gold-total"><strong>' +
@@ -1090,7 +1244,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<main class="page" id="main-content">' +
       (tab === "character" && !(state.duel && state.duel.role !== "defender") ?
         '<section class="immersive-scene"><div class="immersive-scene-copy"><span>' + esc(place) + '</span><h1>Home</h1><div class="immersive-rule" aria-hidden="true"></div></div></section>' : "") + view() +
-      '</main></div></div></div>';
+      '</main></div></div><div class="caravan-notice-slot"></div></div>';
   }
 
   function inventoryPanel() {
@@ -1110,7 +1264,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     "Guild", "Progression", "Other"];
   function chronicleEvents() {
     const query = chronicleQuery.trim().toLowerCase();
-    return groupCombatChronicle(state.events || []).filter(event =>
+    return groupChronicle(caravanChronicleEvents(state.events, state.caravan_notices).filter(e => !["caravan_defensive_hit", "caravan_raid_move"].includes(e.kind))).filter(event =>
       (chronicleCategory === "all" || event.category === chronicleCategory) &&
       (!query || [event.text, event.kind, event.category,
         ...(event.actions || []).map(action => action.text)].some(value =>
@@ -1147,14 +1301,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       notify("Log copied to clipboard");
     } catch { notify("Could not copy log", true); }
   }
-  function chronicleItems(events) {
-    const rows = groupCombatChronicle(events);
+  function chronicleItems(rows) {
     return rows.length ? '<ul class="activity">' +
-      rows.map(e => e.kind === "combat_encounter" ?
+      rows.map(e => e.kind === "combat_encounter" || e.actions?.length ?
         '<li class="activity-encounter"><details data-encounter-id="' +
         esc(e.id) + '"' + (chronicleOpenEncounters.has(String(e.id)) ? ' open' : '') +
         '><summary><span class="encounter-title">' +
-        '<span>' + chronicleTag("Combat") + ' ' + esc(e.text) +
+        '<span>' + chronicleTag(e.category) + ' ' + esc(e.text) +
         '</span><small class="encounter-disclosure"><span class="encounter-chevron" ' +
         'aria-hidden="true">▸</span> ' + e.actions.length + ' actions · ' +
         '<span class="when-closed">Click to expand</span>' +
@@ -1176,8 +1329,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const matches = chronicleEvents();
     const shown = Math.min(chronicleVisibleCount, matches.length);
     return '<p class="chronicle-count">Showing ' + shown + ' of ' +
-      matches.length + ' matching entries · Search covers the 500 most recent ' +
-      'events in this view</p>' +
+      matches.length + ' matching entries · Recent activity and caravan history</p>' +
       chronicleItems(matches.slice(0, shown)) +
       (shown < matches.length ? button("Show 50 more",
         'data-ui="chronicle-more"', "secondary") : '');
@@ -1196,21 +1348,23 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function refreshChronicleList() {
     const list = document.getElementById("chronicle-list");
     if (!list || (renderedChronicleEvents === state.events &&
+                  renderedChronicleNotices === state.caravan_notices &&
                   renderedChronicleFilterKey === chronicleFilterKey())) return;
     rememberChronicleExpansion(list);
     list.innerHTML = chronicleResults();
     renderedChronicleEvents = state.events;
+    renderedChronicleNotices = state.caravan_notices;
     renderedChronicleFilterKey = chronicleFilterKey();
   }
   function activityPanel(showTitle = true) {
-    const body = chronicleItems((state.events || []).slice(0, 12));
+    const body = chronicleItems(groupChronicle((state.events || []).filter(e => !["caravan_defensive_hit", "caravan_raid_move"].includes(e.kind)).slice(0, 12)));
     return showTitle ? panel("Chronicle", "", body) :
       '<section class="panel chronicle-panel">' + body + '</section>';
   }
   // View modules receive a narrow interface rather than owning networking,
   // action execution or the mutable simulation state.
-  const { renderWorld, renderTravelConfirmation, renderHexConfirmation,
-    renderMarket, renderMagic, renderHome } =
+  const { renderWorld, renderMapSurvey, renderTravelConfirmation, renderHexConfirmation,
+    renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderCaravanBattle, renderJourneyControls, renderMarket, renderMagic, renderHome } =
     createWorldViews({
       getState: () => state,
       getPending: () => pending,
@@ -1221,6 +1375,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getTravelIntent: () => travelIntent,
       getHexIntent: () => hexIntent,
       getMapZoom: () => mapZoom,
+      getCaravanSelection: () => selectedCaravanId,
       getSelectedAttunements: () => selectedAttunements,
       esc, pretty, dur, disabled, button, panel, heading, isBusy, isPersonalBusy, progress, money,
     });
@@ -1233,12 +1388,20 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   // Community presentation consumes scoped UI state, never network credentials
   // or mutable authoritative game objects.
+  let liveCombatOrder = "newest", finishedCombatOrder = "oldest";
+  let combatProfileId = null;
   const { renderPeople, renderProfile, renderTrade, renderDuel } =
     createCommunityViews({
-      getState: () => state,
+      getState: () => combatPresentation || state,
       getPeopleQuery: () => peopleQuery,
       getSearchScope: () => searchScope,
       getDuelPreviewTarget: () => duelPreviewTarget,
+      getCaravanRaidTarget: () => caravanRaidTarget,
+      getCombatLogOrder: () => {
+        if ((combatPresentation || state).duel) { finishedCombatOrder = "oldest"; return liveCombatOrder; }
+        return finishedCombatOrder;
+      },
+      getCombatProfileId: () => combatProfileId,
       getMultiMode: () => multiMode,
       getSelectedCharacterId: () => selectedCharacterId,
       getPending: () => pending,
@@ -1293,6 +1456,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function renderChronicle() {
     renderedChronicleEvents = state.events;
+    renderedChronicleNotices = state.caravan_notices;
     renderedChronicleFilterKey = chronicleFilterKey();
     const options = ['<option value="all">All categories</option>'].concat(
       chronicleCategories.map(category => '<option value="' + esc(category) + '"' +
@@ -1431,6 +1595,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     liveEvents = stream;
     const receiveActivity = event => {
       if (stream !== liveEvents || !state || !state.started) return;
+      const receivedAt = performance.now();
       let update;
       try { update = JSON.parse(event.data); } catch { return; }
       if (update.actor_id !== state.actor_id ||
@@ -1442,11 +1607,40 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         state.economy.job_offers = update.employment_offers;
       if ("active_contract" in update) state.active_contract = update.active_contract;
       if ("minute" in update) state.minute = update.minute;
+      if ("map_clock" in update) {
+        state.map_clock = reconcileMapClock(state.map_clock, update.map_clock, receivedAt);
+      }
+      if (update.player_map_marker && state.world_map)
+        Object.assign(state.world_map, update.player_map_marker);
+      if (Array.isArray(update.caravans) && state.world_map) {
+        state.world_map.caravans = update.caravans;
+        caravanRefreshPending = true;
+      }
+      if (state.world_map && "caravan_escort" in update) {
+        state.world_map.escort = update.caravan_escort;
+        caravanRefreshPending = true;
+      }
+      if (state.world_map && "caravan_raid_order" in update) {
+        state.world_map.raid = update.caravan_raid_order;
+        if(state.world_map.raid){prewarmCombatPortrait(playerVisual(state));prewarmCombatPortrait({});}
+        caravanRefreshPending = true;
+      }
+      if (state.world_map && "caravan_departures" in update) {
+        state.world_map.departures = update.caravan_departures;
+        caravanRefreshPending = true;
+      }
       if ("next_world_tick_seconds" in update) {
         state.next_world_tick_seconds = update.next_world_tick_seconds;
         clockSyncedAt = Date.now();
       }
-      if ("duel" in update) state.duel = update.duel;
+      if ("duel" in update) {
+        if (update.duel?.caravan && !state.duel?.caravan) {
+          tab = "duel";
+          caravanRaidTarget = null;
+          combatMarkup = null;
+        }
+        state.duel = update.duel;
+      }
       if ("last_duel" in update) state.last_duel = update.last_duel;
       if ("course_active" in update && state.training_hall) {
         const priorCourse = state.training_hall.active;
@@ -1465,15 +1659,25 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           { ...user, presence: presenceById.get(user.id) } : user);
       }
       if (Array.isArray(update.events)) state.events = update.events;
+      if (Array.isArray(update.caravan_notices)) {
+        state.caravan_notices = update.caravan_notices;
+        caravanRefreshPending = true;
+      }
       if (update.player_status) {
         const wasTraveling = Boolean(state.player.destination);
         Object.assign(state.player, update.player_status);
         if (travelJustArrived(wasTraveling, state.player.destination))
           mapTravelSettlePending = true;
+        if (!wasTraveling && state.world_map?.escort?.phase === "escorting" && state.player.destination) {
+          mapTravelSettlePending = true;
+          if (tab === "caravan-contracts") { tab = "world"; render(); }
+        }
       }
       if (chatOpen) markChannelRead(chatChannelKey);
       refreshLiveSurfaces();
       refreshJourneyProgress();
+      refreshCaravanMap();
+      refreshMapMotion();
     };
     stream.addEventListener("activity", receiveActivity);
     stream.addEventListener("activity-delta", receiveActivity);
@@ -1543,12 +1747,61 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       suggestions.hidden = nextSuggestions.hidden;
     }
   }
+  function refreshPlayerMarkerStatus() {
+    const marker = root.querySelector(".survey-player");
+    if (!marker || !state?.player) return;
+    const incapacitated = state.player.hp <= 0 || state.player.defeated_until > state.minute;
+    marker.classList.toggle("incapacitated", incapacitated);
+    const title = marker.querySelector("title");
+    if (title) title.textContent = incapacitated ? "Incapacitated" : "Your current position";
+  }
+  async function updateCombatTimer() {
+    const active = (combatPresentation || state)?.duel;
+    const deadline = active?.deadline_at;
+    if (!Number.isFinite(deadline)) return;
+    const now = Date.now();
+    const label = root.querySelector("[data-combat-deadline]");
+    if (label) {
+      label.textContent = combatTimeRemaining(deadline, now);
+      label.dataset.expired = String(now >= deadline);
+    }
+    if (now < deadline || pending || combatExpiryRefresh || now < combatExpiryRetryAt || !state?.started) return;
+    combatExpiryRefresh = true;
+    combatExpiryRetryAt = now + 1000;
+    try {
+      const latest = await request("/api/state");
+      if (state?.started && latest?.started && latest.actor_id === state.actor_id &&
+          (latest.activity_revision || 0) >= (state.activity_revision || 0)) {
+        state = latest;
+        render();
+      }
+    } catch { /* The next tick retries once the connection returns. */ }
+    finally { combatExpiryRefresh = false; }
+  }
   function refreshLiveSurfaces() {
     if (!state || !state.started) return;
+    observeDefensiveHits();
+    refreshCaravanNotices();
     const strip = document.querySelector(".activity-strip");
     if (strip) refreshActivityStrip(strip);
     // Pushed clock ticks also change the health, stamina and mana values.
-    const p = state.player;
+    const p = (combatPresentation || state).player;
+    refreshPlayerMarkerStatus();
+    const toolbar = root.querySelector(".map-journey-slot");
+    const incapacitated = String(state.player.hp <= 0 || state.player.defeated_until != null);
+    if (toolbar && toolbar.dataset.incapacitated !== incapacitated) {
+      toolbar.dataset.incapacitated = incapacitated;
+      toolbar.innerHTML = renderJourneyControls();
+    }
+    if (tab === "caravan-contracts" && !pending && !root.querySelector("[data-city-caravan-contracts] :active")) {
+      const content = root.querySelector("[data-city-caravan-contracts]");
+      if (content) {
+        const frame = document.createElement("div");
+        frame.innerHTML = renderCaravanContracts();
+        const next = frame.querySelector("[data-city-caravan-contracts]");
+        if (next && next.innerHTML !== content.innerHTML) content.innerHTML = next.innerHTML;
+      }
+    }
     for (const [kind, label, value, maximum, next] of [
       ["health", "Life", p.hp, p.max_hp, p.health_next_sim_seconds],
       ["stamina", "Stamina", p.stamina, p.max_stamina, p.stamina_next_sim_seconds],
@@ -1592,7 +1845,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
     if (tab === "duel" || (state.duel && state.duel.role === "attacker")) {
       const content = document.getElementById("main-content");
-      if (content) content.innerHTML = renderDuel();
+      if (content) {
+        const markup = renderDuel();
+        if (combatMarkup !== markup) {
+          replaceCharacterMarkup(content, markup);
+          combatMarkup = markup;
+        }
+        updateCombatTimer();
+      }
     }
     if (tab === "people") {
       refreshPeopleSearch();
@@ -1619,7 +1879,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const header = document.querySelector(".statbar");
     if (header) {
       refreshVital(header.querySelector(".vital-health"), "Life",
-                   state.player.hp, state.player.max_hp, "health",
+                   (combatPresentation || state).player.hp, (combatPresentation || state).player.max_hp, "health",
                    state.player.health_next_sim_seconds);
       refreshVital(header.querySelector(".vital-stamina"), "Stamina",
                    state.player.stamina, state.player.max_stamina, "stamina",
@@ -1705,9 +1965,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     if (!choice) return "";
     return '<div class="travel-confirm-overlay" role="presentation">' +
       '<section class="travel-confirm-card" role="dialog" aria-modal="true" ' +
-      'aria-labelledby="game-confirm-title" aria-describedby="game-confirm-description">' +
+      'aria-labelledby="game-confirm-title"' + (choice.description ? ' aria-describedby="game-confirm-description"' : '') + '>' +
       '<h2 id="game-confirm-title">' + esc(choice.title) + '</h2>' +
-      '<p id="game-confirm-description">' + esc(choice.description) + '</p>' +
+      (choice.description ? '<p id="game-confirm-description">' + esc(choice.description) + '</p>' : '') +
       '<div class="travel-confirm-actions">' +
       button("Cancel", 'data-ui="game-confirm-cancel"', "secondary") +
       button(choice.button, 'data-ui="game-confirm-accept"', "gold") +
@@ -1751,6 +2011,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   registerCharacterElement();
   function render() {
+    if (!state?.duel) combatProfileId = null;
     // Appearance saves update only the preview and existing controls. Avoid
     // detaching native dropdowns (which loses focus and flashes the layout).
     if (!offline && !authNeeded && state && state.started &&
@@ -1759,7 +2020,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       if (current && refreshOnboardingAppearance(current, playerVisual(state),
           state.actor_id || "hero", Boolean(pending || queuedOnboardingAppearance))) return;
     }
-    const priorCharacter = root.querySelector("oathmere-character");
+    observeDefensiveHits();
+    if(state?.world_map?.raid){prewarmCombatPortrait(playerVisual(state));prewarmCombatPortrait({});}
+    const priorCharacter = [...root.querySelectorAll("oathmere-character")];
     // Preserve native <details> expansion before a full shell replacement.
     rememberChronicleExpansion(root);
     const previous = root.querySelector(".terrain-map-scroll");
@@ -1779,9 +2042,24 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     else root.innerHTML = '<main class="startup"><div class="loader-ring"></div>' +
       '<p>Opening the city gates…</p></main>';
     restoreCharacterElement(root, priorCharacter);
+    combatMarkup = null;
     observeImmersiveHeader();
+    if (defensivePlayback.current) {
+      const vital = root.querySelector(".vital-health");
+      paintDefensiveHit(vital);
+      // A page rerender during a hit resumes its pulse instead of starting
+      // another one for the same recorded strike.
+      const elapsed = performance.now() - defensiveHitStartedAt;
+      if (vital && elapsed < 380) {
+        vital.style.animationDelay = "-" + Math.max(0, elapsed) + "ms";
+        vital.classList.add("defensive-impact");
+      }
+    }
+    refreshCaravanNotices();
+    updateCombatTimer();
     const map = root.querySelector(".terrain-map-scroll");
     if (map && state && state.world_map) {
+      refreshMapMotion();
       const hex = state.world_map.position.join(",");
       if (!oldScroll) mapFollowPlayer = true;
       if (!oldScroll || (mapFollowPlayer && hex !== lastMapHex) || forceMapCenter) {
@@ -1995,6 +2273,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       } else if (!pending) action("change_appearance", {appearance: values}, null);
       return;
     }
+    if (event.target.id === "caravan-raid-target") {
+      caravanRaidTarget = event.target.value;
+      combatMarkup = renderDuel();
+      const content = document.getElementById("main-content");
+      if (content) replaceCharacterMarkup(content, combatMarkup);
+      return;
+    }
     if (event.target.id === "chronicle-category") {
       chronicleCategory = event.target.value;
       chronicleVisibleCount = 50;
@@ -2049,7 +2334,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       expandedUniversitySchool = opening ? details.dataset.university : null;
       return;
     }
-    const element = event.target.closest("button, [data-ui=\"explore-hex\"]");
+    const element = event.target.closest("button, [data-ui=\"explore-hex\"], [data-ui=\"caravan-inspect\"]");
     if (!element || pending || element.disabled ||
         (offline && element.dataset.ui !== "reload")) return;
     if (element.dataset.tab) {
@@ -2068,6 +2353,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const item = element.dataset.item;
     const node = element.dataset.node;
     switch (ui) {
+      case "caravan-notice-ack":
+        acknowledgeCaravanNotice(Number(element.dataset.id)); break;
       case "game-confirm-cancel":
         confirmationIntent = null; render(); break;
       case "game-confirm-accept": {
@@ -2176,7 +2463,21 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
             render();
           } catch (error) { notify(error.message, true); }
         })(); break;
+      case "combat-log-order":
+        if (state.duel) liveCombatOrder = liveCombatOrder === "newest" ? "oldest" : "newest";
+        else finishedCombatOrder = finishedCombatOrder === "newest" ? "oldest" : "newest";
+        render();
+        break;
+      case "combat-profile-close":
+        combatProfileId = null;
+        render();
+        break;
       case "profile-open":
+        if (combatNavigationLocked()) {
+          combatProfileId = element.dataset.character;
+          render();
+          break;
+        }
         selectedCharacterId = element.dataset.character;
         navigateTo("profile");
         render();
@@ -2333,6 +2634,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         tab = "trade"; render(); break;
       case "activity-duel":
         tab = "duel"; render(); break;
+      case "activity-caravan-contract":
+        tab = "caravan-contracts"; render(); break;
       case "activity-hospital":
         tab = "character"; render(); break;
       case "activity-letters":
@@ -2372,6 +2675,47 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         element.classList.toggle("password-visible", visible);
         break;
       }
+      case "caravan-inspect":
+        selectedCaravanId = element.dataset.caravanId;
+        caravanRefreshPending = true;
+        refreshCaravanMap();
+        break;
+      case "caravan-escort":
+        if (!isPersonalBusy() && !state.world_map?.escort && !state.world_map?.raid) {
+          hexIntent = travelIntent = null;
+          selectedCaravanId = element.dataset.caravanId;
+          action("escort_caravan", {caravan_id:element.dataset.caravanId}, null);
+        }
+        break;
+      case "caravan-raid":
+        if (!isPersonalBusy() && !state.world_map?.escort && !state.world_map?.raid) {
+          const contact = state.world_map.caravans.find(c=>c.id===element.dataset.caravanId);
+          if (!contact?.raid) break;
+          requestConfirmation({title:"Are you sure you want to raid this caravan?",
+            button:"Raid",command:"raid_caravan",params:{caravan_id:contact.id},success:null});
+          hexIntent = travelIntent = null;
+          selectedCaravanId = contact.id;
+        }
+        break;
+      case "caravan-raid-abandon":
+        if (!pending && state.world_map?.raid) requestConfirmation({
+          title:"Abandon raid?",description:"Stop at your current location. The raid cooldown remains.",
+          button:"Abandon raid",command:"abandon_raid",params:{},success:null});
+        break;
+      case "caravan-abandon":
+        if (!pending && state.world_map?.escort) {
+          requestConfirmation({
+            title:state.world_map.escort.phase === "reserved" ? "Cancel caravan contract?" : "Abandon caravan escort?",
+            description:state.world_map.escort.phase === "reserved" ? "" : "You will stop at your current location and forfeit the delivery payment.",
+            button:state.world_map.escort.phase === "reserved" ? "Cancel contract" : "Abandon escort",command:"abandon_escort",params:{},success:"Escort abandoned"
+          });
+        }
+        break;
+      case "caravan-close":
+        selectedCaravanId = null;
+        caravanRefreshPending = true;
+        refreshCaravanMap();
+        break;
       case "explore-hex": {
         const x = Number(element.dataset.x), y = Number(element.dataset.y);
         if (isBusy() || !(state.world_map.steps || []).some(t =>
@@ -2556,13 +2900,28 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         break;
       }
       case "duel-swing":
+        if (state.duel?.caravan) {
+          const target_id = document.getElementById("caravan-raid-target")?.value;
+          if (target_id) action("caravan_raid_turn", {target_id, move:element.dataset.move, node_id:""}, null);
+          break;
+        }
         action("duel_turn", { move: element.dataset.move, node_id: "" },
           "Attack resolved"); break;
       case "duel-strike":
         action("duel_turn", { move: "strike", node_id: "" }, "Strike resolved"); break;
       case "duel-guard":
+        if (state.duel?.caravan) {
+          const target_id = document.getElementById("caravan-raid-target")?.value;
+          if (target_id) action("caravan_raid_turn", {target_id, move:"guard", node_id:""}, null);
+          break;
+        }
         action("duel_turn", { move: "guard", node_id: "" }, "Guard resolved"); break;
       case "duel-cast":
+        if (state.duel?.caravan) {
+          const target_id = document.getElementById("caravan-raid-target")?.value;
+          if (target_id) action("caravan_raid_turn", {target_id, move:"cast", node_id:node}, null);
+          break;
+        }
         action("duel_turn", { move: "cast", node_id: node }, "Spell cast"); break;
       case "duel-flee":
         action("flee_duel", {}, "You escaped the duel"); break;
@@ -2597,43 +2956,149 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
   });
 
-  function refreshJourneyProgress() {
+  function refreshJourneyProgress(now = performance.now()) {
     if (!state?.player?.destination) return;
     const meter = root.querySelector(".journey-progress");
     if (!meter) return;
-    const remaining = Math.max(0, state.player.arrival_minute - state.minute);
-    const duration = Number(meter.max) || 1;
-    const scale = state.dev_travel_seconds ? 1 : 60;
-    const seconds = timerSeconds(remaining * 60);
-    meter.value = Math.max(0, Math.min(duration, duration - seconds / scale));
+    const clock = reducedMapMotion.matches ? null : state.map_clock;
+    const progress = journeyProgressAt(state.minute, state.player.arrival_minute,
+      Number(meter.max) || 1, clock, now);
+    if (meter.value !== progress.value) meter.value = progress.value;
     const label = root.querySelector("[data-journey-remaining]");
-    if (label) label.textContent = state.dev_travel_seconds ?
-      Math.ceil(seconds) + "s" : dur(Math.ceil(seconds / 60));
+    const text = state.dev_travel_seconds ?
+      Math.ceil(progress.remaining) + "s" : dur(Math.ceil(progress.remaining));
+    if (label && label.textContent !== text) label.textContent = text;
   }
 
-  function moveMapMarker(marker, atlas, previousTransform) {
+  const reducedMapMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function moveMapMarker(marker, atlas, now = performance.now()) {
     if (!marker) return;
-    const next = mapMarkerTransform(atlas);
-    const before = previousTransform || marker.getAttribute("transform");
-    if (before === next) return;
-    marker.setAttribute("transform", next);
-    // Smooth short visual transitions; the destination itself is server data.
-    const cssTransform = value => {
-      const values = value?.match(/translate\(([-.\d]+) ([-.\d]+)\)/);
-      return values && "translate(" + values[1] + "px," + values[2] + "px)";
-    };
-    if (marker.animate && cssTransform(before) && cssTransform(next) &&
-        !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      marker.getAnimations().forEach(animation => animation.cancel());
-      marker.animate([{transform: cssTransform(before)}, {transform: cssTransform(next)}],
-        {duration: 250, easing: "ease-out"});
+    const clock = reducedMapMotion.matches ?
+      null : state?.map_clock;
+    const next = mapMarkerTransform(atlas, clock, now);
+    if (marker.getAttribute("transform") !== next)
+      marker.setAttribute("transform", next);
+  }
+
+  let motionMap = null, motionPlayer = null, motionSight = null, motionCaravanLayer = null;
+  function refreshMapMotion(now = performance.now()) {
+    if (tab !== "world" || !state?.world_map || offline || authNeeded) {
+      motionMap = motionPlayer = motionSight = motionCaravanLayer = null;
+      return;
     }
+    if (mapDrag.isEngaged()) return;
+    const atlas = state.world_map;
+    const map = root.querySelector(".terrain-atlas-svg");
+    if (!map) return;
+    if (map !== motionMap) {
+      motionMap = map;
+      motionPlayer = map.querySelector(".survey-player");
+      motionSight = map.querySelector(".survey-sight-window");
+      motionCaravanLayer = map.querySelector(".survey-caravans");
+    }
+    moveMapMarker(motionPlayer, atlas, now);
+    moveMapMarker(motionSight, atlas, now);
+    const contacts = new Map((atlas.caravans || []).map(c => [c.id, c]));
+    for (const marker of motionCaravanLayer?.children || []) {
+      const contact = contacts.get(marker.dataset.caravanId);
+      if (contact) moveMapMarker(marker, contact, now);
+    }
+  }
+
+  function animateMapFrame(now) {
+    if (tab === "world" && !offline && !authNeeded) refreshJourneyProgress(now);
+    refreshMapMotion(now);
+    requestAnimationFrame(animateMapFrame);
+  }
+
+  function refreshCaravanMap() {
+    if (!caravanRefreshPending || tab !== "world" || mapDrag.isEngaged() || caravanClickHeld || pending) return;
+    const layer = root.querySelector(".survey-caravans");
+    if (!layer || !state?.world_map) return;
+    const contacts = state.world_map.caravans || [];
+    if (selectedCaravanId && !contacts.some(c => c.id === selectedCaravanId))
+      selectedCaravanId = null;
+    const fresh = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    fresh.innerHTML = renderCaravanMarkers();
+    const previous = new Map(Array.from(layer.children, node => [node.dataset.caravanId, node]));
+    for (const [index, node] of Array.from(fresh.children).entries()) {
+      const old = previous.get(node.dataset.caravanId);
+      if (!old) { layer.appendChild(node); moveMapMarker(node, contacts[index]); continue; }
+      previous.delete(node.dataset.caravanId);
+      const contact = contacts[index];
+      moveMapMarker(old, contact);
+      for (const attr of ["aria-label", "aria-pressed"]) {
+        if (old.getAttribute(attr) !== node.getAttribute(attr))
+          old.setAttribute(attr, node.getAttribute(attr));
+      }
+      const title = old.querySelector("title");
+      const newTitle = node.querySelector("title");
+      if (title && newTitle && title.textContent !== newTitle.textContent)
+        title.textContent = newTitle.textContent;
+    }
+    for (const node of previous.values()) node.remove();
+    const count = root.querySelector("[data-caravan-count]");
+    if (count) count.textContent = "Caravans in sight: " + contacts.length;
+    const slot = root.querySelector(".caravan-inspector-slot");
+    const markup = renderCaravanInspector();
+    if (slot && slot.innerHTML !== markup) slot.innerHTML = markup;
+    const departures = root.querySelector(".caravan-departures");
+    const rows = departures?.querySelector("[data-caravan-departures]");
+    if (rows) {
+      const next = renderCaravanDepartures();
+      if (rows.innerHTML !== next) rows.innerHTML = next;
+      departures.hidden = !next;
+    }
+    const battleSlot = root.querySelector(".caravan-battle-report-slot");
+    if (battleSlot) {
+      const report = renderCaravanBattle();
+      if (battleSlot.innerHTML !== report) battleSlot.innerHTML = report;
+    }
+    const toolbar = root.querySelector(".map-journey-slot");
+    const escort = state.world_map.escort;
+    const raid = state.world_map.raid;
+    const phase = raid ? raid.id + ":" + raid.phase + ":" + raid.members :
+      escort ? escort.id + ":" + escort.phase + ":" + escort.destination : "";
+    if (toolbar && toolbar.dataset.escortPhase !== phase) {
+      // Do not replace an ordinary travel confirmation on unrelated updates.
+      if (escort || raid || toolbar.dataset.escortPhase) toolbar.innerHTML = renderJourneyControls();
+      toolbar.dataset.escortPhase = phase;
+      if (escort?.phase === "escorting") root.querySelector(".survey-active-hex")?.remove();
+      refreshJourneyProgress();
+    }
+    caravanRefreshPending = false;
+  }
+
+  // A live countdown may change during a pointer press on an inspector
+  // button. Keep that exact element alive through the click.
+  root.addEventListener("pointerdown", event => {
+    if (event.target.closest?.(".caravan-inspector,.caravan-departures,.map-journey-slot"))
+      caravanClickHeld = true;
+  }, true);
+  for (const type of ["pointerup","pointercancel","blur"])
+    window.addEventListener(type, () => {
+      caravanClickHeld = false;
+      requestAnimationFrame(refreshCaravanMap);
+    });
+
+  function refreshMapSurvey(map, priorAtlas) {
+    const survey = renderMapSurvey();
+    if (!applyMapSurvey(map, survey, priorAtlas)) return false;
+    for (const [selector, value] of [
+      [".map-explored strong", survey.explored],
+      ["[data-map-vision]", survey.vision],
+      ["[data-map-location]", survey.location],
+    ]) {
+      const element = root.querySelector(selector);
+      if (element && element.textContent !== value) element.textContent = value;
+    }
+    return true;
   }
 
   async function refreshTravelMap() {
     if (!state || !state.started ||
         (!state.player.destination && !mapTravelSettlePending) ||
-        (tab !== "world" && !mapTravelSettlePending) || pending || mapPollBusy || offline || authNeeded || mapDrag.isEngaged())
+        (tab !== "world" && !mapTravelSettlePending) || pending || mapPollBusy || offline || authNeeded || mapDrag.isEngaged() || caravanClickHeld)
       return;
     const now = Date.now();
     const cadence = state.dev_travel_seconds ? 950 : 2500;
@@ -2644,20 +3109,28 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const actorId = state.actor_id;
     try {
       const latest = await request("/api/state");
-      if (!state || pending || mapDrag.isEngaged() || mutation !== mapMutation || state.actor_id !== actorId ||
+      if (!state || pending || mapDrag.isEngaged() || caravanClickHeld || mutation !== mapMutation || state.actor_id !== actorId ||
           latest.actor_id !== actorId || (tab !== "world" && !mapTravelSettlePending) || !latest.started)
         return;
       const priorAtlas = state.world_map;
       const newer = (latest.activity_revision || 0) >= (state.activity_revision || 0);
       if (newer) {
         state = latest;
+        refreshCaravanNotices();
       } else {
         // SSE may be one clock revision ahead of the heavier private-map
         // response. Accept its atlas for the same trip rather than starving
         // map updates; never replace the newer public/player state.
         if (latest.player.destination !== state.player.destination ||
             latest.player.arrival_minute !== state.player.arrival_minute) return;
-        state.world_map = latest.world_map;
+        // A newer scoped stream may already have the freshest caravan contacts.
+        state.world_map = {...latest.world_map,
+          caravans: state.world_map.caravans ?? latest.world_map.caravans,
+          departures: state.world_map.departures ?? latest.world_map.departures,
+          escort: state.world_map.escort,
+          raid: state.world_map.raid,
+          marker_position: state.world_map.marker_position,
+          marker_motion: state.world_map.marker_motion};
       }
       mapTravelSettlePending = false;
       if (!state.player.destination) {
@@ -2671,34 +3144,42 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       const hex = atlas.position.join(",");
       const previous = content.querySelector(".terrain-map-scroll");
       const oldMarker = previous?.querySelector(".survey-player");
-      const previousTransform = oldMarker?.getAttribute("transform");
-      const fogChanged = !priorAtlas || priorAtlas.explored_count !== atlas.explored_count ||
-        priorAtlas.position.join(",") !== hex || lastMapHex !== hex;
-      if (fogChanged || !previous || !oldMarker) {
+      const map = previous?.querySelector(".terrain-atlas-svg");
+      const surveyChanged = !priorAtlas || priorAtlas.explored_count !== atlas.explored_count ||
+        priorAtlas.sight_radius !== atlas.sight_radius;
+      const sameGrid = priorAtlas && priorAtlas.width === atlas.width &&
+        priorAtlas.height === atlas.height && priorAtlas.relief === atlas.relief &&
+        priorAtlas.explored_count <= atlas.explored_count;
+      // Do not regenerate thousands of static hex polygons, or reset
+      // the journey meter, merely because a completed hex changed.
+      if (!previous || !oldMarker || !map || !sameGrid ||
+          (surveyChanged && !refreshMapSurvey(map, priorAtlas))) {
         const left = previous?.scrollLeft || 0;
         const top = previous?.scrollTop || 0;
         content.innerHTML = renderWorld() + renderWilderness();
         const updated = content.querySelector(".terrain-map-scroll");
-        if (updated) {
-          updated.scrollLeft = left;
-          updated.scrollTop = top;
-          const marker = updated.querySelector(".survey-player");
-          if (marker) {
-            moveMapMarker(marker, atlas, previousTransform);
-            const frame = updated.getBoundingClientRect();
-            const point = marker.getBoundingClientRect();
-            if (mapFollowPlayer && (point.left < frame.left + 30 || point.right > frame.right - 30 ||
-                point.top < frame.top + 30 || point.bottom > frame.bottom - 30)) {
-              updated.scrollLeft += point.left + point.width / 2 - frame.left - frame.width / 2;
-              updated.scrollTop += point.top + point.height / 2 - frame.top - frame.height / 2;
-            }
-          }
-        }
-        lastMapHex = hex;
-      } else {
-        moveMapMarker(oldMarker, atlas);
+        if (updated) { updated.scrollLeft = left; updated.scrollTop = top; }
       }
+      refreshMapMotion();
+      const viewport = content.querySelector(".terrain-map-scroll");
+      const marker = viewport?.querySelector(".survey-player");
+      if (marker && mapFollowPlayer && lastMapHex !== hex) {
+        const frame = viewport.getBoundingClientRect();
+        const point = marker.getBoundingClientRect();
+        if (point.left < frame.left + 30 || point.right > frame.right - 30 ||
+            point.top < frame.top + 30 || point.bottom > frame.bottom - 30) {
+          viewport.scrollLeft += point.left + point.width / 2 - frame.left - frame.width / 2;
+          viewport.scrollTop += point.top + point.height / 2 - frame.top - frame.height / 2;
+        }
+      }
+      lastMapHex = hex;
+      const location = root.querySelector("[data-map-location]");
+      const place = atlas.in_wilderness ? "Exploring wilderness" : "In a settlement";
+      if (location && location.textContent !== place) location.textContent = place;
       refreshJourneyProgress();
+      caravanRefreshPending = true;
+      refreshCaravanMap();
+      refreshMapMotion();
     } catch (error) {
       // Transient network failures should not erase an already working map.
     } finally {
@@ -2725,22 +3206,26 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
   }
   document.addEventListener("keydown", event => {
-    const hex = event.target.closest('[data-ui="explore-hex"]');
+    const hex = event.target.closest('[data-ui="explore-hex"], [data-ui="caravan-inspect"]');
     if (hex && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       hex.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     }
   });
   load();
+  requestAnimationFrame(animateMapFrame);
   setInterval(checkServerConnection, 5000);
+  setInterval(updateCombatTimer, 250);
   window.addEventListener("online", checkServerConnection);
   document.addEventListener("visibilitychange", () => {
+    observeDefensiveHits();
     if (document.visibilityState === "visible") checkServerConnection();
   });
   setInterval(() => {
     updateEasternClock();
     updateHoverTimers();
     refreshJourneyProgress();
+    refreshCaravanMap();
     refreshTravelMap();
     refreshFinishedUniversityCourse();
   }, 1000);

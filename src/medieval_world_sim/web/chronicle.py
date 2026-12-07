@@ -7,12 +7,14 @@ from __future__ import annotations
 TRADE_EVENTS = {"trade_proposed", "trade_settled", "trade_closed"}
 COMBAT_EVENTS = {"duel_started", "duel_round",
                  "duel_finished", "duel_fled", "duel_defender_fled",
-                 "duel_draw", "duel_flee_attempt", "combat", "spell_cast"}
+                 "duel_draw", "duel_flee_attempt", "combat", "spell_cast", "caravan_raid", "caravan_player_battle", "caravan_defensive_hit", "caravan_raid_move"}
 UNIVERSITY_EVENTS = {"course_started", "course_tuition_paid", "course_completed",
                      "school_graduated", "school_capstone_perk", "school_martial_perk"}
 TRAVEL_EVENTS = {"travel_started", "arrived", "hex_explored",
                  "hex_journey_started", "hex_arrived", "travel_stopped", "travel_cancelled",
-                 "wilderness_gathered", "site_investigated"}
+                 "wilderness_gathered", "site_investigated",
+                 "caravan_escort_accepted", "caravan_escort_joined",
+                 "caravan_escort_completed", "caravan_escort_abandoned", "caravan_escort_failed", "caravan_raid_committed", "caravan_raid_cancelled"}
 GUILD_EVENTS = {"guild_founded", "guild_invited", "guild_joined",
                 "guild_role_changed", "guild_left"}
 EQUIPMENT_EVENTS = {"gear_created", "gear_broken", "starter_purchase",
@@ -97,6 +99,39 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         "level_up": f"Reached level {info.get('level')}",
         "gear_broken": f"{info.get('item')} broke",
         "gathered": f"Gathered {info.get('quantity')} {info.get('item')}",
+        "caravan_escort_accepted": f"Accepted caravan escort · payment {info.get('reward')}g on delivery",
+        "caravan_escort_joined": "Rendezvoused with caravan and began escorting",
+        "caravan_escort_completed": f"Safely delivered caravan · earned {info.get('reward')}g",
+        "caravan_escort_abandoned": "Abandoned caravan escort · payment forfeited",
+        "caravan_escort_failed": (
+            "Caravan escort failed · " + ("defeated in battle" if info.get("reason") == "defeated"
+                                       else "rendezvous interrupted by raid" if info.get("reason") == "raid interrupted rendezvous"
+                                       else "missed departure" if info.get("reason") == "missed departure"
+                                       else "convoy destroyed") + " · payment forfeited"),
+        "caravan_defensive_hit": f"Caravan defense · {info.get('strike', {}).get('damage', 0)} damage taken",
+        "caravan_raid_move": f"Caravan raid · Round {info.get('round')} · {info.get('move')}",
+        "caravan_raid_committed": "Committed to a caravan raid",
+        "caravan_raid_cancelled": f"Raid cancelled ({info.get('reason')})",
+        "caravan_player_battle": (
+            f"{info.get('name')} · {'Raider' if info.get('side') == 'raid' else 'Defender'} · "
+            + ("convoy defended" if info.get("survived") else "convoy seized")
+            + (" · draw: time expired" if info.get("draw_reason") == "timeout" else " · draw: round limit reached" if info.get("draw_reason") else "")
+            + (" · you were defeated" if info.get("defeated") else "")
+            + f" · {info.get('attackers')} raiders vs {info.get('escorts')} escorts and "
+              f"{info.get('guards_before')} guards · {info.get('rounds')} rounds · "
+              f"{info.get('damage')} damage dealt, {info.get('taken')} taken, "
+              f"{info.get('stamina')} stamina spent · {info.get('gold')}g reward "
+              f"({info.get('fairness')}% difficulty multiplier)"
+            + (" · repeat-opponent reward reduced" if info.get("repeated") else "")),
+        "caravan_raid": (
+            f"{info.get('name')} ambushed · "
+            + ("caravan defended" if info.get("survived") else "caravan destroyed")
+            + (" · you were defeated" if info.get("defeated") else "")
+            + f" · {info.get('escorts')} player escorts, {info.get('rounds')} rounds · "
+              f"{info.get('guards')}/{info.get('guards_before')} guards survived · "
+              f"{info.get('raiders_before', 0) - info.get('raiders', 0)}/{info.get('raiders_before')} raiders defeated · "
+              f"{info.get('damage')} damage dealt, {info.get('taken')} taken, "
+              f"{info.get('stamina')} stamina spent"),
         "travel_started": f"Departed for {info.get('destination')}",
         "arrived": f"Arrived in {info.get('city')}",
         "hex_explored": f"Explored hex {info.get('x')}, {info.get('y')}",
@@ -162,7 +197,7 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         ),
         "duel_fled": "Attacker retreated from combat",
         "duel_defender_fled": "Defending player withdrew from combat",
-        "duel_draw": f"Combat ended in a draw after {info.get('round')} rounds",
+        "duel_draw": ("Combat ended in a draw · Time expired" if info.get("draw_reason") == "timeout" else f"Combat ended in a draw after {info.get('round')} rounds"),
         "spell_cast": f"Cast {info.get('node_id')}: {info.get('message')}",
         "city_contract_started": f"Started assignment {str(info.get('contract_id')).replace('_',' ')}",
         "city_contract_completed": (
@@ -170,7 +205,7 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
             f"(+{info.get('gold')}g, +{info.get('xp')} XP)"
         ),
     }
-    return {
+    projected = {
         "id": event.event_id,
         "kind": event.kind,
         "category": event_category(event.kind),
@@ -179,3 +214,48 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         # Legacy records have no wall-time metadata. Never invent timestamps.
         "recorded_at": recorded_at,
     }
+    if event.kind in ("caravan_raid", "caravan_player_battle"):
+        projected["damage_taken"] = info.get("taken", 0)
+        projected["side"] = info.get("side", "escort")
+        projected["defeated"] = info.get("defeated", False)
+        projected["draw_reason"] = info.get("draw_reason")
+        projected["defense_succeeded"] = (projected["side"] == "escort" and info.get("survived", False)
+                                           and not info.get("draw_reason"))
+        if projected["side"] == "escort":
+            outcome = "Draw" if projected["draw_reason"] else "Successfully defended" if projected["defense_succeeded"] else "Defense failed"
+            projected["notice_summary"] = (f'{info["name"]} · {outcome} · '
+                                           f'{info.get("taken",0)} damage taken · {info.get("damage",0)} damage dealt')
+            if projected["draw_reason"]:
+                projected["notice_summary"] += " · Time expired" if projected["draw_reason"] == "timeout" else " · Round limit reached"
+        if event.kind == "caravan_player_battle" and info.get("side") == "raid":
+            projected["raid_succeeded"] = not info["survived"] and not info.get("defeated") and not info.get("withdrawn")
+            projected["notice_summary"] = (f'{info["name"]} · {info["gold"]}g earned'
+                                           if projected["raid_succeeded"] else f'{info["name"]} · No spoils')
+            if projected["draw_reason"]:
+                projected["notice_summary"] = (f'{info["name"]} · ' +
+                    ("Time expired" if projected["draw_reason"] == "timeout" else "Round limit reached") + " · No spoils")
+        def combatant(identifier):
+            prefix = info.get("caravan_id", "") + ":"
+            if identifier.startswith(prefix):
+                role, _, number = identifier[len(prefix):].partition(":")
+                if role in ("guard", "raider") and number.isdigit():
+                    return ("Caravan guard" if role == "guard" else "Bandit") + " " + str(int(number)+1)
+            return "You" if identifier == info.get("actor_id") else who(identifier)
+        actions = []
+        for index, strike in enumerate(info.get("battle_log", ())):
+            attacker, target = combatant(strike["attacker"]), combatant(strike["target"])
+            outcome = strike["outcome"]
+            detail = (f"hit {target}" + (f" in the {strike['region'].replace('_', ' ')}" if strike.get("region") else "") + f" for {strike['damage']} damage"
+                      + (" (critical)" if strike["critical"] else "")
+                      + f" · {target}: {strike['remaining_hp']} HP"
+                      if outcome == "hit" else f"missed {target}" if outcome == "miss"
+                      else {"guard":"guarded","cast":"cast a spell","fled":"escaped","flee_failed":"failed to escape"}.get(outcome,"was too exhausted to attack"))
+            if outcome == "hit" and strike["remaining_hp"] == 0:
+                detail += " · defeated"
+            actions.append({"id": f"{event.event_id}-{index}", "minute": event.minute,
+                            "recorded_at": recorded_at, "category": "Combat",
+                            "text": f"Round {strike['round']} · {attacker} ({strike['weapon']}) {detail}"
+                                    + (f" · {strike['stamina']} stamina" if strike["stamina"] else "")})
+        if actions:
+            projected["actions"] = actions
+    return projected

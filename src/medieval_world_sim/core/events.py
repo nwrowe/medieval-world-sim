@@ -26,6 +26,21 @@ EVENT_FIELDS = {
     "hex_journey_started": ["actor_id", "x", "y", "arrival_minute"],
     "travel_cancelled": ["actor_id", "x", "y"],
     "travel_stopped": ["actor_id", "x", "y"],
+    "caravan_escort_accepted": ["actor_id", "caravan_id", "reward", "join_minute"],
+    "caravan_escort_joined": ["actor_id", "caravan_id"],
+    "caravan_escort_completed": ["actor_id", "caravan_id", "reward"],
+    "caravan_escort_abandoned": ["actor_id", "caravan_id"],
+    "caravan_escort_failed": ["actor_id", "caravan_id", "reason"],
+    "caravan_raid_committed": ["actor_id","caravan_id","stake","join_minute"],
+    "caravan_defensive_hit": ["actor_id", "caravan_id", "strike"],
+    "caravan_raid_move": ["actor_id", "caravan_id", "round", "move"],
+    "caravan_raid_cancelled": ["actor_id","caravan_id","reason"],
+    "caravan_player_battle": ["actor_id","caravan_id","name","side","survived","defeated",
+                              "attackers","escorts","guards_before","guards","rounds",
+                              "damage","taken","stamina","gold","fairness","repeated"],
+    "caravan_raid": ["actor_id", "caravan_id", "name", "survived", "defeated",
+                     "escorts", "guards_before", "guards", "raiders", "raiders_before", "rounds",
+                     "damage", "taken", "stamina"],
     "hex_arrived": ["actor_id", "x", "y"],
     "recovered": [
         "actor_id"
@@ -207,6 +222,20 @@ EVENT_FIELDS = {
 
 def event_payload(kind: str, details: tuple) -> dict[str, object]:
     labels = EVENT_FIELDS.get(kind)
+    # New caravan reports carry their complete shared battle log. Historical
+    # journal/checkpoint events retain the original payload and event IDs.
+    if kind == "duel_draw" and len(details) == len(labels) + 1:
+        labels = [*labels, "draw_reason"]
+    if kind == "caravan_player_battle" and len(details) == len(labels) + 4:
+        labels = [*labels, "battle_log", "interactive", "withdrawn", "draw_reason"]
+    if kind == "caravan_player_battle" and len(details) == len(labels) + 3:
+        labels = [*labels, "battle_log", "interactive", "withdrawn"]
+    if kind in ("caravan_raid", "caravan_player_battle") and len(details) == len(labels) + 1:
+        labels = [*labels, "battle_log"]
+    if kind in ("duel_round", "duel_flee_attempt") and len(details) == len(labels) + 2:
+        labels = [*labels, "defender_hits", "physical_impacts"]
+    if kind in ("duel_round", "duel_flee_attempt") and len(details) == len(labels) + 1:
+        labels = [*labels, "defender_hits"]
     if labels is None or len(labels) != len(details):
         raise ValueError(f"Missing or incorrect event schema: {kind}")
     return dict(zip(labels, details))

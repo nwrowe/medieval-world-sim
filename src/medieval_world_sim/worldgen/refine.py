@@ -76,8 +76,9 @@ def apply_road_overrides(world, spec):
         from .content import apply_content, CONTENT_SCHEMA_VERSION
         changes=spec["sites"]
         if not isinstance(changes,dict) or any(not isinstance(p,dict)
-                or set(p)!={"x","y"} for p in changes.values()):
-            raise ValueError("Site overrides must specify only x and y")
+                or not {"x","y"} <= set(p) <= {"x","y","name","kind","danger","clue"}
+                for p in changes.values()):
+            raise ValueError("Site overrides must specify coordinates and optional site metadata")
         revised=apply_content(revised,{"schema_version":CONTENT_SCHEMA_VERSION,
                                       "sites":changes})
         occupied={(s.x,s.y) for s in revised.settlements}

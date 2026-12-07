@@ -26,6 +26,7 @@ DEPOSIT_CAP = 24
 
 
 from ..systems.travel import TravelSystem
+from ..systems.caravans import CaravanSystem
 from ..systems.resources import ResourceSystem
 from ..systems.wilderness import WildernessSystem
 from ..systems.companies import CompanySystem
@@ -103,6 +104,7 @@ class WorldEngine:
         self._current_action_id: str | None = None
         self._action_lock = RLock()
         self.travel = TravelSystem(self)
+        self.caravans = CaravanSystem(self)
         self.resources = ResourceSystem(self)
         self.wilderness = WildernessSystem(self)
         self.tavern_system = TavernSystem(self)
@@ -201,6 +203,8 @@ class WorldEngine:
     @property
     def total_gold(self) -> int:
         return (self.crown_gold + self.state.contract_escrow_gold
+                + sum(c.reward for c in self.state.caravan_escorts.values())
+                + sum(c.stake for c in self.state.caravan_raid_orders.values())
                 + sum(a.gold for a in self.actors.values())
                 + sum(c.gold for c in self.companies.values())
                 + sum(city.household_gold for city in self.cities.values())
@@ -313,6 +317,26 @@ class WorldEngine:
     @atomic_action
     def cancel_travel(self, actor_id: str) -> None:
         self.travel.cancel(actor_id)
+
+    @atomic_action
+    def escort_caravan(self, actor_id: str, caravan_id: str) -> dict:
+        return self.caravans.accept(actor_id, caravan_id)
+
+    @atomic_action
+    def abandon_escort(self, actor_id: str) -> None:
+        self.caravans.abandon(actor_id)
+
+    @atomic_action
+    def raid_caravan(self, actor_id: str, caravan_id: str) -> dict:
+        return self.caravans.start_player_raid(actor_id, caravan_id)
+
+    @atomic_action
+    def abandon_raid(self, actor_id: str) -> None:
+        self.caravans.abandon_player_raid(actor_id)
+
+    @atomic_action
+    def caravan_raid_turn(self, actor_id: str, target_id: str, move: str, node_id: str) -> dict:
+        return self.caravans.raid_turn(actor_id, target_id, move, node_id)
 
     @atomic_action
     def advance(self, minutes: int) -> None:
@@ -688,6 +712,8 @@ class WorldEngine:
 
     @atomic_action
     def flee_duel(self, attacker_id: str) -> dict:
+        if self.caravans.battle_for(attacker_id):
+            return self.caravans.flee_battle(attacker_id)
         return self.duel_system.flee(attacker_id)
 
     @atomic_action
@@ -833,6 +859,10 @@ class WorldEngine:
                     and action not in ("duel_turn", "flee_duel",
                                        "send_chat", "create_chat_room")):
                 raise ActionError("Finish your current duel first")
+            escort = self.state.caravan_escorts.get(principal_id)
+            if ((self.caravans.battle_for(principal_id) or (escort and escort.phase == "fighting")) and
+                    action not in ("caravan_raid_turn", "flee_duel", "send_chat", "create_chat_room")):
+                raise ActionError("Finish the caravan battle first")
             previous_id = self._current_action_id
             self._current_action_id = action_id
             try:

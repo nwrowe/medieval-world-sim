@@ -67,6 +67,32 @@ class DuelWebTests(unittest.TestCase):
         self.assertEqual(self.game.world.actors[enemy["id"]].hp,
                          17)  # 12 five-minute ticks, 6% each
 
+    def test_duel_hit_locations_misses_and_final_round(self):
+        from medieval_world_sim.web.projection import duel_impacts
+        enemy = self.enemy()["id"]
+        self.do("start_duel", {"defender_id": enemy}, "impact-start")
+        with patch.object(self.game.world.combat, "_duel_rolls",
+                          side_effect=[(0, 0, 100), (99, 99, 100)]):
+            self.do("duel_turn", {"move": "fists", "node_id": ""}, "impact-miss")
+        snapshot = self.game.snapshot()
+        impacts = snapshot["duel"]["impacts"]
+        self.assertEqual(len(impacts), 2)
+        self.assertEqual((impacts[0]["target"], impacts[0]["outcome"], impacts[0]["region"]),
+                         (enemy, "miss", None))
+        self.assertEqual(impacts[1]["outcome"], "hit")
+        self.assertIn(impacts[1]["region"], ("head", "chest", "abdomen", "left_arm",
+                                             "right_arm", "left_leg", "right_leg"))
+        self.assertEqual(impacts, duel_impacts(self.game.world, "hero", enemy, 1))
+        self.assertEqual(impacts[1]["damage"], 24 - snapshot["player"]["hp"])
+        self.game.world.actors[enemy].hp = 1
+        self.do("duel_turn", {"move": "fists", "node_id": ""}, "impact-final")
+        result = self.game.snapshot()["last_duel"]
+        self.assertEqual(result["outcome"], "won")
+        self.assertEqual(len(result["impacts"]), 1)
+        self.assertEqual(result["impacts"][0]["damage"], 1)
+        self.assertEqual(result["impacts"][0]["target"], enemy)
+        self.assertNotEqual(result["impacts"][0]["id"], impacts[0]["id"])
+
     def test_losing_hospitalizes_hero_and_transfers_five_percent(self):
         foes = [p["id"] for p in self.game.snapshot()["users"] if p["can_attack"]]
         self.do("start_duel", {"defender_id": foes[0]}, "first-start")

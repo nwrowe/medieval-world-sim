@@ -1,8 +1,8 @@
 /* Pure view-module checks; no DOM, network or browser globals required. */
 import assert from "node:assert/strict";
-import { createCommunityViews } from "../src/medieval_world_sim/web/static/community-views.mjs";
+import { createCommunityViews, beforeCombatCounter, combatTimeRemaining } from "../src/medieval_world_sim/web/static/community-views.mjs";
 import { createCityViews } from "../src/medieval_world_sim/web/static/city-views.mjs";
-import { groupCombatChronicle } from "../src/medieval_world_sim/web/static/chronicle-views.mjs";
+import { groupCombatChronicle, groupChronicle } from "../src/medieval_world_sim/web/static/chronicle-views.mjs";
 import { createCharacterViews } from "../src/medieval_world_sim/web/static/character-views.mjs";
 import { createWorldViews } from "../src/medieval_world_sim/web/static/world-views.mjs";
 
@@ -54,6 +54,27 @@ assert.equal(encounterRows[0].actions[0].id, 1);
 assert.match(encounterRows[0].text, /Alden attacked Bryn.*Draw/);
 assert.equal(encounterRows[1].actions.length, 2);
 assert.match(encounterRows[1].text, /Carol attacked Dale.*retreated/);
+// Consecutive travel entries form expandable, chronological stacks; combat
+// actions between them stay boundaries even if moved into an earlier stack.
+const travelEvent = (id, text) => Object.freeze({id, category:"Travel",
+  kind:"hex_arrived", minute:id, recorded_at:"time-" + id, text});
+const travel1 = travelEvent(14, "Arrived at hex 3, 4");
+const travel2 = travelEvent(13, "Arrived at hex 2, 4");
+const travel3 = travelEvent(11, "Arrived at hex 1, 4");
+const travel4 = travelEvent(9, "Departed for Crownreach");
+const other = {id:8, category:"Trade", text:"Bought bread"};
+const combat = id => ({id, category:"Combat", kind:"duel_round",
+  encounter_id:42, text:"Strike"});
+const events = [combat(15), travel1, travel2, combat(12), travel3, combat(10), travel4, other];
+const travelRows = groupChronicle(events);
+assert.deepEqual(travelRows.map(e => e.id), ["encounter-42", "travel-13", 11, 9, 8]);
+assert.deepEqual(travelRows[1].actions, [travel2, travel1]);
+assert.equal(travelRows[1].category, "Travel");
+assert.equal(travelRows[1].text, travel1.text);
+assert.equal(travelRows[1].recorded_at, travel1.recorded_at);
+assert.equal(groupChronicle([travelEvent(16, "New arrival"), travel1, travel2])[0].id, "travel-13");
+assert.deepEqual(groupChronicle([travel1, other, travel2]), [travel1, other, travel2]);
+assert.deepEqual(groupChronicle([]), []);
 const helpers = {
   esc: value => String(value),
   pretty: value => String(value),
@@ -112,6 +133,19 @@ assert.doesNotMatch(liveSearch, /To attack, be in the same city/);
 query = "";
 assert.match(community.renderTrade(), /Propose a trade/);
 assert.match(community.renderDuel(), /No active duel/);
+assert.equal(combatTimeRemaining(90000,0),"1:30");
+assert.equal(combatTimeRemaining(180000,1),"3:00");
+assert.equal(combatTimeRemaining(500,1500),"0:00");
+const afterStrike = {...state,player:{...state.player,hp:20},duel:{
+  role:"attacker",round:1,opponent_id:"player:bob",opponent_hp:16,opponent_max_hp:24,
+  report_log:["Round 1: [[player:alice]] (Sword) hit [[player:bob]] in the head for 4 damage. [[player:bob]] (Fists) hit [[player:alice]] in the chest for 4 damage."],
+  impacts:[{attacker:"player:alice",target:"player:bob",damage:4},{attacker:"player:bob",target:"player:alice",damage:4}]}};
+const staged = beforeCombatCounter(state,afterStrike,"duel_turn");
+assert.equal(staged.player.hp,24);
+assert.equal(staged.duel.opponent_hp,16);
+assert.equal(staged.duel.impacts.length,1);
+assert.doesNotMatch(staged.duel.report_log[0],/Fists/);
+assert.equal(afterStrike.player.hp,20,"authoritative snapshot unchanged");
 const beforeCombat = state;
 state = { ...state, player: { ...state.player, mana: 8, max_mana: 10 },
   combat_moves: [{ move: "strike", label: "Sword", stamina: 4, available: true }],
@@ -123,6 +157,7 @@ const previewViews = createCommunityViews({
 const attackPreview = previewViews.renderDuel();
 assert.match(attackPreview, /24 \/ 24 HP/);
 assert.match(attackPreview, /20 \/ 24 HP/);
+assert.equal((attackPreview.match(/data-view="front"/g)||[]).length, 2);
 assert.doesNotMatch(attackPreview,
   /Choose an opening attack|You can leave this screen|duel-preview-back/);
 const battleViews = createCommunityViews({
@@ -133,25 +168,77 @@ const battleViews = createCommunityViews({
     "<h2>" + title + "</h2><p>" + subtitle + "</p>"
 });
 state = { ...state, duel: {
-  role: "attacker", opponent_name: "Bob", opponent_hp: 16,
+  role: "attacker", opponent_id: "player:bob", opponent_name: "Bob", opponent_hp: 16,
+  impacts:[{id:"swing1",target:"player:bob",outcome:"hit",region:"left_arm",damage:4}],
   opponent_max_hp: 24, log: ["Alice strikes"], round: 1, max_rounds: 10
 } };
 const inCombat = battleViews.renderDuel();
-assert.match(inCombat, /24 \/ 24 HP · 8 \/ 10 mana/);
+assert.match(inCombat, /24 \/ 24 HP/);
+assert.match(inCombat, /8 \/ 10 mana/);
 assert.doesNotMatch(inCombat, /24 \/ 24 HP · [^<]*stamina/);
 assert.match(inCombat, /class="combat-round-chronicle"/);
+assert.equal((inCombat.match(/data-view="front"/g)||[]).length, 2);
+assert.doesNotMatch(inCombat, /combat-impact-readout/);
+assert.match(inCombat, /data-impact="[^>]*left_arm/);
+state = { ...state, duel: { caravan:true, role:"attacker", opponent_name:"Merchant caravan",
+  turns_remaining:9, targets:[{id:"guard-1",name:"Guard 1",hp:12,max_hp:18},
+    {id:"guard-2",name:"Guard 2",hp:18,max_hp:18},{id:"guard-3",name:"Guard 3",hp:0,max_hp:18}],
+  log:["Round 1: Sword hit Guard 1","Round 2: Axe hit Guard 2","Round 2: Guard 2 countered"], round:2 } };
+state.duel.report_log = [
+  "Round 1: [[player:alice]] (Sword) hit Caravan guard 1 in the chest for 4 damage · 14 HP",
+  "Round 2: [[player:alice]] (Axe) hit Caravan guard 2 in the head for 3 damage · 15 HP",
+  "Round 2: Caravan guard 2 (Fists) hit [[player:alice]] in the right arm for 2 damage · 22 HP"
+];
+const detailed = battleViews.renderDuel();
+assert.equal((detailed.match(/<h4>Round 2<\/h4>/g)||[]).length,1);
+assert.ok(detailed.indexOf("<h4>Round 2") < detailed.indexOf("<h4>Round 1"));
+assert.match(detailed, /combat-damage-dealt">3 damage/);
+assert.match(detailed, /combat-damage-taken">2 damage/);
+assert.match(detailed, /combat-name">Caravan guard 2<\/span>/);
+assert.match(detailed, /data-ui="profile-open" data-character="player:alice">Alice/);
+assert.doesNotMatch(detailed, /damage · 22 HP/);
+assert.match(detailed, /0 \/ 0 mana/);
+const ascending = createCommunityViews({...helpers,getState:()=>state,getPending:()=>false,getCombatLogOrder:()=>"oldest"});
+assert.ok(ascending.renderDuel().indexOf("<h4>Round 1") < ascending.renderDuel().indexOf("<h4>Round 2"));
+const completedState = {...state,duel:null,last_duel:{outcome:"lost",caravan:true,gold:0,xp:0,rounds:2,report_log:state.duel.report_log}};
+const completed = createCommunityViews({...helpers,getState:()=>completedState,getPending:()=>false}).renderDuel();
+assert.ok(completed.indexOf("<h4>Round 1") < completed.indexOf("<h4>Round 2"));
+assert.doesNotMatch(completed, /0 combat XP/);
+delete state.duel.report_log;
+const caravanCombat = battleViews.renderDuel();
+assert.match(caravanCombat, /id="caravan-raid-target"/);
+assert.match(caravanCombat, /<option value="guard-1" selected>/);
+assert.match(caravanCombat, /<option value="guard-2">/);
+assert.doesNotMatch(caravanCombat, /<option value="guard-3"/);
+assert.match(caravanCombat, /data-ui="duel-swing" data-move="strike"/);
+assert.match(caravanCombat, /data-ui="duel-guard"/);
+assert.match(caravanCombat, /data-ui="duel-flee"/);
+assert.match(caravanCombat, /Sword hit Guard 1/);
+assert.match(caravanCombat, /class="combat-lower"/);
+assert.ok(caravanCombat.indexOf("Axe hit Guard 2") < caravanCombat.indexOf("Guard 2 countered"));
+assert.ok(caravanCombat.indexOf("Guard 2 countered") < caravanCombat.indexOf("Sword hit Guard 1"));
+assert.equal((caravanCombat.match(/data-view="front"/g)||[]).length, 2);
+state.duel = {...state.duel,last_target_id:"guard-3",
+  impacts:[{id:"final-guard",target:"guard-3",outcome:"hit",region:"head",damage:3}]};
+assert.match(battleViews.renderDuel(), /<option value="guard-3" selected disabled>/);
+assert.match(battleViews.renderDuel(), /data-impact="[^>]*head/);
+const switchedViews = createCommunityViews({...helpers,getState:()=>state,getPending:()=>false,
+  getCaravanRaidTarget:()=>"guard-2"});
+const switched = switchedViews.renderDuel();
+assert.match(switched, /data-character-key="combat:guard-2"/);
+assert.doesNotMatch(switched, /data-impact="[^>]*head/);
 state = { ...state, duel: null, minute: 0,
   player: { ...state.player, defeated_until: 5 },
   last_duel: { outcome: "lost", gold: 3, rounds: 2,
     xp: 1, opponent_id: "player:bob", log: ["Defeated"] } };
 const hospitalReport = battleViews.renderDuel();
-assert.match(hospitalReport, /Hospitalized/);
+assert.match(hospitalReport, /Incapacitated/);
 assert.doesNotMatch(hospitalReport, /Return to Search/);
 state = { ...state, minute: 6 };
 const recoveredReport = battleViews.renderDuel();
 assert.match(recoveredReport, /Defeat/);
 assert.match(recoveredReport, /You have recovered/);
-assert.doesNotMatch(recoveredReport, /Hospitalized/);
+assert.doesNotMatch(recoveredReport, /Incapacitated/);
 state = { ...state, duel: null, last_duel: {
   outcome: "won", gold: 0, war_id: "practice:1", war_honor: 14,
   rounds: 3, xp: 5, opponent_id: "player:bob", log: []

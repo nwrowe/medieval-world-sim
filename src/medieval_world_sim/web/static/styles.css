@@ -1583,7 +1583,7 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 .journey p {margin:4px 0}
 .journey .meter {width:100%;height:8px;margin:6px 0;background:#19362d}
 .journey .meter::-webkit-progress-bar {background:#19362d}
-.journey .meter::-webkit-progress-value {background:#e5c479;transition:width .3s linear}
+.journey .meter::-webkit-progress-value {background:#e5c479}
 .journey .meter::-moz-progress-bar {background:#e5c479}
 .journey .travel-confirm-actions {margin-top:10px;justify-content:flex-end}
 .journey .travel-confirm-actions .button {flex:0 1 auto;min-height:34px}
@@ -1649,3 +1649,151 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 /* Use the grab affordance without changing the normal click targets. */
 .terrain-map-scroll .terrain-atlas-svg { cursor:grab; user-select:none; -webkit-user-select:none; }
 .terrain-map-scroll.is-panning, .terrain-map-scroll.is-panning * { cursor:grabbing!important; }
+
+/* Caravan contacts are a separate, lightweight live SVG layer. */
+.survey-caravan {
+  cursor:pointer; transform-origin:0 0; transform-box:view-box;
+  filter:drop-shadow(0 1px 1px #1b2a2390);
+}
+.survey-caravan:focus { outline:none; }
+.survey-caravan:is(:hover,:focus-visible,[aria-pressed="true"]) .map-caravan-symbol rect {
+  stroke-width:2.2;
+}
+.caravan-inspector-slot {
+  position:absolute; left:12px; bottom:12px; z-index:2;
+  max-width:calc(100% - 24px); pointer-events:none;
+}
+.caravan-inspector {
+  width:280px; max-width:100%; pointer-events:auto;
+  background:#243e34f5; color:#f4e1b8; border:1px solid #a68e63;
+  border-radius:10px; padding:10px 12px; box-shadow:0 3px 12px #14282080;
+  font-size:12px;
+}
+.caravan-inspector-heading { display:flex; justify-content:space-between; align-items:center; color:#c4cdb9; font-size:11px; }
+.caravan-inspector-heading .button {
+  min-height:24px; padding:1px 7px; font-size:17px; line-height:1;
+  color:#efdbad; background:transparent; border-color:#71887a;
+}
+.caravan-inspector h3 { color:#f4e1b8; font-size:16px; margin:3px 0 5px; }
+.caravan-inspector p { color:#e3e8d7; margin:4px 0; font-size:12px; }
+.caravan-inspector-stats, .caravan-cargo { display:flex; flex-wrap:wrap; gap:5px 12px; padding-top:7px; }
+.caravan-cargo { margin-top:7px; border-top:1px solid #6f826e; color:#dbe6d5; }
+.caravan-cargo strong, .caravan-inspector-stats strong { color:#ffe2a9; }
+
+/* Keep the proposed destination distinct from temporary hover outlines. */
+.terrain-atlas .survey-active-hex {
+  stroke:#fff6a2; stroke-width:1; stroke-dasharray:.65 2.1;
+  stroke-linecap:round; stroke-linejoin:round;
+  pointer-events:none;
+}
+.caravan-escort-options { border-top:1px solid #9c94676b; margin-top:9px; padding-top:7px; }
+.caravan-escort-options p { margin:3px 0 6px; }
+.caravan-escort-options .button { width:100%; }
+.caravan-departures { margin-top:12px; }
+
+.caravan-battle-report {
+  margin-top:12px; padding:12px 16px; border:1px solid var(--border, #a68e63);
+  border-left:3px solid #a68e63; border-radius:8px;
+}
+.caravan-battle-report p { margin:5px 0; }
+.caravan-battle-report small { opacity:.76; }
+
+/* Caravan dispatches are persistent and separate from transient action toasts.
+   Per-hit feedback is presented separately in the Life meter. */
+.caravan-notice-slot {position:fixed;top:calc(var(--immersive-header-height,90px) + 10px);right:16px;
+  z-index:80;width:min(390px,calc(100vw - 32px));pointer-events:none}
+.caravan-notice {pointer-events:auto;background:var(--paper);color:var(--ink);
+  border:1px solid var(--line);border-left:5px solid var(--gold-dark);border-radius:9px;
+  padding:14px;box-shadow:0 8px 24px #0006;max-height:calc(100dvh - var(--immersive-header-height,90px) - 26px);overflow:auto}
+.caravan-notice.danger {border-left-color:#bb5949}
+.caravan-notice.success {border-left-color:#57966a}
+.caravan-notice-heading {display:flex;justify-content:space-between;align-items:center;gap:12px;
+  font:700 17px Georgia,serif;margin-bottom:8px}
+.caravan-notice p {font-size:13px;line-height:1.5;margin:0 0 5px}
+.caravan-notice small {font:12px system-ui,sans-serif;color:var(--muted)}
+.caravan-notice details {margin-top:10px;font-size:13px}
+.caravan-notice summary {cursor:pointer;font-weight:600}
+.caravan-notice-log {padding-left:20px;font-size:12px;line-height:1.5;max-height:230px;overflow:auto}
+.caravan-notice-log li {padding:4px 0;border-bottom:1px solid var(--line)}
+.caravan-notice-controls {display:flex;justify-content:flex-end;margin-top:12px}
+/* Each positive incoming hit gets its own highlight and explicit HP delta. */
+.vital-health.defensive-impact {animation:defensive-impact 380ms ease-out}
+.defensive-hit-value {position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);
+  font:bold 12px system-ui,sans-serif;white-space:nowrap;padding:3px 7px;border-radius:4px;
+  background:#872f29;color:#fff2e8;box-shadow:0 2px 5px #0006;pointer-events:none;z-index:5}
+@keyframes defensive-impact {
+  0%,25% {outline:2px solid #e57660;box-shadow:0 0 18px #c84c38;filter:brightness(1.45)}
+  100% {outline-color:transparent;box-shadow:none;filter:none}
+}
+@media(prefers-reduced-motion:reduce) {
+  .vital-health.defensive-impact {animation:none;outline:2px solid #b95d4b}
+}
+
+/* Compact combat: fixed portrait artwork above the controls and latest log.
+   Portraits are static images; only the hit overlay changes between strikes. */
+.combat-screen .heading-row {margin-bottom:8px}
+.combat-screen .heading-row h2 {font-size:22px}
+.combat-screen .subheading {margin:2px 0 0;font-size:12px}
+.combat-screen .panel {padding:10px 12px;margin:0;min-width:0}
+.combat-screen .panel-head {margin-bottom:5px}
+.combat-screen .panel-head h3 {font-size:16px;margin:0}
+.combat-screen .panel-head p {line-height:1.3}
+.combat-portraits {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch;margin-bottom:8px}
+.combat-portraits oathmere-character {margin:0 auto 4px}
+.combat-portraits .character-art-stage {position:relative;max-width:340px;height:clamp(134px,23vh,220px);cursor:default}
+.combat-portrait-image {display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.combat-portraits p {margin:2px 0 0;font-size:12px}
+.combat-portraits .meter {height:8px}
+.combat-impact-marker {position:absolute;z-index:1;pointer-events:none;transform:translate(-50%,-50%);color:#ff3434;font:900 30px/1 Arial,sans-serif;text-shadow:0 1px 2px #170000,0 0 4px #fff8}
+.combat-impact-marker[data-outcome="miss"] {color:#d1dbe4}
+.combat-impact-marker[data-outcome="blocked"] {color:#eac365}
+.combat-impact-marker[hidden] {display:none}
+.combat-impact-pulse {animation:combat-impact-pulse .65s ease-out both}
+@keyframes combat-impact-pulse {0%{transform:translate(-50%,-50%) scale(.55);opacity:.2}35%{transform:translate(-50%,-50%) scale(1.23);opacity:1}100%{transform:translate(-50%,-50%) scale(1);opacity:1}}
+.combat-lower {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:start}
+.combat-control-stack {display:grid;gap:8px}
+.combat-screen .combat-round-chronicle {margin:0}
+.combat-screen .combat-actions {gap:5px;margin:5px 0}
+.combat-screen .combat-actions .button {min-height:30px;padding:5px 8px}
+.combat-screen .combat-control-stack p {margin:4px 0;font-size:12px}
+.combat-screen .combat-log {margin:0;padding-left:19px;line-height:1.35;font-size:12px;max-height:clamp(120px,25vh,260px);overflow:auto}
+.combat-screen .combat-log li {padding:4px 1px}
+.combat-defender-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:5px 10px;font-size:11px}
+.combat-defender-list .meter {display:block;width:100%;margin:2px 0;height:6px}
+.combat-impact-readout {min-height:1.2em;margin-top:2px;font-size:11px;font-weight:600;color:var(--ink)}
+@media(max-width:760px){.combat-lower{grid-template-columns:1fr}.combat-portraits .panel{padding:7px}.combat-portraits .character-art-stage{height:clamp(120px,21vh,180px)}.combat-round-chronicle{grid-row:1}.combat-screen .combat-log{max-height:130px}}
+@media(prefers-reduced-motion:reduce){.combat-impact-pulse{animation:none}}
+
+/* Combat portraits are taller and tightly framed; the report owns hit details. */
+.combat-portraits .character-art-stage {width:min(100%,255px);max-width:255px;height:clamp(201px,34.5vh,330px)}
+.combat-impact-marker {font:400 25px/1 Arial,sans-serif;text-shadow:0 1px 2px #170000}
+.combat-portrait .meter, .combatant .meter {display:block;width:100%}
+.combat-mana {margin-top:5px}
+.combat-mana .meter::-webkit-progress-value {background:#488bd3}
+.combat-mana .meter::-moz-progress-bar {background:#488bd3}
+.combat-log-toolbar {display:flex;justify-content:flex-end;margin-bottom:4px}
+.combat-log-toolbar .button {font-size:11px;padding:3px 8px;min-height:0}
+.combat-screen .combat-log {padding:0}
+.combat-log-round {border-bottom:1px solid var(--line);padding:5px 0}
+.combat-log-round h4 {margin:0 0 3px;font-size:12px}
+.combat-log-round p {margin:2px 0;line-height:1.4}
+.combat-name {color:#609fe9;font-weight:600}
+button.combat-name-link {background:none;border:none;padding:0;font:inherit;font-weight:600;color:#609fe9;cursor:pointer;text-decoration:none;display:inline}
+.combat-damage-dealt {color:#369e55;font-weight:700}
+.combat-damage-taken {color:#db4646;font-weight:700}
+.combat-profile-overlay {position:fixed;inset:0;z-index:1000;background:#0009;display:grid;place-items:center;padding:12px}
+.combat-profile-card {width:min(560px,100%);max-height:90vh;overflow:auto}
+.combat-profile-card .profile-grid {display:block}
+@media(max-width:760px){.combat-portraits .character-art-stage{width:min(100%,215px);height:clamp(180px,31.5vh,270px)}}
+
+.combat-timer {display:flex;justify-content:center;gap:8px;align-items:center;margin:0 0 6px;font-size:13px}
+.combat-timer span {font-variant-numeric:tabular-nums;color:var(--ink);font-weight:700}
+.combat-timer span[data-expired="true"] {color:#db4646}
+.terrain-atlas .survey-player.incapacitated {pointer-events:visiblePainted;cursor:help}
+.survey-player.incapacitated .map-player-pin {fill:#dc4444;stroke:#651e25}
+
+/* Strength tiers are shown on the wagon outline, not its cargo artwork. */
+.survey-caravan[data-tier="1"] .map-caravan-outline { stroke: #75e68a; }
+.survey-caravan[data-tier="2"] .map-caravan-outline { stroke: #74baff; }
+.survey-caravan[data-tier="3"] .map-caravan-outline { stroke: #ffbe57; }
+.survey-caravan[data-tier="4"] .map-caravan-outline { stroke: #ff6969; }

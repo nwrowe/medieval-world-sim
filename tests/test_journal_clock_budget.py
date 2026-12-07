@@ -9,6 +9,38 @@ from medieval_world_sim.web.multiplayer import MultiplayerGame
 
 
 class ClockJournalBudgetTests(TestCase):
+    def test_idle_incapacitation_and_reserved_departure_keep_accelerated_clock_running(self):
+        start = 1_700_000_000
+        with TemporaryDirectory() as directory, patch(
+                "medieval_world_sim.web.multiplayer.time.time", return_value=start):
+            game = MultiplayerGame(Path(directory) / "playtest.sqlite3",
+                                   require_invites=False, npc_enabled=False,
+                                   dev_fast_forward=True, dev_travel_seconds=True)
+            try:
+                actor_id = game.register("alice", "correct horse battery staple", "Alice")
+                actor = game.world.actors[actor_id]
+                actor.hp = 0
+                actor.defeated_until = game.world.minute + 60
+                self.assertEqual(game._next_world_tick_seconds(), 1)
+                with patch("medieval_world_sim.web.multiplayer.time.time", return_value=start + 30):
+                    view = game.snapshot(actor_id)
+                    self.assertEqual(view["minute"], 30)
+                    self.assertEqual(view["player"]["defeated_until"], 60)
+                with patch("medieval_world_sim.web.multiplayer.time.time", return_value=start + 60):
+                    view = game.snapshot(actor_id)
+                    self.assertEqual(view["minute"], 60)
+                    self.assertIsNone(view["player"]["defeated_until"])
+                    self.assertGreater(view["player"]["hp"], 0)
+                    self.assertIsNone(game._next_world_tick_seconds())
+                    dep = view["world_map"]["departures"][0]
+                    game.action(actor_id,"escort_caravan",{"caravan_id":dep["id"]},"reserve")
+                    self.assertEqual(game._next_world_tick_seconds(), 1)
+                with patch("medieval_world_sim.web.multiplayer.time.time", return_value=start + dep["departure_minute"]):
+                    view = game.snapshot(actor_id)
+                    self.assertEqual(view["world_map"]["escort"]["phase"],"escorting")
+            finally:
+                game.close()
+
     def test_seconds_travel_clock_survives_full_journal_and_restart(self):
         start = 1_700_000_000
         with TemporaryDirectory() as directory:

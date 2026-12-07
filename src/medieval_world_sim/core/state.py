@@ -1,7 +1,7 @@
 """Single owned mutable state aggregate for the generated realm engine."""
 from dataclasses import dataclass, field
 
-from .entities import Actor, Company, Offer, WorldEvent, DuelState
+from .entities import Actor, Company, Offer, WorldEvent, DuelState, EscortContract, CaravanRaidOrder
 from .cities import CityState
 from ..equipment import GearItem
 from ..systems.curriculum import CourseEnrollment
@@ -57,3 +57,18 @@ class WorldState:
     active_contracts: dict[str, tuple[str, str, int, int]] = field(default_factory=dict)
     contract_last_started: dict[str, dict[str, int]] = field(default_factory=dict)
     contract_escrow_gold: int = 0
+    caravan_escorts: dict[str, EscortContract] = field(default_factory=dict)
+
+    # Temporary authoritative outcomes of ambushes involving player contracts:
+    # trip id -> (scheduled arrival, surviving NPC guards, convoy survived).
+    caravan_raid_results: dict[str, tuple[int, int, bool]] = field(default_factory=dict)
+    caravan_raid_orders: dict[str, CaravanRaidOrder] = field(default_factory=dict)
+    # Result: scheduled voyage end, battle minute, remaining guards, survived.
+    caravan_player_raid_results: dict[str, tuple[int, int, int, bool]] = field(default_factory=dict)
+    # Side history prevents switching sides within one consignment.
+    caravan_sides: dict[str, tuple[int, dict[str, str]]] = field(default_factory=dict)
+    caravan_raid_cooldowns: dict[str, int] = field(default_factory=dict)
+    caravan_pvp_pairs: dict[tuple[str, str], int] = field(default_factory=dict)
+    caravan_battles: dict[str, dict] = field(default_factory=dict)
+    # Stable consignment ID -> pause start, end, original arrival.
+    caravan_delays: dict[str, tuple[int, int, int]] = field(default_factory=dict)

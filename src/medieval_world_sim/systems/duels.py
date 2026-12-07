@@ -4,18 +4,29 @@ import secrets
 from ..core.entities import DuelState
 from ..core.transactions import transfer_gold
 from ..errors import ActionError
-from .combat import DEFEAT_RECOVERY_MINUTES, GUARD_STAMINA
+from .combat import DEFEAT_RECOVERY_MINUTES, GUARD_STAMINA, physical_impact
 
 MAGIC_STAMINA_COST = 6
-MAX_PVP_ROUNDS = 10
+MAX_PVP_ROUNDS = 10  # historical replay
+MAX_COMBAT_ROUNDS = 15
 
 def _who(actor):
     # Names are account metadata; project the marker into a display name later.
     return "[[" + actor.id + "]]"
 
 
-def _attack_text(attacker, defender, weapon, damage, critical=False, blocked=0):
+def _attack_text(attacker, defender, weapon, damage, critical=False, blocked=0, region=None):
     source, target = _who(attacker), _who(defender)
+    if region:
+        name = weapon.replace("_", " ").title()
+        prefix = f"{source} ({name})"
+        if damage == 0:
+            return (f"{prefix} was blocked by {target} ({blocked} damage absorbed)"
+                    if blocked else f"{prefix} missed {target}")
+        location = region.replace("_", " ")
+        critical_text = " critically" if critical else ""
+        detail = f" ({blocked} blocked)" if blocked else ""
+        return f"{prefix}{critical_text} hit {target} in the {location} for {damage} damage{detail}"
     attack = {"fists": "punched", "dagger": "stabbed with a dagger",
               "sword": "swung a sword", "axe": "swung an axe",
               "bow": "shot an arrow"}.get(weapon.lower(), "attacked with " + weapon.lower())
@@ -56,7 +67,7 @@ class DuelSystem:
         w._emit("duel_started", attacker_id, defender_id, entrance_cost)
         return {"opponent_id": defender_id, "stamina_spent": entrance_cost}
 
-    def _finish(self, duel, winner, loser, outcome: str) -> dict:
+    def _finish(self, duel, winner, loser, outcome: str, *, draw_reason=None) -> dict:
         w = self.world
         gold = 0
         war_honor_attacker = 0
@@ -103,6 +114,8 @@ class DuelSystem:
                   "gold": gold, "xp": xp, "rounds": duel.round, "log": list(duel.log),
                   "role": "attacker", "war_id": duel.war_id,
                   "war_honor": war_honor_attacker}
+        if draw_reason:
+            result["draw_reason"] = draw_reason
         w.state.last_duels[duel.attacker_id] = result
         defender = w.actors[duel.defender_id]
         if defender.kind == "human":
@@ -113,9 +126,18 @@ class DuelSystem:
                 "gold": gold, "xp": 0, "rounds": duel.round,
                 "log": list(duel.log), "role": "defender",
                 "war_id": duel.war_id, "war_honor": war_honor_defender,
+                **({"draw_reason": draw_reason} if draw_reason else {}),
             }
         del w.state.duels[duel.attacker_id]
         return result
+
+    def draw(self, duel, reason):
+        w = self.world
+        duel.log.append("Time expired. Both fighters withdraw." if reason == "timeout"
+                        else "Fifteen rounds completed. Both fighters withdraw.")
+        w._emit("duel_draw", duel.attacker_id, duel.defender_id, duel.round, reason)
+        return self._finish(duel, w.actors[duel.attacker_id], w.actors[duel.defender_id],
+                            "draw", draw_reason=reason)
 
     def turn(self, attacker_id: str, move: str, node_id: str) -> dict:
         w = self.world
@@ -130,6 +152,15 @@ class DuelSystem:
         attacker, defender = w.actors[duel.attacker_id], w.actors[duel.defender_id]
         if attacker.hp <= 0 or defender.hp <= 0:
             raise ActionError("Duel has invalid combatants")
+        defender_hits = []
+        impacts = []
+        def record_defender_hit(before):
+            if defender.hp < before:
+                defender_hits.append({"damage": before - defender.hp,
+                                      "remaining_hp": defender.hp, "max_hp": defender.max_hp})
+        defender_before = defender.hp
+        region = w.combat.region_for(attacker, defender, duel.round + 1)
+        shown_region = None if w.combat.legacy_global_armor else region
         protection = 0
         stamina_spent = 0
         if move in ("strike", "fists", "dagger"):
@@ -137,11 +168,17 @@ class DuelSystem:
             if attacker.stamina < stamina_spent:
                 raise ActionError(f"Not enough stamina for {label.lower()} attack")
             attacker.stamina -= stamina_spent
-            damage, critical = w.combat.duel_strike(attacker, defender, slot or "unarmed")
-            description = _attack_text(attacker, defender, label, damage, critical)
+            damage, critical = w.combat.duel_strike(attacker, defender, slot or "unarmed", region=region)
+            description = _attack_text(attacker, defender, label,
+                                       damage if w.combat.legacy_global_armor else defender_before - defender.hp,
+                                       critical, region=shown_region)
+            record_defender_hit(defender_before)
+            impacts.append(physical_impact(attacker, defender, duel.round + 1, defender_before - defender.hp, critical, region=region))
             if damage and duel.war_id and duel.assistants and defender.hp > 0:
                 assist_damage = min(defender.hp, 2 * len(duel.assistants))
+                prior_hp = defender.hp
                 defender.hp -= assist_damage
+                record_defender_hit(prior_hp)
                 damage += assist_damage
                 description += f"; guildmates added {assist_damage} damage"
         elif move == "guard":
@@ -158,13 +195,20 @@ class DuelSystem:
             node = w.spell_system._ready(attacker, node_id)
             stamina_spent = MAGIC_STAMINA_COST
             if node.school in ("enchantment", "divination"):
-                _, _, swing_cost = w.combat.melee_option(attacker, "strike")
+                spell_weapon, _, swing_cost = w.combat.melee_option(attacker, "strike")
                 stamina_spent += swing_cost
             if attacker.stamina < stamina_spent:
                 raise ActionError("Not enough stamina to cast this combat spell")
             attacker.stamina -= stamina_spent
-            damage, protection, description = w.spell_system.combat_cast(attacker, defender, node_id)
+            damage, protection, description = w.spell_system.combat_cast(attacker, defender, node_id, region=region)
+            record_defender_hit(defender_before)
+            if node.school in ("enchantment", "divination"):
+                impacts.append(physical_impact(attacker, defender, duel.round + 1, defender_before - defender.hp, "critical hit" in description, region=region))
+                if damage and shown_region:
+                    description += f" with {spell_weapon} to {_who(defender)} in the {shown_region.replace('_', ' ')}"
             description = f"{_who(attacker)} cast {node_id.split('.')[-1].replace('_', ' ')}: {description} ({stamina_spent} stamina)"
+        if duel.deadline_at is None:
+            duel.deadline_at = w.combat.deadline(90)
         duel.round += 1
         if move in ("strike", "fists", "dagger") or (move == "cast" and damage > 0):
             duel.first_attack = True
@@ -179,22 +223,29 @@ class DuelSystem:
             gear_id = defender.equipped.get(defense_slot)
             label = w.gear[gear_id].kind if gear_id is not None else "fists"
             hp_before = attacker.hp
-            retaliation, counter_critical = w.combat.duel_strike(defender, attacker, defense_slot)
+            counter_region = w.combat.region_for(defender, attacker, duel.round)
+            retaliation, counter_critical = w.combat.duel_strike(defender, attacker, defense_slot, region=counter_region)
             blocked = min(retaliation, protection + duel.pending_ward)
             retaliation -= blocked
             attacker.hp = max(0, hp_before - retaliation)
             duel.pending_ward = 0
-            response = _attack_text(defender, attacker, label, retaliation, counter_critical, blocked)
+            response = _attack_text(defender, attacker, label,
+                                    retaliation if w.combat.legacy_global_armor else hp_before - attacker.hp,
+                                    counter_critical, blocked, None if w.combat.legacy_global_armor else counter_region)
+            impacts.append(physical_impact(defender, attacker, duel.round, hp_before - attacker.hp, counter_critical, blocked, region=counter_region))
         duel.log.append(f"Round {duel.round}: {description}." +
                         (f" {response}." if response else ""))
-        duel.log = duel.log[-12:]
-        w._emit("duel_round", attacker_id, defender.id, duel.round, move, damage, retaliation)
+        duel.log = duel.log[-12:] if w.combat.legacy_global_armor else duel.log
+        w._emit("duel_round", attacker_id, defender.id, duel.round, move, damage, retaliation, tuple(defender_hits), tuple(impacts))
         if defender.hp == 0:
             return self._finish(duel, attacker, defender, "won")
         if attacker.hp == 0:
             return self._finish(duel, defender, attacker, "lost")
         # Bound PvP duel duration so neither party is held indefinitely.
-        if defender.kind == "human" and duel.round >= MAX_PVP_ROUNDS:
+        if not w.combat.legacy_combat_limits and duel.round >= MAX_COMBAT_ROUNDS:
+            self.draw(duel, "round_limit")
+            return dict(w.state.last_duels[attacker_id])
+        if w.combat.legacy_combat_limits and defender.kind == "human" and duel.round >= MAX_PVP_ROUNDS:
             duel.log.append("The tenth round ends in a draw. Both fighters withdraw.")
             w._emit("duel_draw", duel.attacker_id, duel.defender_id, duel.round)
             return self._finish(duel, attacker, defender, "draw")
@@ -223,12 +274,18 @@ class DuelSystem:
         roll = getattr(w, "_flee_success", None)
         if roll is None:
             roll = bool(secrets.randbits(1))
+        if duel.deadline_at is None:
+            duel.deadline_at = w.combat.deadline(90)
         duel.round += 1
+        # Emit before the counterattack, preserving the event-count-seeded
+        # combat rolls. Populate the hit list before this action commits.
+        defender_hits = []
+        impacts = []
         w._emit("duel_flee_attempt", duel.attacker_id, duel.defender_id,
-                actor_id, duel.round, bool(roll))
+                actor_id, duel.round, bool(roll), defender_hits, impacts)
         if roll:
             duel.log.append(f"Round {duel.round}: {_who(fleeing)} escaped successfully.")
-            duel.log = duel.log[-12:]
+            duel.log = duel.log[-12:] if w.combat.legacy_global_armor else duel.log
             if attacker_fleeing:
                 w._emit("duel_fled", actor_id, defender.id)
                 return self._finish(duel, attacker, defender, "fled")
@@ -242,18 +299,28 @@ class DuelSystem:
                 "secondary" if pursuer.equipped.get("secondary") else "unarmed")
         gear_id = pursuer.equipped.get(slot)
         label = w.gear[gear_id].kind if gear_id is not None else "fists"
-        damage, critical = w.combat.duel_strike(pursuer, fleeing, slot)
+        before_hp = fleeing.hp
+        region = w.combat.region_for(pursuer, fleeing, duel.round)
+        damage, critical = w.combat.duel_strike(pursuer, fleeing, slot, region=region)
+        impacts.append(physical_impact(pursuer, fleeing, duel.round, before_hp - fleeing.hp, critical, region=region))
+        if not attacker_fleeing and fleeing.hp < before_hp:
+            defender_hits.append({"damage": before_hp - fleeing.hp,
+                                  "remaining_hp": fleeing.hp, "max_hp": fleeing.max_hp})
         duel.log.append(
             f"Round {duel.round}: {_who(fleeing)} failed to escape. "
-            + _attack_text(pursuer, fleeing, label, damage, critical) + "."
+            + _attack_text(pursuer, fleeing, label, damage if w.combat.legacy_global_armor else before_hp - fleeing.hp,
+                           critical, region=None if w.combat.legacy_global_armor else region) + "."
         )
-        duel.log = duel.log[-12:]
+        duel.log = duel.log[-12:] if w.combat.legacy_global_armor else duel.log
         if fleeing.hp <= 0:
             if attacker_fleeing:
                 return self._finish(duel, defender, attacker, "lost")
             self._finish(duel, attacker, defender, "won")
             return dict(w.state.last_duels[actor_id])
-        if defender.kind == "human" and duel.round >= MAX_PVP_ROUNDS:
+        if not w.combat.legacy_combat_limits and duel.round >= MAX_COMBAT_ROUNDS:
+            self.draw(duel, "round_limit")
+            return dict(w.state.last_duels[actor_id])
+        if w.combat.legacy_combat_limits and defender.kind == "human" and duel.round >= MAX_PVP_ROUNDS:
             duel.log.append("The tenth round ends in a draw. Both fighters withdraw.")
             w._emit("duel_draw", duel.attacker_id, duel.defender_id, duel.round)
             self._finish(duel, attacker, defender, "draw")

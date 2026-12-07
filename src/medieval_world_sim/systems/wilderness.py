@@ -11,6 +11,7 @@ from hashlib import sha256
 import hmac
 
 from ..errors import ActionError
+from ..content.catalog import LEGACY_SUNKEN_CRYPT
 
 MAX_HARVEST = 1
 SITE_APPROACHES = {
@@ -41,6 +42,7 @@ def supply_cap(potential: int) -> int:
 class WildernessSystem:
     def __init__(self, world):
         self.world = world
+        self.replaying = False
 
     def _here(self, actor_id):
         actor = self.world._actor(actor_id)
@@ -118,7 +120,11 @@ class WildernessSystem:
         if type(approach) is not str or approach not in SITE_APPROACHES:
             raise ActionError("Unknown investigation approach")
         site = self._site(site_id)
-        if site is None or (site.x, site.y) != (x, y):
+        legacy = LEGACY_SUNKEN_CRYPT
+        if (self.replaying and legacy and site and site.kind == "village"
+                and site_id == legacy.id and (x, y) == (legacy.x, legacy.y)):
+            site = legacy
+        if site is None or site.kind == "village" or (site.x, site.y) != (x, y):
             raise ActionError("You must stand at a discovered site to investigate")
         if site_id in self.world.state.site_attempts.get(actor_id, {}):
             raise ActionError("You have already explored this site")
@@ -177,8 +183,12 @@ class WildernessSystem:
         ]
         history = self.world.state.site_attempts.get(actor_id, {})
         sites = []
+        village = None
         for site in self.world.geography.sites:
             if (site.x, site.y) != (x, y):
+                continue
+            if site.kind == "village":
+                village = {"id": site.id, "name": site.name}
                 continue
             prior = history.get(site.id)
             sites.append({
@@ -198,7 +208,7 @@ class WildernessSystem:
                     for key, (name, cost, _, _, _, reward) in SITE_APPROACHES.items()
                 ],
             })
-        return {"x": x, "y": y, "biome": tile.biome,
+        return {"x": x, "y": y, "biome": tile.biome, "village": village,
                 "geology": tile.geology, "elevation_m": tile.elevation_m,
                 "river": tile.river, "stamina": actor.stamina,
                 "gather_cost": {"1": 5},

@@ -88,3 +88,87 @@ root.fire("pointerdown",{target:tile});
 host.fire("blur");
 assert.equal(drag.isEngaged(),false);
 console.log("Map drag pans both axes, preserves clicks and native touch, and suppresses travel on release.");
+
+// Both moving entities share one clock-driven, constant-speed marker projection.
+const {mapMarkerPosition, journeyProgressAt} = await import("../src/medieval_world_sim/web/static/world-views.mjs");
+const contact = {marker_position:[0,0], marker_motion:{minute:10,end_minute:14,target:[1,0]}};
+for (const tick_ms of [1000,60000]) {
+  const clock = {minute:10,tick_ms,elapsed_ms:0,receivedAt:100};
+  assert.deepEqual(mapMarkerPosition(contact,clock,100),[0,0]);
+  assert.deepEqual(mapMarkerPosition(contact,clock,100+tick_ms*.5),[.125,0]);
+  assert.deepEqual(mapMarkerPosition(contact,clock,100+tick_ms),[.25,0]);
+  // A delayed packet does not make the marker pause at every minute boundary,
+  // yet it cannot go on indefinitely without a server update.
+  assert.deepEqual(mapMarkerPosition(contact,clock,100+tick_ms*1.5),[.375,0]);
+  assert.deepEqual(mapMarkerPosition(contact,clock,100+tick_ms*10),[.5,0]);
+  const next = {marker_position:[.25,0],marker_motion:{...contact.marker_motion,minute:11}};
+  assert.deepEqual(mapMarkerPosition(next,{...clock,minute:11,receivedAt:100+tick_ms},
+    100+tick_ms*1.5),[.375,0]);
+  const phase = {...clock,elapsed_ms:tick_ms/2};
+  assert.deepEqual(mapMarkerPosition(contact,phase,100),[.125,0]);
+  const ending = {marker_position:[.75,0],marker_motion:{...contact.marker_motion,minute:13}};
+  assert.deepEqual(mapMarkerPosition(ending,{...clock,minute:13},100+tick_ms*2),[1,0]);
+}
+assert.deepEqual(mapMarkerPosition(contact,null,1000),[0,0]);
+assert.deepEqual(mapMarkerPosition({...contact,marker_motion:null},
+  {minute:10,tick_ms:1000,elapsed_ms:0,receivedAt:0},500),[0,0]);
+console.log("Map markers interpolate continuously in accelerated and real-time clocks and stop at server bounds.");
+// A known next leg bridges a delayed server update without pausing at corners.
+const turning={marker_position:[0,0],marker_motion:{minute:10,end_minute:11,
+  target:[1,0],next:{end_minute:13,target:[1,1]}}};
+const turnClock={minute:10,tick_ms:1000,elapsed_ms:0,receivedAt:0};
+assert.deepEqual(mapMarkerPosition(turning,turnClock,1000),[1,0]);
+assert.deepEqual(mapMarkerPosition(turning,turnClock,1500),[1,.25]);
+assert.deepEqual(mapMarkerPosition(turning,turnClock,3000),[1,.5]);
+assert.deepEqual(mapMarkerPosition({...turning,marker_motion:{...turning.marker_motion,next:null}},
+  turnClock,1500),[1,0]);
+
+// The progress meter uses the very same sub-minute clock as marker motion,
+// rather than updating only on the server's minute boundaries.
+for (const tick_ms of [1000,60000]) {
+  const clock={minute:10,tick_ms,elapsed_ms:0,receivedAt:100};
+  const progress=now=>journeyProgressAt(10,14,4,clock,now);
+  assert.deepEqual(progress(100),{remaining:4,value:0});
+  assert.deepEqual(progress(100+tick_ms*.25),{remaining:3.75,value:.25});
+  assert.deepEqual(progress(100+tick_ms*.5),{remaining:3.5,value:.5});
+  assert.deepEqual(progress(100+tick_ms*1.5),{remaining:2.5,value:1.5});
+  assert.deepEqual(progress(100+tick_ms*10),{remaining:2,value:2});
+  assert.deepEqual(journeyProgressAt(11,14,4,{...clock,minute:11,
+    receivedAt:100+tick_ms},100+tick_ms*1.5),{remaining:2.5,value:1.5});
+  assert.deepEqual(journeyProgressAt(13,14,4,{...clock,minute:13},
+    100+tick_ms*2),{remaining:0,value:4});
+  assert.deepEqual(journeyProgressAt(10,14,4,null,100+tick_ms),{remaining:4,value:0});
+}
+console.log("Journey progress interpolates in both clock modes, respects manual time and clamps at arrival.");
+
+// Network arrival jitter must not re-anchor either animation backwards.
+// Both read the same smoothed timeline even across a right-angle hex turn.
+const {mapClockMinute,reconcileMapClock}=await import("../src/medieval_world_sim/web/static/world-views.mjs");
+for (const tick_ms of [1000,60000]) {
+  const at = t => t * tick_ms;
+  const sample = (minute,phase=0) => ({minute,tick_ms,elapsed_ms:phase*tick_ms});
+  let live = reconcileMapClock(null,sample(10,.1),at(0));
+  const received = at(1.16); // network delivery is slightly late
+  const before = mapClockMinute(live,received);
+  const progressBefore = journeyProgressAt(10,14,4,live,received).value;
+  const markerBefore = mapMarkerPosition(turning,live,received);
+  live = reconcileMapClock(live,sample(11,.03),received);
+  assert.ok(Math.abs(mapClockMinute(live,received)-before)<1e-9);
+  assert.ok(Math.abs(journeyProgressAt(11,14,4,live,received).value-progressBefore)<1e-9);
+  const afterTurn = {marker_position:[1,0],marker_motion:{minute:11,end_minute:13,target:[1,1]}};
+  assert.ok(Math.abs(mapMarkerPosition(afterTurn,live,received)[1]-markerBefore[1])<1e-9);
+  const later = mapClockMinute(live,received+at(.2));
+  assert.ok(later>before,"continue moving immediately across the boundary");
+  // An older HTTP snapshot cannot undo a newer stream anchor.
+  assert.equal(reconcileMapClock(live,sample(10,.9),received+at(.3)),live);
+  // A long packet delay is still bounded; never rewind just because a packet
+  // arrived late, and stop extrapolation if the server is disconnected.
+  const stalled = received+at(10);
+  const held = mapClockMinute(live,stalled);
+  live = reconcileMapClock(live,sample(12,.05),stalled);
+  assert.equal(mapClockMinute(live,stalled),held);
+  assert.ok(mapClockMinute(live,stalled+at(.2))>held);
+  assert.equal(reconcileMapClock(live,null,stalled),null);
+  assert.equal(mapClockMinute(reconcileMapClock(live,sample(25),stalled),stalled),25);
+}
+console.log("Shared map clock reconciles jitter and stale packets without resetting marker/meter phase.");

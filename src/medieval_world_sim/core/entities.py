@@ -78,6 +78,34 @@ class TravelState:
     paused_city: str | None = None
 
 
+@dataclass(frozen=True)
+class EscortContract:
+    """One paid slot, from reservation/rendezvous until delivery."""
+    trip_id: str
+    origin: str
+    destination: str
+    departure: int
+    rendezvous: tuple[int, int]
+    join_minute: int
+    walk_end: int
+    arrival_minute: int
+    reward: int
+    phase: str  # pending or escorting
+
+
+@dataclass(frozen=True)
+class CaravanRaidOrder:
+    trip_id: str
+    origin: str
+    destination: str
+    departure: int
+    rendezvous: tuple[int, int]
+    join_minute: int
+    walk_end: int
+    arrival_minute: int
+    stake: int
+
+
 @dataclass
 class Cooldowns:
     """Absolute simulation minute when each independent cooldown expires."""
@@ -236,6 +264,7 @@ class DuelState:
     log: list[str] = field(default_factory=list)
     war_id: str | None = None
     assistants: list[str] = field(default_factory=list)
+    deadline_at: int | None = None
 
 
 @dataclass(frozen=True)

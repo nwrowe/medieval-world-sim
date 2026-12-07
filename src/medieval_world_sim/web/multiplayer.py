@@ -62,10 +62,14 @@ class MultiplayerGame:
                  require_invites: bool = True,
                  dev_fast_forward: bool = False,
                  dev_travel_seconds: bool = False,
+                 dev_live_caravans: bool = False,
                  npc_enabled: bool = False):
         self.require_invites = require_invites
         self.dev_fast_forward = dev_fast_forward
         self.dev_travel_seconds = dev_travel_seconds
+        if dev_live_caravans and not (dev_fast_forward and dev_travel_seconds):
+            raise ValueError("Live caravan playtesting requires both development clock flags")
+        self.dev_live_caravans = dev_live_caravans
         if type(npc_enabled) is not bool:
             raise ValueError("npc_enabled must be a boolean")
         self.npc_enabled = npc_enabled
@@ -250,6 +254,7 @@ class MultiplayerGame:
                 raise
             finally:
                 self.world._durable_tx_owns_rollback = False
+                self.world.combat.command_time = None
             # Notification is deliberately outside the rollback handler:
             # committed SQLite transactions cannot be undone in memory.
             if revision != self._journal_count:
@@ -311,27 +316,66 @@ class MultiplayerGame:
         return not self.dev_fast_forward or self.dev_travel_seconds
 
     def _active_journey_end(self) -> int | None:
-        return max((actor.arrival_minute for actor_id, actor in self.world.actors.items()
-                    if actor_id in self.names and actor.arrival_minute is not None),
-                   default=None)
+        ends = [end for actor_id, actor in self.world.actors.items()
+                if actor_id in self.names
+                for end in (actor.arrival_minute, actor.defeated_until)
+                if end is not None]
+        ends.extend(c.join_minute for c in self.world.state.caravan_escorts.values()
+                    if c.phase == "reserved")
+        return max(ends, default=None)
+
+    def _tick_combat_clock(self, now: int) -> None:
+        # This clock stays live even in manual world-time playtests.
+        with self._lock:
+            if not self.names:
+                return
+            due = self.world.combat.next_deadline()
+            if due is None or due > now:
+                return
+            timestamp = datetime.fromtimestamp(now/1000, timezone.utc).isoformat()
+            def perform():
+                prior = len(self.world.events)
+                self.world.combat.resolve_clock(now)
+                self.db.execute(
+                    "INSERT INTO world_journal(kind,actor_id,payload,request_id,result_json,recorded_at,server_clock) "
+                    "VALUES('advance',?,?,?,?,?,1)",
+                    (next(iter(self.names)), _canonical({"minutes":0,"combat_only":True}),
+                     f"__clock__:combat:{self._journal_count+1}", "null", timestamp))
+                for event in self.world.events[prior:]:
+                    self.event_times[event.event_id] = timestamp
+            self._tx(perform)
 
     def _tick_world_clock(self) -> None:
-        """Reconcile trusted server wall time in capped, replayable increments.
+        """Reconcile real combat deadlines independently of game-time speed.
 
-        World time may be advanced by the server's own clock, never by an
-        untrusted HTTP request. The development override retains historical
-        fast-forward behavior so existing demos/tests can move time quickly.
+        Catch up the simulation through each elapsed deadline before releasing
+        its caravan, so offline stretches cannot move a contested wagon early.
         """
+        with self._lock:
+            if not self.names:
+                return
+            now = int(time.time()*1000)
+            due = self.world.combat.next_deadline()
+            while due is not None and due <= now:
+                boundary = due or now
+                self._advance_world_clock_to(boundary)
+                self._tick_combat_clock(boundary)
+                due = self.world.combat.next_deadline()
+            self._advance_world_clock_to(now)
+
+    def _advance_world_clock_to(self, wall_ms: int) -> None:
+        """Reconcile trusted server world time in capped replayable increments."""
         if not self.automatic_clock:
             return
         with self._lock:
             if not self.names:
                 return
-            now = int(time.time())
+            now = wall_ms // 1000
             # Preserve manual control of idle playtest time, but automatically
             # move travelers in the combined seconds/fast-forward mode.
-            active_end = self._active_journey_end() if self.dev_fast_forward else None
-            if self.dev_fast_forward and active_end is None:
+            manual_idle = self.dev_fast_forward and not self.dev_live_caravans
+            active_end = self._active_journey_end() if manual_idle else None
+            if manual_idle and active_end is None:
                 if now != self._clock_anchor:
                     self.db.execute("UPDATE world_meta SET value=? WHERE name='clock_anchor'",
                                     (str(now).encode(),))
@@ -349,11 +393,15 @@ class MultiplayerGame:
                 new_anchor = now  # Do not count idle time after the last arrival.
             actor_id = next(iter(self.names))
             prior_events = len(self.world.events)
-            timestamp = datetime.now(timezone.utc).isoformat()
+            timestamp = datetime.fromtimestamp(wall_ms/1000, timezone.utc).isoformat()
             def perform():
                 # Trusted clock ticks must continue even when the optional
                 # player-command journal quota has been reached.
-                self.world.advance(minutes)
+                self.world.combat.command_time = round(datetime.fromisoformat(timestamp).timestamp()*1000)
+                try:
+                    self.world.advance(minutes)
+                finally:
+                    self.world.combat.command_time = None
                 row = self.db.execute(
                     "INSERT INTO world_journal(kind,actor_id,payload,request_id,"
                     "result_json,recorded_at,server_clock) "
@@ -433,7 +481,8 @@ class MultiplayerGame:
             self._count_journal()
             self._check_journal_budget(actor_id, name)
             prior_events = len(self.world.events)
-            recorded_at = datetime.now(timezone.utc).isoformat()
+            recorded_at = datetime.fromtimestamp(time.time(), timezone.utc).isoformat()
+            self.world.combat.command_time = round(datetime.fromisoformat(recorded_at).timestamp()*1000)
             flee_success = None
             if kind == "action":
                 if name not in MULTI_ACTIONS and not (offline_grant and name == "grant_test_armor"):
@@ -476,7 +525,10 @@ class MultiplayerGame:
             for event in self.world.events[prior_events:]:
                 self.event_times[event.event_id] = recorded_at
             return json.loads(encoded_result)
-        return self._tx(perform)
+        with self._lock:
+            if not offline_grant:
+                self._tick_world_clock()
+            return self._tx(perform)
 
     def grant_test_armor(self, username: str) -> list[int]:
         """Offline operator utility; never exposed by the HTTP action allowlist."""
@@ -522,11 +574,20 @@ class MultiplayerGame:
         return social.social_view(self, actor_id, projection)
 
     def _next_world_tick_seconds(self) -> int | None:
-        if not self.automatic_clock or (self.dev_fast_forward and
+        if not self.automatic_clock or (self.dev_fast_forward and not self.dev_live_caravans and
                                         self._active_journey_end() is None):
             return None
         tick = 1 if self.dev_travel_seconds else 60
         return max(1, tick - min(tick - 1, max(0, int(time.time()) - self._clock_anchor)))
+
+    def _map_clock(self) -> dict | None:
+        """Sub-minute presentation clock; never advances the simulation."""
+        if self._next_world_tick_seconds() is None:
+            return None
+        tick_ms = 1000 if self.dev_travel_seconds else 60000
+        elapsed_ms = max(0, min(tick_ms, (time.time() - self._clock_anchor) * 1000))
+        return {"minute": self.world.minute, "tick_ms": tick_ms,
+                "elapsed_ms": elapsed_ms}
 
     def social_snapshot(self, actor_id: str) -> dict:
         self._tick_world_clock()
@@ -543,6 +604,10 @@ class MultiplayerGame:
                 # Wake at the next trusted minute boundary, not up to
                 # twelve seconds later, so regen and timers feel live.
                 next_tick = self._next_world_tick_seconds()
+                deadline = self.world.combat.next_deadline()
+                if deadline is not None:
+                    wait = max(0, deadline/1000 - time.time())
+                    next_tick = min(next_tick, wait) if next_tick is not None else wait
                 self._activity_changed.wait(
                     timeout=min(timeout, next_tick) if next_tick is not None else timeout)
         self._tick_world_clock()
@@ -574,4 +639,5 @@ class MultiplayerGame:
             result["trades"] = social["trades"]
             result["activity_revision"] = self._revision
             result["next_world_tick_seconds"] = self._next_world_tick_seconds()
+            result["map_clock"] = social["map_clock"]
             return result

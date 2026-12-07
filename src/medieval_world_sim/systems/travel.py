@@ -170,7 +170,7 @@ class TravelSystem:
         """Publicly selectable destinations and precise authoritative costs."""
         if actor.destination is not None or actor.hp <= 0 or actor.defeated_until is not None:
             return []
-        if any(actor.id in (d.attacker_id, d.defender_id)
+        if any(actor.id in (d.attacker_id, d.defender_id, *d.assistants)
                for d in self.world.state.duels.values()):
             return []
         destinations = self.selectable_hexes(actor)
@@ -235,20 +235,29 @@ class TravelSystem:
             return 0
         return self.plan_hex_journey(actor, target)[0]
 
-    def _start(self, actor, target, city=None):
-        if actor.destination is not None:
+    def ensure_available(self, actor, *, allow_travel=False):
+        if self.world.caravans.battle_for(actor.id) or ((contract := self.world.state.caravan_escorts.get(actor.id)) and contract.phase == "fighting"):
+            raise ActionError("Finish the caravan battle before traveling")
+        if actor.destination is not None and not allow_travel:
             raise ActionError("Stop or finish your current journey first")
         if actor.hp <= 0 or actor.defeated_until is not None:
             raise ActionError("Cannot travel while recovering")
-        if any(actor.id in (d.attacker_id, d.defender_id)
+        if any(actor.id in (d.attacker_id, d.defender_id, *d.assistants)
                for d in self.world.state.duels.values()):
             raise ActionError("Finish your duel before traveling")
         load = sum(actor.inventory.values()) + len(actor.gear_ids)
         capacity = self.world.housing_system.travel_cargo_limit(actor)
         if load > capacity:
             raise ActionError(f"Travel cargo limit is {capacity} units; carrying {load}")
+
+    def _start(self, actor, target, city=None, *, wait=0):
+        self.ensure_available(actor)
         time, path = self.plan_hex_journey(actor, target)
         durations = self.durations(actor, path)
+        if wait:
+            path += (target,)
+            durations += (wait,)
+            time += wait
         if any(actor.id in war.present and war.status == "live"
                for war in self.world.state.wars.values()):
             self.world.war_system.leave(actor.id, walking=True)
@@ -288,6 +297,13 @@ class TravelSystem:
         return self._start(actor, (town.x, town.y), destination)
 
     def stop(self, actor_id):
+        if (contract := self.world.state.caravan_escorts.get(actor_id)) and contract.phase != "reserved":
+            return self.world.caravans.abandon(actor_id)
+        if actor_id in self.world.state.caravan_raid_orders:
+            return self.world.caravans.abandon_player_raid(actor_id)
+        return self._stop(actor_id)
+
+    def _stop(self, actor_id):
         actor = self.world._actor(actor_id)
         if actor.destination is None:
             raise ActionError("No journey to stop")
@@ -327,6 +343,21 @@ class TravelSystem:
 
     def advance(self, minutes: int) -> None:
         self.world._nonnegative(minutes, "minutes")
+        end = self.world.minute + minutes
+        # Interactive encounters change arrival boundaries. Split only at
+        # starts and timeouts to recompute the remaining journey schedule.
+        if self.world.caravans.legacy_auto_raids:
+            return self._advance_segment(minutes)
+        while self.world.minute < end:
+            cut = min([end, *self.world.caravans.player_raid_boundaries(self.world.minute, end),
+                       *(b["deadline"] for b in self.world.state.caravan_battles.values()
+                         if b["deadline"] is not None and self.world.minute < b["deadline"] <= end)])
+            self.world.caravans.extend_battle_pauses(cut)
+            self._advance_segment(cut-self.world.minute)
+        if minutes == 0:
+            self._advance_segment(0)
+
+    def _advance_segment(self, minutes: int) -> None:
         start_minute = self.world.minute
         end = self.world.minute + minutes
         # Refill each hourly boundary; record arrivals at their actual times.
@@ -336,6 +367,11 @@ class TravelSystem:
         )
         boundaries = set(range((self.world.minute // HOUR + 1) * HOUR, end + 1, HOUR))
         boundaries.update(time for time, _ in arrivals)
+        raid_moments = self.world.caravans.pending_raids(start_minute, end)
+        player_raid_moments = self.world.caravans.player_raid_boundaries(start_minute,end)
+        boundaries.update(raid_moments | player_raid_moments)
+        boundaries.update(self.world.caravans.boundaries(start_minute, end))
+        regen_start = start_minute
         boundaries.update(record[2] for record in self.world.state.active_contracts.values()
                           if start_minute < record[2] <= end)
         for moment in sorted(boundaries):
@@ -353,9 +389,8 @@ class TravelSystem:
             for a in self.world.actors.values():
                 if a.destination is not None:
                     reveal_travel_progress(self.world, a)
-            for arrival, actor_id in arrivals:
-                if arrival == moment:
-                    a = self.world.actors[actor_id]
+            for actor_id, a in sorted(self.world.actors.items()):
+                if a.arrival_minute == moment:
                     if a.travel.hex_target is not None:
                         target = a.travel.hex_target
                         a.wilderness_hex = target
@@ -378,6 +413,32 @@ class TravelSystem:
                     a.travel.route_durations = ()
                     a.travel.route_revealed_index = 0
                     a.travel.hex_target = None
+            if not self.world.caravans.legacy_escort_rules and any(c.phase == "reserved" and c.join_minute == moment for c in self.world.state.caravan_escorts.values()):
+                self._regenerate(regen_start, moment)
+                regen_start = moment
+            self.world.caravans.settle(moment)
+            if moment in raid_moments or moment in player_raid_moments:
+                # Recover only up to the battle, then apply its damage and
+                # stamina cost before recovering the rest of this time advance.
+                self._regenerate(regen_start, moment)
+                regen_start = moment
+                if moment in player_raid_moments:
+                    self.world.caravans.resolve_player_raids(moment)
+                if moment in raid_moments:
+                    self.world.caravans.resolve_raids(moment)
+        self.world.minute = end
+        for actor in self.world.actors.values():
+            if actor.destination is not None:
+                reveal_travel_progress(self.world, actor)
+        self.world.curriculum_system.settle(end)
+        self._regenerate(regen_start, end)
+        self.world.caravans.resolve_battle_timeouts()
+        self.world.caravans.prune_raids(end)
+        self.world.caravans.prune_player_raids(end)
+        self.world.war_system.settle(start_minute, end)
+        self.world.assert_invariants()
+
+    def _regenerate(self, start_minute, end):
         # Regeneration is computed from elapsed discrete world-minute boundaries
         # and is independent of whether time is advanced in one or many steps.
         regen_ticks = end // STAMINA_REGEN_MINUTES - start_minute // STAMINA_REGEN_MINUTES
@@ -385,12 +446,9 @@ class TravelSystem:
         # Health recovers even during hospitalization; the lock has its own timer.
         interval = HEALTH_REGEN_MINUTES
         health_ticks = end // interval - start_minute // interval
-        self.world.minute = end
         for actor in self.world.actors.values():
-            if actor.destination is not None:
-                reveal_travel_progress(self.world, actor)
-        self.world.curriculum_system.settle(end)
-        for actor in self.world.actors.values():
+            if self.world.caravans.battle_for(actor.id):
+                continue
             until = self.world.state.tavern_room_until.get(actor.id, 0)
             extra_stamina = bonus_ticks(start_minute, end, until, STAMINA_REGEN_MINUTES)
             extra_mana = bonus_ticks(start_minute, end, until, MANA_REGEN_MINUTES)
@@ -407,6 +465,3 @@ class TravelSystem:
             if actor.defeated_until is not None and actor.defeated_until <= end:
                 actor.defeated_until = None
                 self.world._emit("recovered", actor.id)
-        self.world.war_system.settle(start_minute, end)
-        self.world.assert_invariants()
-
