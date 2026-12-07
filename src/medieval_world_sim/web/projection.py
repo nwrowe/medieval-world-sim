@@ -15,6 +15,7 @@ from ..core.exploration import map_projection
 from ..content.housing import HOMES, HOME_ORDER, FACILITIES, VEHICLES
 from ..content.magic_tree import SCHOOLS
 from ..equipment import GEAR, STARTER_PRICES, suggested_value, effective_attack, effective_defense
+from ..content.combat_attributes import ATTRIBUTES, training_location
 from ..systems.cooldowns import MAX_COOLDOWN_MINUTES, FOOD_MINUTES, POTION_MINUTES, remaining
 from ..systems.track import HORSES, RACE_STAMINA_COST, RACE_ENTRY, RACE_COOLDOWN
 from .chronicle import TRADE_EVENTS, COMBAT_EVENTS, _friendly_event
@@ -466,7 +467,11 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
             "age_days": age_days,
             "combat_xp": actor.combat_xp,
             "level_xp": actor.level_xp,
-            "strength": actor.strength, "defense": actor.defense,
+            **{key: getattr(actor.progression, key) for key in ATTRIBUTES},
+            "combat_allocated": actor.progression.combat_allocated,
+            "combat_training_location": training_location(w, actor),
+            "effective_combat_stats": {key: round(w.combat.effective_attribute(actor,key), 2) for key in ATTRIBUTES},
+            "critical_rate": w.combat.critical_rate(actor),
             "work": {
                 "manual": actor.work.manual,
                 "intelligence": actor.work.intelligence,

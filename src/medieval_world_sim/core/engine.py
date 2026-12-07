@@ -16,6 +16,8 @@ from .entities import Actor, Company, Offer, Wage, WorldEvent, MagicState, Housi
 from .cities import CityState
 from .state import WorldState
 from .transactions import atomic_action
+from ..content.combat_attributes import (ATTRIBUTES, STARTING_STATS, activate_attributes,
+    validate_allocation, set_attributes, training_location)
 from .events import event_payload
 from threading import RLock
 
@@ -60,7 +62,7 @@ from ..systems.tavern import TavernSystem
 class WorldEngine:
     """In-memory simulation. Domain actions validate then mutate atomically."""
 
-    def __init__(self, actors: list[Actor], seed: int = 42, *, dev_travel_seconds: bool = False):
+    def __init__(self, actors: list[Actor], seed: int = 42, *, dev_travel_seconds: bool = False, modern_combat: bool = False):
         self.dev_travel_seconds = dev_travel_seconds
         self.geography = GEOGRAPHY
         self.geography_settlements = {s.id: s for s in self.geography.settlements}
@@ -126,6 +128,8 @@ class WorldEngine:
         self.magic_system = MagicSystem(self)
         self.housing_system = HousingSystem(self)
         self.city_contracts = CityContractSystem(self)
+        if modern_combat:
+            activate_attributes(self)
 
     @property
     def actors(self) -> dict[str, Actor]:
@@ -291,6 +295,43 @@ class WorldEngine:
             raise ActionError("Finish combat before selecting a lineage")
         select_lineage(actor, lineage)
         self._emit("lineage_chosen", actor_id, lineage)
+
+    @atomic_action
+    def allocate_combat_stats(self, actor_id: str, stats: dict) -> dict:
+        actor = self._actor(actor_id)
+        self._at_city(actor)
+        if not self.state.combat_attributes_v2 or actor.kind != "human" or actor.progression.combat_allocated:
+            raise ActionError("Starting combat attributes have already been set")
+        if actor.level != 1 or actor.combat_xp or any(getattr(actor.progression, k) != v for k,v in STARTING_STATS.items()):
+            raise ActionError("Starting attributes can only be allocated before progression")
+        if self.caravans.battle_for(actor_id) or any(actor_id in (d.attacker_id, d.defender_id, *d.assistants) for d in self.state.duels.values()):
+            raise ActionError("Finish combat before allocating attributes")
+        allocation = validate_allocation(stats)
+        set_attributes(actor, allocation)
+        actor.progression.combat_allocated = True
+        self._emit("combat_attributes_allocated", actor_id, allocation)
+        return allocation
+
+    @atomic_action
+    def train_combat(self, actor_id: str, attribute: str, stamina: int) -> dict:
+        actor = self._actor(actor_id)
+        if not self.state.combat_attributes_v2 or actor.kind != "human":
+            raise ActionError("Combat training is unavailable")
+        if type(attribute) is not str or attribute not in ATTRIBUTES:
+            raise ActionError("Choose a combat attribute")
+        if type(stamina) is not int or stamina < 5 or stamina % 5 or stamina > actor.stamina:
+            raise ActionError("Choose available stamina in increments of 5")
+        if not training_location(self, actor):
+            raise ActionError("Training yards are available only in cities and Alderwick")
+        if self.caravans.battle_for(actor_id) or any(actor_id in (d.attacker_id, d.defender_id, *d.assistants) for d in self.state.duels.values()):
+            raise ActionError("Finish combat before training")
+        if not actor.progression.combat_allocated:
+            raise ActionError("Allocate starting combat attributes first")
+        gain = stamina // 5
+        actor.stamina -= stamina
+        setattr(actor.progression, attribute, getattr(actor.progression, attribute) + gain)
+        self._emit("combat_trained", actor_id, attribute, stamina, gain)
+        return {"attribute": attribute, "gain": gain, "stamina": stamina, "value": getattr(actor.progression, attribute)}
 
     @atomic_action
     def change_appearance(self, actor_id: str, appearance: dict) -> None:

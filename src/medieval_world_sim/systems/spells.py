@@ -16,42 +16,59 @@ class SpellSystem:
             raise ActionError("Insufficient mana to cast spell")
         return node
 
+    def _offensive_damage(self, caster, opponent, base):
+        if not self.world.state.combat_attributes_v2:
+            return min(opponent.hp, base), False
+        combat = self.world.combat
+        hit, crit, _ = combat._duel_rolls(caster, opponent)
+        if not combat.hit_succeeds(caster, opponent, hit):
+            return 0, False
+        critical = crit < combat.critical_rate(caster)
+        damage = combat.magic_damage(caster, opponent, base)
+        return min(opponent.hp, (3 * damage + 1) // 2 if critical else damage), critical
+
+    def _support_amount(self, caster, base):
+        if not self.world.state.combat_attributes_v2:
+            return base
+        focus = self.world.combat.effective_attribute(caster, "focus")
+        return max(1, round(base * (2*focus/(focus+16))))
+
     def combat_cast(self, caster, opponent, node_id, *, region=None):
         """Return damage, protection, narrative for the current combat turn."""
         node = self._ready(caster, node_id)
         rank, school = node.tier, node.school
         damage = protection = 0
         if school == "restoration":
-            amount = min(caster.max_hp - caster.hp, 5 + 3 * rank)
+            amount = min(caster.max_hp - caster.hp, self._support_amount(caster, 5 + 3 * rank))
             if amount <= 0:
                 raise ActionError("Already at full health")
             caster.hp += amount
             message = f"Healed {amount} HP"
         elif school == "warding":
-            protection = 3 + 2 * rank
+            protection = self._support_amount(caster, 3 + 2 * rank)
             message = f"Raised a ward absorbing {protection} damage"
         elif school == "elemental":
-            damage = min(opponent.hp, 4 + 2 * rank)
+            damage, critical = self._offensive_damage(caster, opponent, 4 + 2 * rank)
             opponent.hp -= damage
-            message = f"Elemental blast dealt {damage} damage"
+            message = (f"Elemental blast dealt {damage} damage" + (" (critical hit)" if critical else "")) if damage else "Elemental blast missed"
         elif school == "enchantment":
             damage, critical = self.world.combat.duel_strike(caster, opponent, region=region)
-            extra = min(opponent.hp, rank + 2) if damage else 0
+            extra = self.world.combat.magic_damage(caster, opponent, rank + 2) if damage and opponent.hp else 0
             opponent.hp -= extra
             damage += extra
             message = (f"Runed strike dealt {damage} damage" +
                        (" (critical hit)" if critical else "")) if damage else "Runed strike missed"
         elif school == "divination":
             damage, critical = self.world.combat.duel_strike(caster, opponent, region=region)
-            protection = 2 + 2 * rank
+            protection = self._support_amount(caster, 2 + 2 * rank)
             message = (f"Foreseen strike dealt {damage} damage" +
                        (" (critical hit)" if critical else "")) if damage else "Foreseen strike missed"
             message += "; anticipated retaliation"
         elif school == "alchemy":
-            damage = min(opponent.hp, 3 + 2 * rank)
+            damage, critical = self._offensive_damage(caster, opponent, 3 + 2 * rank)
             opponent.hp -= damage
             caster.hp = min(caster.max_hp, caster.hp + rank)
-            message = f"Alchemical blast dealt {damage} damage"
+            message = (f"Alchemical blast dealt {damage} damage" + (" (critical hit)" if critical else "")) if damage else "Alchemical blast missed"
         else:
             raise ActionError("No combat spell effect")
         caster.magic.mana -= node.mana_cost
@@ -68,7 +85,7 @@ class SpellSystem:
         node = self._ready(actor, node_id)
         rank, amount = node.tier, 0
         if node.school == "restoration":
-            amount = min(actor.max_hp - actor.hp, 5 + 3 * rank)
+            amount = min(actor.max_hp - actor.hp, self._support_amount(actor, 5 + 3 * rank))
             if amount == 0:
                 raise ActionError("Already at full health")
             actor.hp += amount

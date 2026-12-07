@@ -25,7 +25,7 @@ MAGIC_EVENTS = {"magic_unlocked", "magic_practiced", "magic_attuned"}
 HEALTH_EVENTS = {"recovered", "consumed", "church_healed",
                  "tavern_room_rented", "tavern_mead_bought", "mana_restored"}
 RACING_EVENTS = {"horse_purchased", "horse_raced"}
-PROGRESSION_EVENTS = {"level_up", "merit_claimed", "merit_upgrade"}
+PROGRESSION_EVENTS = {"level_up", "merit_claimed", "merit_upgrade", "combat_trained", "combat_attributes_allocated"}
 ECONOMY_EVENTS = {"regional_bought", "regional_sold", "gathered",
                   "goods_stored", "goods_retrieved", "goods_discarded",
                    "gear_discarded", "city_contract_started", "city_contract_completed",
@@ -97,6 +97,8 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         ),
         "recovered": "Recovered from injuries",
         "level_up": f"Reached level {info.get('level')}",
+        "combat_attributes_allocated": "Allocated starting combat attributes",
+        "combat_trained": f"Trained {info.get('attribute', '').title()} · +{info.get('gain')} · {info.get('stamina')} stamina spent",
         "gear_broken": f"{info.get('item')} broke",
         "gathered": f"Gathered {info.get('quantity')} {info.get('item')}",
         "caravan_escort_accepted": f"Accepted caravan escort · payment {info.get('reward')}g on delivery",

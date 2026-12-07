@@ -109,8 +109,12 @@ export function createCharacterViews(ctx) {
         characterRow("Age", p.age_days + (p.age_days === 1 ?
           " day" : " days"))) +
       panel("Combat Attributes", "",
-        characterRow("Strength", p.strength) +
-        characterRow("Defense", p.defense) +
+        ["strength", "defense", "precision", "agility", "focus", "resolve"].map(key => {
+          const base = p[key] ?? 1;
+          const effective = p.effective_combat_stats?.[key] ?? base;
+          return characterRow(pretty(key), effective !== base ? base + " (" + effective + " effective)" : base);
+        }).join("") +
+        characterRow("Critical Rate", (p.critical_rate ?? 10) + "%") +
         characterRow("Combat experience", p.combat_xp + " XP")) +
       panel("Work Attributes", "",
         characterRow("Manual", w.manual) +

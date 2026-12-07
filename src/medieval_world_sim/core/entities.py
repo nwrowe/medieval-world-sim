@@ -26,6 +26,11 @@ class Progression:
     combat_xp: int = 0
     strength: int = 1
     defense: int = 1
+    precision: int = 1
+    agility: int = 1
+    focus: int = 1
+    resolve: int = 1
+    combat_allocated: bool = False
 
 
 @dataclass
@@ -227,6 +232,38 @@ class Actor:
     @defense.setter
     def defense(self, value: int) -> None:
         self.progression.defense = value
+
+    @property
+    def precision(self) -> int:
+        return self.progression.precision
+
+    @precision.setter
+    def precision(self, value: int) -> None:
+        self.progression.precision = value
+
+    @property
+    def agility(self) -> int:
+        return self.progression.agility
+
+    @agility.setter
+    def agility(self, value: int) -> None:
+        self.progression.agility = value
+
+    @property
+    def focus(self) -> int:
+        return self.progression.focus
+
+    @focus.setter
+    def focus(self, value: int) -> None:
+        self.progression.focus = value
+
+    @property
+    def resolve(self) -> int:
+        return self.progression.resolve
+
+    @resolve.setter
+    def resolve(self, value: int) -> None:
+        self.progression.resolve = value
 
     @property
     def destination(self) -> str | None:

@@ -6,6 +6,8 @@ from ..errors import ActionError
 from .magic import grow_mana_capacity
 from ..content.lineages import combat_modifiers
 from ..core.transactions import transfer_gold
+from ..content.combat_attributes import ATTRIBUTES, hit_probability, damage_multiplier
+from .merits import perk_level
 
 ATTACK_STAMINA_COST = 20
 STAMINA_REGEN_MINUTES = 5
@@ -172,12 +174,37 @@ class CombatSystem:
                 int.from_bytes(digest[4:8], "big") % 100,
                 80 + int.from_bytes(digest[8:12], "big") % 41)
 
+    def effective_attribute(self, actor, attribute):
+        base = getattr(actor.progression, attribute)
+        if not self.world.state.combat_attributes_v2:
+            return base
+        bonus = perk_level(self.world.state.merit_upgrades.get(actor.id, set()), attribute)
+        return base * (100 + 2 * bonus) / 100
+
+    def critical_rate(self, actor):
+        return 10 + (perk_level(self.world.state.merit_upgrades.get(actor.id, set()), "critical_rate")
+                     if self.world.state.combat_attributes_v2 else 0)
+
+    def hit_threshold(self, attacker, defender):
+        if not self.world.state.combat_attributes_v2:
+            return 90
+        return 100 * hit_probability(self.effective_attribute(attacker, "precision"), self.effective_attribute(defender, "agility"))
+
+    def hit_succeeds(self, attacker, defender, roll):
+        # Preserve old roll orientation and replay; a higher roll is a hit.
+        return roll >= 100 - self.hit_threshold(attacker, defender)
+
+    def magic_damage(self, attacker, defender, base):
+        if not self.world.state.combat_attributes_v2:
+            return min(defender.hp, base)
+        return min(defender.hp, max(1, round(base * damage_multiplier(self.effective_attribute(attacker, "focus"), self.effective_attribute(defender, "resolve")))))
+
     def duel_strike(self, attacker, defender, weapon_slot: str = "weapon", *, region=None):
         """Return (damage, critical). A missed swing still costs offensive stamina."""
         hit_roll, crit_roll, percent = self._duel_rolls(attacker, defender)
-        if hit_roll < 10:
+        if not self.hit_succeeds(attacker, defender, hit_roll):
             return 0, False
-        critical = crit_roll < 10
+        critical = crit_roll < self.critical_rate(attacker)
         return self._strike(attacker, defender, weapon_slot,
                             damage_percent=percent, critical=critical,
                             region=region or self.region_for(attacker, defender, 1)), critical
@@ -194,7 +221,14 @@ class CombatSystem:
         defense = defender.defense + defense_bonus + sum(
             effective_defense(self.world.gear[g_id]) for g_id in armor_ids if g_id is not None
         )
-        damage = max(1, base_attack + attacker.strength + attack_bonus - 1 - defense // 2)
+        if self.world.state.combat_attributes_v2:
+            strength = self.effective_attribute(attacker, "strength") + attack_bonus
+            toughness = self.effective_attribute(defender, "defense") + defense_bonus
+            armor = sum(effective_defense(self.world.gear[g]) for g in armor_ids if g is not None)
+            mitigation = min(.70, armor / (armor + 8))
+            damage = max(1, round(base_attack * damage_multiplier(strength, toughness) * (1 - mitigation)))
+        else:
+            damage = max(1, base_attack + attacker.strength + attack_bonus - 1 - defense // 2)
         damage = max(1, (damage * damage_percent + 50) // 100)
         if critical:
             damage = (3 * damage + 1) // 2
@@ -237,8 +271,11 @@ class CombatSystem:
         while actor.level_xp >= xp_to_next_level(actor.level):
             actor.level_xp -= xp_to_next_level(actor.level)
             actor.level += 1
-            actor.strength += 1
-            actor.defense += 1
+            if not self.world.state.combat_attributes_v2:
+                actor.strength += 1
+                actor.defense += 1
+            else:
+                actor.progression.combat_allocated = True
             actor.max_hp += 4
             actor.hp += 4
             grow_mana_capacity(actor)

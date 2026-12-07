@@ -9,6 +9,7 @@ from hashlib import blake2b
 
 from ..core.entities import Actor
 from .combat import SWING_STAMINA
+from ..content.combat_attributes import guard_attributes
 
 
 def battle_roll(*parts):
@@ -41,6 +42,8 @@ def resolve_skirmish(world, trip, escorts, *, player_raiders=None, guard_count=N
     def npc(role, i, strength, defense, hp):
         a = Actor(f"{trip.id}:{role}:{i}", "npc", gold=0)
         a.strength, a.defense, a.hp, a.max_hp = strength, defense, hp, hp
+        if world.state.combat_attributes_v2:
+            guard_attributes(a, trip.tier, raider=role == "raider")
         return a
     tier = trip.tier
     guards = [npc("guard", i, 2+tier, 2+tier, 14+4*tier) for i in range(trip.guards if guard_count is None else guard_count)]
@@ -89,11 +92,11 @@ def resolve_skirmish(world, trip, escorts, *, player_raiders=None, guard_count=N
                 actor.stamina -= cost
                 contributions[actor.id]["stamina"] += cost
             roll = battle_roll(key, round_no, actor.id, target.id, "strike")
-            if roll % 100 < 10:
+            if not world.combat.hit_succeeds(actor, target, roll % 100):
                 record(actor, target, round_no, label, cost, "miss")
                 continue
             before = target.hp
-            critical = (roll//4100)%100 < 10
+            critical = (roll//4100)%100 < world.combat.critical_rate(actor)
             world.combat._strike(actor, target, slot, damage_percent=80+(roll//100)%41,
                                  critical=critical, region=world.combat.region_for(actor, target, round_no))
             damage = before - target.hp

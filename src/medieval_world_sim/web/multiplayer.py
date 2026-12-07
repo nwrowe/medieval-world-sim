@@ -186,6 +186,9 @@ class MultiplayerGame:
         if actor_id in self.world.actors:
             raise ValueError("Duplicate player registration in world")
         actor = Actor(actor_id, "human", city=city, gold=INITIAL_GOLD)
+        if self.world.state.combat_attributes_v2:
+            from ..content.combat_attributes import initialize_actor
+            initialize_actor(actor, pending=True)
         actor.discovered_cities.add(city)
         point = self.world.geography_settlements[city]
         reveal(self.world, actor, (point.x, point.y))

@@ -73,6 +73,8 @@ class GameSession:
         self._combat_rules_after = 0
         self._combat_limits_after = 0
         self._escort_rules_after = 0
+        self._attributes_after = 0
+        self._attributes_at_start = True
         self.event_times: dict[int, str] = {}
         if self.save_path.exists():
             self._load()
@@ -115,6 +117,8 @@ class GameSession:
             self.seed = secrets.randbelow(2**31)
             self.start_city = START_CITY
             self.world = self._new_world()
+            from ..content.combat_attributes import activate_attributes
+            activate_attributes(self.world, pending_hero=True)
             try:
                 self._save()
             except Exception:
@@ -133,6 +137,8 @@ class GameSession:
             "combat_rules_after": self._combat_rules_after,
             "combat_limits_after": self._combat_limits_after,
             "caravan_escort_rules_after": self._escort_rules_after,
+            "combat_attributes_after": self._attributes_after,
+            "combat_attributes_at_start": self._attributes_at_start,
             "records": self.records,
         }
 
@@ -197,13 +203,21 @@ class GameSession:
             if type(escort_rules) is not int or not 0 <= escort_rules <= len(data["records"]):
                 raise ValueError("Invalid caravan escort cutover")
             self._escort_rules_after = escort_rules
+            from ..content.combat_attributes import activate_attributes
+            self._attributes_after = data.get("combat_attributes_after", len(data["records"]))
+            self._attributes_at_start = data.get("combat_attributes_at_start", False)
+            if type(self._attributes_after) is not int or not 0 <= self._attributes_after <= len(data["records"]) or type(self._attributes_at_start) is not bool:
+                raise ValueError("Invalid combat attribute cutover")
             for i, record in enumerate(data["records"]):
+                if i >= self._attributes_after:
+                    activate_attributes(self.world, pending_hero=self._attributes_at_start)
                 self.world.caravans.legacy_raid_stakes = i < cutoff
                 self.world.caravans.legacy_auto_raids = i < interactive
                 self.world.caravans.use_legacy_battle_rules(i < combat)
                 self.world.combat.legacy_combat_limits = i < limits
                 self.world.caravans.legacy_escort_rules = i < escort_rules
                 self._replay(record)
+            activate_attributes(self.world, pending_hero=self._attributes_at_start)
             self.world.caravans.legacy_raid_stakes = False
             self.world.caravans.legacy_auto_raids = False
             self.world.caravans.use_legacy_battle_rules(False)

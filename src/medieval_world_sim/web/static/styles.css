@@ -1797,3 +1797,17 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
 .survey-caravan[data-tier="2"] .map-caravan-outline { stroke: #74baff; }
 .survey-caravan[data-tier="3"] .map-caravan-outline { stroke: #ffbe57; }
 .survey-caravan[data-tier="4"] .map-caravan-outline { stroke: #ff6969; }
+
+/* Combat attribute allocation and training yard */
+.allocation-grid { display: grid; gap: .55rem; margin: 1rem 0; }
+.allocation-row, .combat-training-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .75rem; }
+.allocation-row input { width: 5rem; text-align: center; }
+.allocation-row small, .combat-training-row small { display: block; opacity: .75; font-size: .82rem; }
+.allocation-total { text-align: right; font-weight: 600; }
+.combat-training-row { grid-template-columns: minmax(0,1fr) auto auto; padding: .8rem 0; border-bottom: 1px solid rgba(128,128,128,.2); }
+.combat-training-row:last-child { border-bottom: 0; }
+.combat-training-row select { width: auto; min-width: 7rem; }
+@media (max-width: 420px) {
+  .combat-training-row { grid-template-columns: 1fr auto; gap: .5rem; }
+  .combat-training-row > div { grid-column: 1 / -1; }
+}

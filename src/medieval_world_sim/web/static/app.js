@@ -62,6 +62,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     { id: "companies", icon: "⚒", title: "Companies", onlyCity: "crownreach" },
     { id: "job", icon: "▣", title: "Occupation" },
     { id: "mercenary", icon: "⚔", title: "Mercenary Jobs" },
+    { id: "training-yard", icon: "⚔", title: "Training Yard" },
     { id: "caravan-contracts", icon: "♞", title: "Caravan Contracts" },
     { id: "church", icon: "✝", title: "Church" },
     { id: "armory", icon: "⚒", title: "Armory", onlyCity: "crownreach" },
@@ -759,7 +760,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function onboardingAppearancePage() {
     return '<div class="entry"><div class="entry-card onboarding-appearance">' +
-      '<div class="eyebrow">Step 2 of 3 · Appearance</div><h1>Make it your own</h1>' +
+      '<div class="eyebrow">Step 3 of 4 · Appearance</div><h1>Make it your own</h1>' +
       '<p>Choose the features of your adventurer.</p>' +
       characterMarkup(playerVisual(state), state.actor_id || "hero", esc) +
       appearanceForm(playerVisual(state), esc) +
@@ -780,15 +781,62 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function lineagePromptPage() {
     return '<div class="entry"><div class="entry-card lineage-entry">' +
-      '<div class="entry-seal">✦</div><div class="eyebrow onboarding-step">Step 1 of 3 · Lineage</div><h1>Choose your lineage</h1>' +
+      '<div class="entry-seal">✦</div><div class="eyebrow onboarding-step">Step 1 of 4 · Lineage</div><h1>Choose your lineage</h1>' +
       '<p>Four peoples, four distinct strengths. Choose the heritage of your adventurer.</p>' +
       '<form id="lineageChoiceForm">' + lineagePicker() +
       '<button class="button full gold" type="submit">Confirm lineage</button></form>' +
       '</div></div>';
   }
+  const combatAttributes = [
+    ["strength", "Strength", "Physical damage", 17],
+    ["defense", "Defense", "Resistance to physical damage", 17],
+    ["precision", "Precision", "Chance to land an attack", 17],
+    ["agility", "Agility", "Chance to evade an attack", 17],
+    ["focus", "Focus", "Magical power", 16],
+    ["resolve", "Resolve", "Resistance to magical damage", 16],
+  ];
+  function combatAllocationPage() {
+    const prior = root.querySelector("#combatAllocationForm");
+    const values = Object.fromEntries(combatAttributes.map(([key, , , initial]) => [
+      key, prior?.dataset.actor === state.actor_id ? prior.elements[key].value : initial
+    ]));
+    const total = Object.values(values).reduce((sum, value) => sum + Number(value), 0);
+    const invalid = total !== 100 || Object.values(values).some(v => !Number.isInteger(Number(v)) || Number(v) < 1);
+    return '<div class="entry"><div class="entry-card combat-allocation">' +
+      '<div class="eyebrow">Step 2 of 4 · Combat Attributes</div><h1>Choose your strengths</h1>' +
+      '<p>Allocate 100 points. You can train every attribute later.</p>' +
+      '<form id="combatAllocationForm" data-actor="' + esc(state.actor_id) + '"><div class="allocation-grid">' +
+      combatAttributes.map(([key, title, desc]) =>
+        '<label class="allocation-row"><span><strong>' + title + '</strong><small>' + desc +
+        '</small></span><input type="number" name="' + key + '" min="1" max="95" step="1" value="' +
+        esc(values[key]) + '" required></label>').join("") +
+      '</div><p class="allocation-total" role="status">' + total + ' / 100 allocated</p>' +
+      '<button type="submit" class="button full gold"'+disabled(pending || invalid)+'>Confirm attributes</button></form></div></div>';
+  }
+  function trainingOptions(stamina, selected = 5) {
+    const maximum = Math.floor(stamina / 5) * 5;
+    if (maximum < 5) return '<option value="0">0 stamina</option>';
+    selected = Math.min(maximum, selected || 5);
+    return Array.from({length: maximum / 5}, (_, i) => (i+1)*5).map(n =>
+      '<option value="' + n + '"' + (n === selected ? ' selected' : '') + '>' +
+      n + ' stamina</option>').join("");
+  }
+  function renderTrainingYard() {
+    const p = state.player;
+    if (!p.combat_training_location) return heading("", "Training Yard", "") +
+      '<p class="empty">Visit a city or Alderwick to train.</p>';
+    return heading("", "Training Yard", "") + panel("Combat Attributes", "5 stamina per attribute point",
+      combatAttributes.map(([key, title, desc]) =>
+        '<form class="combat-training-row" data-combat-training="' + key + '">' +
+        '<div><strong>' + title + ' · ' + p[key] + '</strong><small>' + desc + '</small></div>' +
+        '<select name="stamina" aria-label="Stamina for ' + title + '" data-available="' +
+        Math.floor(p.stamina/5)*5 + '"' + disabled(isBusy() || p.stamina<5) + '>' +
+        trainingOptions(p.stamina) + '</select><button type="submit" class="button s gold"' +
+        disabled(isBusy() || p.stamina<5) + '>Train</button></form>').join(""));
+  }
   function introductionPage() {
     return '<div class="entry"><div class="entry-card">' +
-      '<div class="entry-seal">✦</div><div class="eyebrow">Step 3 of 3 · Your story begins</div>' +
+      '<div class="entry-seal">✦</div><div class="eyebrow">Step 4 of 4 · Your story begins</div>' +
       '<h1>Welcome to Oathmere</h1>' +
       '<p>You are dropped into an unfamiliar location with a small amount of gold ' +
       'and only the clothes on your back. Nobody here knows your name or what ' +
@@ -1175,6 +1223,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const renderers = {
       world: () => renderWorld() + renderWilderness(),
       "caravan-contracts": renderCaravanContracts,
+      "training-yard": renderTrainingYard,
       market: () => renderMarket() + renderStalls(),
       magic: renderMagic, home: renderHome,
       companies: renderCompanies, job: renderEmployment, letters: renderLetters,
@@ -1194,6 +1243,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       renderDuel : (renderers[tab] || renderWorld);
     const remoteLinks = new Set(["inventory","equipment","magic","guilds","merits"]);
     const availableCityLinks = cityLinks.filter(t =>
+      t.id === "training-yard" ? Boolean(p.combat_training_location) :
       (!t.onlyCity || t.onlyCity === p.city) &&
       (!p.destination && !inWilderness || remoteLinks.has(t.id)))
       ;
@@ -1514,8 +1564,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<div class="level-gains"><span>+' +
       (levelCelebration.to - levelCelebration.from) + ' level</span>' +
       '<span>+' + levelCelebration.hp + ' Health Capacity</span>' +
-      '<span>+' + levelCelebration.strength + ' Strength</span>' +
-      '<span>+' + levelCelebration.defense + ' Defense</span>' +
+      (levelCelebration.strength > 0 ? '<span>+' + levelCelebration.strength + ' Strength</span>' : '') +
+      (levelCelebration.defense > 0 ? '<span>+' + levelCelebration.defense + ' Defense</span>' : '') +
       (levelCelebration.mana > 0 ? '<span>+' + levelCelebration.mana +
         ' Mana Capacity</span>' : '') + '</div>' +
       button("Continue", 'data-ui="dismiss-level"', "gold") +
@@ -1802,6 +1852,17 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         if (next && next.innerHTML !== content.innerHTML) content.innerHTML = next.innerHTML;
       }
     }
+    if (tab === "training-yard") {
+      for (const form of root.querySelectorAll("[data-combat-training]")) {
+        const select = form.elements.stamina;
+        const available = Math.floor(state.player.stamina / 5) * 5;
+        if (Number(select.dataset.available) !== available) {
+          select.innerHTML = trainingOptions(state.player.stamina, Number(select.value));
+          select.dataset.available = available;
+        }
+        select.disabled = form.querySelector("button").disabled = isBusy() || available < 5 || !state.player.combat_training_location;
+      }
+    }
     for (const [kind, label, value, maximum, next] of [
       ["health", "Life", p.hp, p.max_hp, p.health_next_sim_seconds],
       ["stamina", "Stamina", p.stamina, p.max_stamina, p.stamina_next_sim_seconds],
@@ -2032,6 +2093,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     else if (state && !state.started) root.innerHTML = newCharacterPage();
     else if (state && state.started && !state.player.lineage_selected)
       root.innerHTML = lineagePromptPage();
+    else if (state && state.started && state.player.combat_allocated === false)
+      root.innerHTML = combatAllocationPage();
     else if (state && state.started && onboardingAppearancePending())
       root.innerHTML = onboardingAppearancePage();
     else if (state && state.started && pendingIntroduction())
@@ -2118,6 +2181,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   root.addEventListener("input", event => {
     if (["registerUsername", "forgotUsername"].includes(event.target.id))
       event.target.setCustomValidity("");
+    const form = event.target.closest("#combatAllocationForm");
+    if (form) {
+      const values = combatAttributes.map(([key]) => Number(form.elements[key].value));
+      const total = values.reduce((a,b) => a+b,0);
+      form.querySelector(".allocation-total").textContent = total + " / 100 allocated";
+      form.querySelector("button").disabled = total !== 100 || values.some(v => !Number.isInteger(v) || v < 1);
+    }
   });
   root.addEventListener("submit", async event => {
     if (event.target.id === "characterAppearanceForm") {
@@ -2131,6 +2201,15 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       event.preventDefault();
       const lineage = new FormData(event.target).get("lineage");
       if (lineage) await action("choose_lineage", { lineage }, "Your lineage is now part of your story");
+    } else if (event.target.id === "combatAllocationForm") {
+      event.preventDefault();
+      const stats = Object.fromEntries(combatAttributes.map(([key]) => [key, Number(event.target.elements[key].value)]));
+      await action("allocate_combat_stats", {stats}, null);
+    } else if (event.target.matches("[data-combat-training]")) {
+      event.preventDefault();
+      const attribute = event.target.dataset.combatTraining;
+      const stamina = Number(event.target.elements.stamina.value);
+      if (stamina >= 5) await action("train_combat", {attribute, stamina}, null);
     } else if (event.target.id === "accessForm") {
       event.preventDefault();
       token = document.getElementById("access").value.trim();
