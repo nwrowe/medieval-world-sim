@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createWildernessViews } from "../src/medieval_world_sim/web/static/wilderness-views.mjs";
+import { createWildernessViews, wildernessLocationName, wildernessServiceLinks } from "../src/medieval_world_sim/web/static/wilderness-views.mjs";
 
 const world = {
   started:true,
@@ -33,34 +33,35 @@ const ctx={
     '</p>'+content+'</section>',
 };
 const views=createWildernessViews(ctx);
-assert.match(views.renderWilderness(),/forest/i);
-assert.match(views.renderWilderness(),/Local potential: 90/);
-assert.match(views.renderWilderness(),/Gather · 5 stamina/);
-assert.doesNotMatch(views.renderWilderness(),/Gather 2|These resources come from|stamina available|No special site on this hex/);
-assert.match(views.renderWilderness(),/Forgotten Shrine/);
+assert.equal(wildernessLocationName(world.wilderness),"Forgotten Shrine");
+assert.deepEqual(wildernessServiceLinks(world).map(e=>e.id),["investigation","gathering"]);
+assert.match(views.renderGathering(),/forest/i);
+assert.match(views.renderGathering(),/Local potential: 90/);
+assert.match(views.renderGathering(),/Gather · 5 stamina/);
+assert.doesNotMatch(views.renderGathering(),/data-wilderness="investigate"/);
+assert.match(views.renderInvestigation(),/Forgotten Shrine/);
+assert.doesNotMatch(views.renderInvestigation(),/data-wilderness="gather"|Go around|One investigation per character/);
 world.wilderness.cargo = 12;
-assert.match(views.renderWilderness(),/data-wilderness="gather"[^>]*disabled/);
+assert.match(views.renderGathering(),/data-wilderness="gather"[^>]*disabled/);
 world.wilderness.cargo = 10;
-assert.match(views.renderWilderness(),/Go around · free/);
-assert.match(views.renderWilderness(),/Survey from safety/);
-assert.match(views.renderWilderness(),/data-wilderness="investigate"/);
+assert.match(views.renderInvestigation(),/Survey from safety/);
+assert.match(views.renderInvestigation(),/data-wilderness="investigate"/);
 views.handleWildernessClick({dataset:{wilderness:"gather",item:"timber",quantity:"1"}});
 assert.deepEqual(fired.pop(),{name:"wilderness_gather",params:{item:"timber",quantity:1}});
-views.handleWildernessClick({dataset:{wilderness:"investigate",
-  siteId:"site-007",approach:"delve"}});
-assert.deepEqual(fired.pop(),{name:"investigate_site",
-  params:{site_id:"site-007",approach:"delve"}});
-views.handleWildernessClick({dataset:{wilderness:"bypass",siteId:"site-007"}});
-assert.equal(renders,1);
-assert.match(views.renderWilderness(),/passed by without spending stamina/);
-assert.doesNotMatch(views.renderWilderness(),/data-wilderness="investigate"/);
-views.handleWildernessClick({dataset:{wilderness:"reconsider",siteId:"site-007"}});
-assert.equal(renders,2);
-assert.match(views.renderWilderness(),/Explore the depths/);
-world.wilderness.sites[0].resolved={
-  approach:"scavenge",success:true,item:"herbs",quantity:2,damage:0};
-assert.match(views.renderWilderness(),/Already investigated/);
-assert.doesNotMatch(views.renderWilderness(),/data-wilderness="investigate"/);
+views.handleWildernessClick({dataset:{wilderness:"investigate",siteId:"site-007",approach:"delve"}});
+assert.deepEqual(fired.pop(),{name:"investigate_site",params:{site_id:"site-007",approach:"delve"}});
+world.wilderness.sites[0].encounter={enemy:"Sentry",tier:1,available:true};
+assert.match(views.renderInvestigation(),/>Fight<\/button>/);
+views.handleWildernessClick({dataset:{wilderness:"encounter",siteId:"site-007"}});
+assert.deepEqual(fired.pop(),{name:"start_encounter",params:{site_id:"site-007"}});
+world.wilderness.sites[0].resolved={approach:"scavenge",success:true,item:"herbs",quantity:2,damage:0};
+assert.match(views.renderInvestigation(),/Already investigated/);
+assert.doesNotMatch(views.renderInvestigation(),/data-wilderness="investigate"/);
+world.wilderness.sites=[];
+assert.deepEqual(wildernessServiceLinks(world).map(e=>e.id),["gathering"]);
+assert.equal(wildernessLocationName(world.wilderness),"Wilderness");
 world.player.destination="crownreach";
-assert.equal(views.renderWilderness(),"");
-console.log("Wilderness optional-site view and action routing passed");
+assert.deepEqual(wildernessServiceLinks(world),[]);
+assert.equal(views.renderGathering(),"");
+assert.equal(views.renderInvestigation(),"");
+console.log("Wilderness location services and action routing passed");

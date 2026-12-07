@@ -37,6 +37,41 @@ export function combatTimeRemaining(deadline, now = Date.now()) {
   const seconds = Math.max(0, Math.ceil((deadline - now)/1000));
   return Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0");
 }
+// A single outcome description is shared by the final report and popups.
+export function combatOutcome(state, result = state?.last_duel) {
+  if (!result || result.outcome === "ongoing") return null;
+  const own = state.name || "You";
+  const ownId = state.actor_id || "hero";
+  const foeId = result.opponent_id;
+  const opponent = result.caravan ? "the caravan" : result.opponent_name ||
+    (state.users || []).find(u => u.id === foeId)?.name || "the opponent";
+  const ownToken = "[[" + ownId + "]]";
+  const foeToken = result.caravan || !foeId ? opponent : "[[" + foeId + "]]";
+  const make = (title,tone,message,report = message) => ({title,tone,message,report});
+  if (result.outcome === "won") {
+    const rewards = [];
+    if (result.gold) rewards.push(result.gold + " gold");
+    const xp = result.xp_awarded ?? result.xp;
+    if (xp) rewards.push(xp + " experience");
+    if (result.war_honor) rewards.push(result.war_honor + " Honor");
+    const suffix = (result.pve && result.gold ? " and claimed a bounty" : "") +
+      (rewards.length ? ", earning " + rewards.join(" and ") : "") + ".";
+    return make("Victory","success",own + " defeated " + opponent + suffix,
+      ownToken + " defeated " + foeToken + suffix);
+  }
+  if (result.outcome === "lost") {
+    if (result.caravan) return make("Defeat","danger","The caravan held the field.");
+    const suffix = (result.gold && !result.pve ? ", claiming " + result.gold + " gold" : "") + ".";
+    return make("Defeat","danger",opponent + " defeated " + own + suffix,
+      foeToken + " defeated " + ownToken + suffix);
+  }
+  if (result.outcome === "fled") return make("Escaped","neutral","You successfully escaped.");
+  if (result.outcome === "opponent_fled") return make("Opponent retreated","neutral",opponent + " escaped.",foeToken + " escaped.");
+  if (result.outcome === "draw") return make("Draw","neutral",
+    result.draw_reason === "timeout" ? "Time expired. Combat ended in a draw." : "Combat ended in a draw.");
+  return null;
+}
+
 import {characterMarkup,playerVisual} from "./character-renderer/adapter.mjs";
 /* Character search, profiles, person-to-person trade, and duel presentation.
  * All views are projections of caller-provided state. No credentials,
@@ -157,17 +192,17 @@ export function createCommunityViews(ctx) {
       '<div class="section-kicker">' +
       (isNpc ? 'NPC adventurer' : self ? 'Your character' : 'Player adventurer') +
       '</div>' +
-      '<h3>' + esc(person.name) +
+      '<h3 data-profile-heading>' + esc(person.name) +
       (multiMode && !isNpc ? presenceBadge(person.presence) : "") + '</h3>' +
       (person.visual ? characterMarkup(person.visual, person.id, esc) : "") +
-      characterRow("Level", person.level) +
+      '<div data-profile-details>' + characterRow("Level", person.level) +
       characterRow("Health", person.hp + " / " + person.max_hp) +
       characterRow("Location", pretty(person.city)) +
       characterRow("Status", recovering ?
         "Recovering (" + dur(person.recovering_minutes) + ")" :
         person.hp > 0 ? "Active" : "Defeated") +
-      '</section>' +
-      (combat ? '' : panel("Interactions", "",
+      '</div></section>' +
+      (combat ? '' : '<div data-profile-interactions>' + panel("Interactions", "",
         '<div class="button-group">' +
         button("Attack", 'data-ui="player-attack" data-player="' + esc(person.id) + '"' +
           disabled(!reachable || pending || isBusy()), "gold") +
@@ -180,7 +215,36 @@ export function createCommunityViews(ctx) {
           (self ? 'You are viewing your own public profile.' :
            (multiMode ? 'Player duels use the same weapon, spell, and stamina choices as NPC battles. ' +
             'Defenders automatically counterattack; the fight ends on defeat, retreat, or a timed or fifteen-round draw.' :
-            'Messaging and trading with players requires authenticated multiplayer accounts.'))) + '</p>')) + '</div>';
+            'Messaging and trading with players requires authenticated multiplayer accounts.'))) + '</p>') + '</div>') + '</div>';
+  }
+
+  function refreshProfile(content) {
+    const template = document.createElement("template");
+    template.innerHTML = renderProfile();
+    const next = template.content;
+    const currentProfile = content.querySelector(".character-public-profile");
+    const nextProfile = next.querySelector(".character-public-profile");
+    if (!currentProfile || !nextProfile) {
+      if (content.innerHTML !== template.innerHTML) content.replaceChildren(next);
+      return;
+    }
+    for (const selector of ["[data-profile-heading]", "[data-profile-details]"]) {
+      const old = content.querySelector(selector), fresh = next.querySelector(selector);
+      if (old && fresh && old.innerHTML !== fresh.innerHTML) old.innerHTML = fresh.innerHTML;
+    }
+    // Keep focused buttons mounted, even if their attack availability changes.
+    const oldButtons = content.querySelectorAll("[data-profile-interactions] button");
+    const newButtons = next.querySelectorAll("[data-profile-interactions] button");
+    for (let i = 0; i < oldButtons.length; i++) {
+      if (newButtons[i] && oldButtons[i].disabled !== newButtons[i].disabled)
+        oldButtons[i].disabled = newButtons[i].disabled;
+    }
+    const viewer = currentProfile.querySelector("oathmere-character");
+    const freshViewer = nextProfile.querySelector("oathmere-character");
+    if (viewer && freshViewer) {
+      const visual = freshViewer.getAttribute("data-visual");
+      if (viewer.getAttribute("data-visual") !== visual) viewer.setAttribute("data-visual", visual);
+    }
   }
 
   function tradeAssetSummary(bundle, gear) {
@@ -345,11 +409,13 @@ export function createCommunityViews(ctx) {
       else rounds.push({number, actions});
     }
     if (order === "newest") rounds.reverse();
+    const outcome = finished ? combatOutcome(state, report) : null;
+    const conclusion = outcome ? '<p class="combat-result-summary ' + outcome.tone + '">' + renderAction(outcome.report) + '</p>' : "";
     return '<div class="combat-log-toolbar">' +
       button(order === "newest" ? "Newest first ↓" : "Oldest first ↑", 'data-ui="combat-log-order" aria-label="Change battle report order"', "secondary") +
-      '</div><div class="combat-log">' + rounds.map(group =>
+      '</div>' + (order === "newest" ? conclusion : "") + '<div class="combat-log">' + rounds.map(group =>
         '<section class="combat-log-round">' + (group.number ? '<h4>Round ' + esc(group.number) + '</h4>' : '') +
-        group.actions.map(action => '<p>' + renderAction(action) + '</p>').join("") + '</section>').join("") + '</div>';
+        group.actions.map(action => '<p>' + renderAction(action) + '</p>').join("") + '</section>').join("") + '</div>' + (order === "newest" ? "" : conclusion);
   }
   function renderDuel() {
     const profileId = ctx.getCombatProfileId?.();
@@ -424,9 +490,8 @@ export function createCommunityViews(ctx) {
       const finalTarget = result?.caravan ?
         result.targets?.find(t => t.id === result.last_target_id) :
         result?.pve ? {id:result.opponent_id,name:result.opponent_name,hp:result.opponent_hp,max_hp:result.opponent_max_hp,mana:result.opponent_mana,max_mana:result.opponent_max_mana} : opponent;
-      return heading("", title, text) +
+      return heading("", title, result?.outcome === "won" && !result.war_id ? "" : text) +
         combatPortraits(state, finalTarget, result?.impacts) +
-        (result?.pve ? button("Return to map", 'data-tab="world"', "secondary") : "") +
         panel("Battle report", result ? result.rounds + " rounds" + (result.xp ? " · " + result.xp + " combat XP" : "") : "", logs);
     }
     const defending = duel.role === "defender";
@@ -514,5 +579,5 @@ export function createCommunityViews(ctx) {
       panel("Battle report", "", logs) + '</div></div>';
   }
 
-  return { renderPeople, renderProfile, renderTrade, renderDuel };
+  return { renderPeople, renderProfile, refreshProfile, renderTrade, renderDuel };
 }

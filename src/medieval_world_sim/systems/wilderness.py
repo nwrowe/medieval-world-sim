@@ -210,7 +210,9 @@ class WildernessSystem:
                     for key, (name, cost, _, _, _, reward) in SITE_APPROACHES.items()
                 ],
             })
+        landmark = next((mark.name for mark in self.world.geography.landmarks if (mark.x, mark.y) == (x, y)), None)
         return {"x": x, "y": y, "biome": tile.biome, "village": village,
+                "location_name": village["name"] if village else " / ".join(s["name"] for s in sites) or landmark,
                 "geology": tile.geology, "elevation_m": tile.elevation_m,
                 "river": tile.river, "stamina": actor.stamina,
                 "gather_cost": {"1": 5},

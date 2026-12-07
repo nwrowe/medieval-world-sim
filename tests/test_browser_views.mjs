@@ -337,11 +337,10 @@ assert.doesNotMatch(views.renderWorld(), /class="survey-active-hex"/);
 // Escort battles update independently without changing the map toolbar height.
 state={...state,events:[{id:102,kind:"caravan_raid",minute:14,
   text:"Merchant caravan ambushed · caravan defended · 2 player escorts"}]};
-assert.match(views.renderWorld(), /Latest caravan encounter/);
-assert.match(views.renderCaravanBattle(), /caravan defended/);
+assert.doesNotMatch(views.renderWorld(), /Latest caravan encounter|caravan defended/);
 state.world_map.caravans[0].raid_survived=true;
 assert.doesNotMatch(views.renderCaravanInspector(), /Survived a road ambush/);
-assert.match(appSource, /renderCaravanBattle\(\)/);
+assert.doesNotMatch(appSource, /renderCaravanBattle\(\)/);
 
 // Player raids share a physical rendezvous and use a fixed activity slot.
 state={...idle,world_map:{...idle.world_map,escort:null,raid:null,
@@ -371,7 +370,7 @@ assert.doesNotMatch(views.renderWorld(), /at risk/);
 assert.match(views.renderWorld(), /class="survey-active-hex"/);
 assert.match(views.renderCaravanInspector(), /Abandon raid/);
 state={...state,events:[{id:103,kind:"caravan_player_battle",minute:13,text:"Raid defeated"}]};
-assert.match(views.renderCaravanBattle(), /Raid defeated/);
+assert.doesNotMatch(views.renderWorld(), /Raid defeated|Latest caravan delivery/);
 
 // An in-flight survey generates only the already-authorized overlay layers,
 // never the full static polygon grid or a replacement progress meter.

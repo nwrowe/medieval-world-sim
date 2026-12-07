@@ -1,10 +1,10 @@
 import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,prewarmCombatPortrait,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
-import { createCommunityViews, beforeCombatCounter, combatTimeRemaining } from "/community-views.mjs";
+import { createCommunityViews, beforeCombatCounter, combatTimeRemaining, combatOutcome } from "/community-views.mjs";
 import { createCityViews, trainingFeedback, meadFeedback } from "/city-views.mjs";
 import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey } from "/world-views.mjs";
 import { installMapDrag } from "/map-interactions.mjs";
-import { createWildernessViews } from "/wilderness-views.mjs";
+import { createWildernessViews, wildernessLocationName, wildernessServiceLinks } from "/wilderness-views.mjs";
 import { createEconomyViews } from "/economy-views.mjs";
 import { createEconomyActions } from "/economy-actions.mjs";
 import { groupChronicle } from "/chronicle-views.mjs";
@@ -85,6 +85,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let duelPreviewTarget = null;
   let caravanRaidTarget = null;
   let combatMarkup = null;
+  let combatNoticeAccount = null;
+  let seenCombatResolution = null;
   let combatPresentation = null;
   let combatExpiryRefresh = false;
   let combatExpiryRetryAt = 0;
@@ -402,15 +404,45 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '</h3>' + (sub ? '<p>' + esc(sub) + '</p>' : '') +
       '</div>' + extra + '</div>' + body + '</section>';
   }
-  function notify(message, error = false) {
-    let alert = document.querySelector(".alert");
-    if (alert) alert.remove();
-    alert = document.createElement("div");
-    alert.className = "alert" + (error ? " error" : "");
-    alert.setAttribute("role", "status");
-    alert.textContent = message;
-    document.body.appendChild(alert);
-    setTimeout(() => { if (alert.isConnected) alert.remove(); }, 4300);
+  function notify(message, error = false, {title, tone, persistent = false} = {}) {
+    const selector = persistent ? ".combat-outcome-notice" : ".action-toast";
+    document.querySelector(selector)?.remove();
+    if (persistent) document.querySelector(".action-toast")?.remove();
+    const notice = document.createElement("aside");
+    notice.className = "game-notice " + (persistent ? "combat-outcome-notice" : "action-toast") +
+      " " + (tone || (error ? "danger" : "neutral"));
+    const label = document.createElement("strong");
+    label.textContent = title || (error ? "Action unavailable" : "Notice");
+    notice.append(label);
+    const body = document.createElement("p");
+    body.setAttribute("role", error ? "alert" : "status");
+    body.textContent = message;
+    notice.append(body);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "button secondary";
+    close.textContent = persistent ? "Acknowledge" : "×";
+    close.setAttribute("aria-label", persistent ? "Acknowledge combat result" : "Dismiss notice");
+    close.addEventListener("click", () => notice.remove());
+    notice.append(close);
+    document.body.appendChild(notice);
+    if (!persistent) setTimeout(() => { if (notice.isConnected) notice.remove(); }, 5500);
+  }
+  function refreshCombatOutcome() {
+    if (!state?.started || pending || combatPresentation || offline || authNeeded) return;
+    const account = state.actor_id || "hero";
+    const result = state.last_duel;
+    if (combatNoticeAccount !== account) {
+      combatNoticeAccount = account;
+      seenCombatResolution = result?.resolution_id ?? null;
+      document.querySelector(".combat-outcome-notice")?.remove();
+      return;
+    }
+    // Caravan victory/defeat already has its own persistent dispatch.
+    if (result?.caravan || !result?.resolution_id || result.resolution_id === seenCombatResolution) return;
+    seenCombatResolution = result.resolution_id;
+    const outcome = combatOutcome(state, result);
+    if (outcome) notify(outcome.message, outcome.tone === "danger", {...outcome, persistent:true});
   }
   // A notice is acknowledged explicitly, never by rendering or by a timer.
   const caravanReadMemory = new Map();
@@ -695,8 +727,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           result.result.outcome === "ongoing") {
         success = "Escape failed — the opponent counterattacked. Choose your next move.";
       } else if (body && body.action === "flee_duel") {
-        success = "Combat ended";
+        success = null;
+        if (result.result?.outcome === "fled" && state.last_duel?.caravan) {
+          const outcome = combatOutcome(state);
+          if (outcome) notify(outcome.message, false, {...outcome, persistent:true});
+        }
       }
+      if (combatAction && result.result?.outcome && result.result.outcome !== "ongoing")
+        success = null;
        if (path === "/api/new") tab = "character";
       if (body && body.action === "race_horse") tab = "track";
       if (typeof success === "function") notify(success(result.result));
@@ -1216,14 +1254,17 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const p = (combatPresentation || state).player;
     const location = (state.cities || []).find(c => c.id === p.city);
     const goalCity = (state.cities || []).find(c => c.id === p.destination);
-    const inWilderness = Boolean(state.world_map?.in_wilderness);
+    const inWilderness = !p.destination && Boolean(state.wilderness || state.world_map?.in_wilderness);
+    const servicesTitle = inWilderness || p.destination ? "Location Services" : "City Services";
+    const localLinks = wildernessServiceLinks(state);
     const place = state.world_map?.escort && state.world_map.escort.phase !== "reserved" ? (state.world_map.escort.phase === "escorting" ? "Escorting caravan" : "Caravan rendezvous") : p.destination ?
       (p.hex_target ? "Exploring the wilderness" :
         "En route to " + (goalCity ? goalCity.name : pretty(p.destination))) :
-      inWilderness ? "Wilderness" :
+      inWilderness ? wildernessLocationName(state.wilderness) :
       location ? location.name : pretty(p.city);
     const renderers = {
-      world: () => renderWorld() + renderActiveBounty() + renderWilderness(),
+      world: () => renderWorld() + renderActiveBounty(),
+      gathering: renderGathering, investigation: renderInvestigation,
       bounties: renderBounties,
       "caravan-contracts": renderCaravanContracts,
       "training-yard": renderTrainingYard,
@@ -1245,15 +1286,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const view = state.duel && state.duel.role !== "defender" ?
       renderDuel : (renderers[tab] || renderWorld);
     const remoteLinks = new Set(["inventory","equipment","magic","guilds","merits"]);
-    const availableCityLinks = cityLinks.filter(t =>
+    const availableCityLinks = [...cityLinks.filter(t =>
       t.id === "training-yard" ? Boolean(p.combat_training_location) :
       (!t.onlyCity || t.onlyCity === p.city) &&
-      (!p.destination && !inWilderness || remoteLinks.has(t.id)))
-      ;
+      (!p.destination && !inWilderness || remoteLinks.has(t.id))), ...localLinks];
     const sidebar = availableCityLinks.map(t => navButton(t)).join('');
     const personalIds = ["character","world","inventory","equipment","magic","guilds","merits","chronicle","letters"];
     const personalLinks = personalIds.map(id => [...accountTabs,...availableCityLinks].find(t => t.id === id)).filter(Boolean);
-    const immersiveSidebar = '<nav class="immersive-personal" aria-label="Adventurer menu">' + personalLinks.map(t => navButton(t)).join("") + '</nav><div class="immersive-section-label">City services</div><nav class="side-nav" aria-label="City locations">' + availableCityLinks.filter(t => !personalIds.includes(t.id)).map(t => navButton(t)).join("") + '</nav>';
+    const immersiveSidebar = '<nav class="immersive-personal" aria-label="Adventurer menu">' + personalLinks.map(t => navButton(t)).join("") + '</nav><div class="immersive-section-label">' + servicesTitle + '</div><nav class="side-nav" aria-label="' + servicesTitle + '">' + availableCityLinks.filter(t => !personalIds.includes(t.id)).map(t => navButton(t)).join("") + '</nav>';
     const topLinks = accountTabs.map(t => navButton(t, "account-button")).join('');
     return '<div class="shell">' +
       '<header class="topbar"><div class="topbar-inner">' +
@@ -1417,7 +1457,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   // View modules receive a narrow interface rather than owning networking,
   // action execution or the mutable simulation state.
   const { renderWorld, renderMapSurvey, renderTravelConfirmation, renderHexConfirmation,
-    renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderCaravanBattle, renderJourneyControls, renderMarket, renderMagic, renderHome } =
+    renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderJourneyControls, renderMarket, renderMagic, renderHome } =
     createWorldViews({
       getState: () => state,
       getPending: () => pending,
@@ -1443,7 +1483,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   // or mutable authoritative game objects.
   let liveCombatOrder = "newest", finishedCombatOrder = "oldest";
   let combatProfileId = null;
-  const { renderPeople, renderProfile, renderTrade, renderDuel } =
+  const { renderPeople, renderProfile, refreshProfile, renderTrade, renderDuel } =
     createCommunityViews({
       getState: () => combatPresentation || state,
       getPeopleQuery: () => peopleQuery,
@@ -1542,7 +1582,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       esc, pretty, money, dur, button, disabled, isBusy, isPersonalBusy, heading, panel,
       characterRow, chip,
     });
-  const { renderWilderness, handleWildernessClick } = createWildernessViews({
+  const { renderGathering, renderInvestigation, handleWildernessClick } = createWildernessViews({
     getState: () => state, action, render, isBusy,
     esc, pretty, button, disabled, panel,
   });
@@ -1857,6 +1897,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     if (!state || !state.started) return;
     observeDefensiveHits();
     refreshCaravanNotices();
+    refreshCombatOutcome();
     const strip = document.querySelector(".activity-strip");
     if (strip) refreshActivityStrip(strip);
     // Pushed clock ticks also change the health, stamina and mana values.
@@ -1881,12 +1922,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       for (const [selector, draw] of [
         ["[data-bounty-board]", renderBounties],
         ["[data-active-bounty]", renderActiveBounty],
-        ["[data-pve-encounter]", null],
+        ['[data-location-service="gathering"]', renderGathering],
+        ['[data-location-service="investigation"]', renderInvestigation],
       ]) {
         const current = root.querySelector(selector);
         if (!current || current.querySelector(":active")) continue;
         const frame = document.createElement("div");
-        frame.innerHTML = draw ? draw() : renderWilderness();
+        frame.innerHTML = draw();
         const next = frame.querySelector(selector);
         if (next && next.innerHTML !== current.innerHTML) current.innerHTML = next.innerHTML;
       }
@@ -1959,7 +2001,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       refreshPeopleSearch();
     } else if (tab === "profile") {
       const content = document.getElementById("main-content");
-      if (content) content.innerHTML = renderProfile();
+      if (content && !pending) refreshProfile(content);
     } else if (tab === "chronicle") {
       refreshChronicleList();
     }
@@ -2113,6 +2155,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   registerCharacterElement();
   function render() {
     if (!state?.duel) combatProfileId = null;
+    if (["gathering","investigation"].includes(tab) && !wildernessServiceLinks(state).some(link => link.id === tab)) tab = "world";
     // Appearance saves update only the preview and existing controls. Avoid
     // detaching native dropdowns (which loses focus and flashes the layout).
     if (!offline && !authNeeded && state && state.started &&
@@ -2159,6 +2202,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
     }
     refreshCaravanNotices();
+    refreshCombatOutcome();
     updateCombatTimer();
     const map = root.querySelector(".terrain-map-scroll");
     if (map && state && state.world_map) {
@@ -2528,6 +2572,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
             stopLiveEvents();
             stopPresence();
             state = null;
+            combatNoticeAccount = null;
+            seenCombatResolution = null;
+            document.querySelector(".combat-outcome-notice")?.remove();
             csrfToken = "";
             pageHistory.length = 0;
             selectedCharacterId = null;
@@ -3172,11 +3219,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       if (rows.innerHTML !== next) rows.innerHTML = next;
       departures.hidden = !next;
     }
-    const battleSlot = root.querySelector(".caravan-battle-report-slot");
-    if (battleSlot) {
-      const report = renderCaravanBattle();
-      if (battleSlot.innerHTML !== report) battleSlot.innerHTML = report;
-    }
     const toolbar = root.querySelector(".map-journey-slot");
     const escort = state.world_map.escort;
     const raid = state.world_map.raid;
@@ -3279,7 +3321,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           (surveyChanged && !refreshMapSurvey(map, priorAtlas))) {
         const left = previous?.scrollLeft || 0;
         const top = previous?.scrollTop || 0;
-        content.innerHTML = renderWorld() + renderActiveBounty() + renderWilderness();
+        content.innerHTML = renderWorld() + renderActiveBounty();
         const updated = content.querySelector(".terrain-map-scroll");
         if (updated) { updated.scrollLeft = left; updated.scrollTop = top; }
       }

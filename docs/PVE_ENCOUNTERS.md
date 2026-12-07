@@ -20,7 +20,7 @@ Tier 5 is reserved for future group encounters.
 
 The Bounty Board in each city offers the six closest encounters. Accepting one
 reserves its reward from the city treasury and reveals the target hex. Travel
-to the site using the normal map; select Fight in the wilderness panel. The
+to the site using the normal map; open Investigate under Location Services, then select Fight. The
 player initiates all offensive rounds. The existing 90-second timer starts on
 the first move; 15 rounds is the maximum. Victory awards combat XP and pays
 the active matching bounty automatically. No stake, gold theft, or extra reward

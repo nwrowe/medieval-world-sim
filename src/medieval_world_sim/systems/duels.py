@@ -130,7 +130,10 @@ class DuelSystem:
                           opponent_max_mana=enemy.magic.max_mana if spec.archetype == "mage" else 0)
         if draw_reason:
             result["draw_reason"] = draw_reason
-        w.state.last_duels[duel.attacker_id] = result
+        # Keep historical command receipts unchanged; the report also records
+        # the actual award including any housing training bonus.
+        w.state.last_duels[duel.attacker_id] = (
+            {**result, "xp_awarded": trained} if outcome == "won" and xp else result)
         defender = w.actors[duel.defender_id]
         if defender.kind == "human":
             reverse = {"won": "lost", "lost": "won", "draw": "draw",

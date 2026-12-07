@@ -162,8 +162,6 @@ h1, h2, h3, .brand, .hero-title { font-family: Georgia, "Times New Roman", serif
 .home-banner h3 {font-size:29px;font-weight:500;margin:9px 0}
 .home-banner p {font-size:12px;color:#d7e0d3;margin:0}
 .house-tiers {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.alert {position:fixed;top:16px;right:16px;z-index:20;max-width:min(390px,calc(100vw - 32px));border-radius:12px;padding:13px 16px;box-shadow:var(--shadow);font-size:13px;background:#dceee0;border:1px solid #aac1ae;color:#294b36}
-.alert.error {background:#f9e2df;color:#7c332c;border-color:#d9a8a3}
 .bottom-nav {display:none}
 .startup {min-height:100vh;display:grid;place-content:center;justify-items:center;gap:13px;color:var(--muted)}
 .loader-ring {width:35px;height:35px;border:4px solid #d2d9ce;border-top-color:#517562;border-radius:50%;animation:spin 1s linear infinite}
@@ -1429,7 +1427,6 @@ h1, h2, h3, .brand, .hero-title { font-family: Georgia, "Times New Roman", serif
 :root[data-theme="dark"] .school-tile.selected {background:#304b3b;border-color:#9ebf9e;box-shadow:inset 0 0 0 1px #72977a;}
 :root[data-theme="dark"] .school-tile:hover,
 :root[data-theme="dark"] .school-tile:focus-visible {background:#365743;border-color:#d5e5b6;outline:2px solid #d5e5b6;outline-offset:2px;}
-.alert {z-index:1000;font-weight:600;}
 
 /* Home's six information panels occupy a balanced two-column grid. */
 .home-spell-list {grid-template-columns:1fr;}
@@ -1692,13 +1689,6 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 .caravan-escort-options .button { width:100%; }
 .caravan-departures { margin-top:12px; }
 
-.caravan-battle-report {
-  margin-top:12px; padding:12px 16px; border:1px solid var(--border, #a68e63);
-  border-left:3px solid #a68e63; border-radius:8px;
-}
-.caravan-battle-report p { margin:5px 0; }
-.caravan-battle-report small { opacity:.76; }
-
 /* Caravan dispatches are persistent and separate from transient action toasts.
    Per-hit feedback is presented separately in the Life meter. */
 .caravan-notice-slot {position:fixed;top:calc(var(--immersive-header-height,90px) + 10px);right:16px;
@@ -1818,3 +1808,25 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
 .pve-tier-2 { color: #438bd6; }
 .pve-tier-3 { color: #bc841c; }
 .pve-tier-4 { color: #d95359; }
+
+/* Action feedback belongs to the same parchment/stone theme as the notices. */
+.game-notice {
+  position:fixed;left:50%;transform:translateX(-50%);z-index:1100;
+  width:min(440px,calc(100vw - 32px));box-sizing:border-box;
+  background:var(--paper);color:var(--ink);border:1px solid var(--line);
+  border-left:5px solid var(--gold-dark);border-radius:9px;
+  padding:14px 16px;box-shadow:0 8px 28px #0006;
+}
+.game-notice.success {border-left-color:#57966a}
+.game-notice.danger {border-left-color:#bb5949}
+.game-notice strong {display:block;font:700 17px Georgia,serif}
+.game-notice p {margin:6px 0 0;font-size:14px;line-height:1.5}
+.game-notice.action-toast {bottom:24px;padding-right:48px}
+.action-toast > button {position:absolute;top:8px;right:8px;min-width:28px;min-height:28px;padding:0 6px}
+.game-notice.combat-outcome-notice {top:calc(var(--immersive-header-height,90px) + 16px)}
+.combat-outcome-notice > button {display:block;margin:12px 0 0 auto}
+.combat-result-summary {border-top:1px solid var(--line);border-left:3px solid var(--gold-dark);
+  padding:8px 10px;margin:8px 0 0;line-height:1.45;font-weight:600}
+.combat-result-summary.success {border-left-color:#57966a}
+.combat-result-summary.danger {border-left-color:#bb5949}
+[data-profile-interactions] > .panel {height:100%}

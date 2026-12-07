@@ -95,7 +95,7 @@ class EncounterSystem:
         w.state.bounties[actor_id] = (city, site.id, reward, w.minute+BOUNTY_DURATION)
         # A contract reveals its destination only, not the surrounding route.
         actor.explored_hexes.add(site.y*w.geography.width+site.x)
-        w._emit("bounty_accepted", actor_id, site.id, profile(w, site).name, reward)
+        w._emit("bounty_accepted", actor_id, site.id, profile(w, site).name, reward, city)
         return self.view(actor_id)["active"]
 
     def cancel(self, actor_id):

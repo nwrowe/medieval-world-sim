@@ -12,6 +12,9 @@ from medieval_world_sim.content.combat_attributes import STARTING_STATS
 from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.multiplayer import MultiplayerGame
 from medieval_world_sim.web.ledger import current_rows
+from medieval_world_sim.web.chronicle import _friendly_event
+from medieval_world_sim.web.projection import last_duel_projection
+from medieval_world_sim.core.events import event_payload
 from realm_fixtures import chart_multiplayer
 
 
@@ -30,6 +33,10 @@ class EncounterTests(TestCase):
         total, initial, treasury = w.total_gold, a.gold, w.cities[a.city].gold
         w.accept_bounty(a.id, b["site_id"])
         self.assertEqual(w.cities[a.city].gold, treasury-b["reward"])
+        accepted = w.events[-1]
+        self.assertEqual(accepted.data["city"], a.city)
+        self.assertIn("Bounty accepted in Crownreach", _friendly_event(accepted)["text"])
+        self.assertNotIn("city", event_payload("bounty_accepted", (a.id, b["site_id"], b["name"], b["reward"])))
         self.assertEqual(w.total_gold, total)
         self.assertIn(("escrow", "bounty:"+b["site_id"], a.id, "gold", "gold", b["reward"]), current_rows(w))
         with self.assertRaises(ActionError):
@@ -38,6 +45,7 @@ class EncounterTests(TestCase):
             w.start_encounter(a.id, b["site_id"])
         a = w.actors[a.id]  # failed atomic actions restore actor objects
         self.arrive(a, b)
+        self.assertEqual(w.wilderness.view(a.id)["location_name"], b["name"])
         before_hp, before_stamina = a.hp, a.stamina
         enemy_id = w.start_encounter(a.id, b["site_id"])["opponent_id"]
         self.assertEqual((a.hp, a.stamina), (before_hp, before_stamina))
@@ -47,6 +55,9 @@ class EncounterTests(TestCase):
             result = w.duel_turn(a.id, "fists", "")
         self.assertEqual(result["outcome"], "won")
         self.assertEqual(result["gold"], b["reward"])
+        projected = last_duel_projection(w, a.id, {"hero": "Hero"})
+        self.assertEqual(projected["xp_awarded"], a.combat_xp)
+        self.assertEqual(projected["resolution_id"], next(e.event_id for e in w.events if e.kind == "duel_finished"))
         self.assertEqual(a.gold, initial+b["reward"])
         self.assertEqual(a.hp, before_hp)
         self.assertNotIn(enemy_id, w.actors)
@@ -78,6 +89,7 @@ class EncounterTests(TestCase):
         self.assertNotEqual(ea,ep)
         w._flee_success = True
         self.assertEqual(w.flee_duel(a.id)["outcome"],"fled")
+        self.assertEqual(last_duel_projection(w, a.id, {"hero":"Hero"})["resolution_id"], next(e.event_id for e in w.events if e.kind=="duel_fled"))
         self.assertNotIn(ea,w.actors)
         self.assertIn(ep,w.actors)
         self.assertEqual(w.encounters.cooldown(peer.id,b["site_id"]),0)

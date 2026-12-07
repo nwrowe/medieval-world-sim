@@ -4,6 +4,8 @@ Pure presentation: no account mutation, storage access or replay state.
 """
 from __future__ import annotations
 
+from ..content.catalog import CITIES
+
 TRADE_EVENTS = {"trade_proposed", "trade_settled", "trade_closed"}
 COMBAT_EVENTS = {"duel_started", "duel_round",
                  "duel_finished", "duel_fled", "duel_defender_fled",
@@ -80,8 +82,10 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
     def who(account_id):
         return human_names.get(account_id, "Unknown adventurer")
     gear_kind = gear_kinds.get(info.get("gear_id"))
+    bounty_city = CITIES.get(info.get("city"))
+    bounty_origin = f" in {bounty_city.name}" if bounty_city else ""
     readable = {
-        "bounty_accepted": f"Bounty accepted: {info.get('name')} · {info.get('reward')}g",
+        "bounty_accepted": f"Bounty accepted{bounty_origin}: {info.get('name')} · {info.get('reward')}g",
         "bounty_cancelled": f"Bounty cancelled: {info.get('name')}",
         "bounty_expired": f"Bounty expired: {info.get('name')}",
         "bounty_completed": f"Bounty completed: {info.get('name')} · +{info.get('reward')}g",

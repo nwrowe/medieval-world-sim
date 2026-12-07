@@ -594,21 +594,10 @@ export function createWorldViews(ctx) {
     return traveling || defeated ? journey :
       renderHexConfirmation() || renderTravelConfirmation() || journey;
   }
-  function renderCaravanBattle() {
-    const events = ctx.getState().caravan_notices || ctx.getState().events || [];
-    const report = events.find(e => ["caravan_raid","caravan_escort_failed","caravan_player_battle","caravan_raid_cancelled","caravan_escort_completed"].includes(e.kind));
-    if (!report) return "";
-    const battle = report.kind === "caravan_escort_failed" ?
-      events.find(e => (e.kind === "caravan_raid" || e.kind === "caravan_player_battle") && e.minute === report.minute) || report : report;
-    return '<aside class="caravan-battle-report" aria-label="Latest caravan encounter">' +
-      '<strong>' + (battle.kind === 'caravan_escort_completed' ? 'Latest caravan delivery' : 'Latest caravan encounter') + '</strong><p>' + esc(battle.text) +
-      '</p><small>Full history in Chronicle</small></aside>';
-  }
   function renderWorld() {
     const state=ctx.getState(), p=state.player;
     const departures=renderCaravanDepartures();
     return heading("", "Map", "") + worldMap(renderJourneyControls()) +
-      '<div class="caravan-battle-report-slot">'+renderCaravanBattle()+'</div>'+
       '<details class="map-hotlist caravan-departures"'+(departures?'':' hidden')+'><summary>Caravan contracts</summary>'+
       '<div class="map-hotlist-rows" data-caravan-departures>'+departures+'</div></details>'+
 
@@ -927,6 +916,6 @@ export function createWorldViews(ctx) {
   }
 
 
-  return { renderMapSurvey: () => worldMap(null, true), renderWorld, renderTravelConfirmation, renderHexConfirmation, renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderCaravanBattle, renderJourneyControls,
+  return { renderMapSurvey: () => worldMap(null, true), renderWorld, renderTravelConfirmation, renderHexConfirmation, renderCaravanMarkers, renderCaravanInspector, renderCaravanDepartures, renderJourneyControls,
     renderMarket, renderMagic, renderHome };
 }

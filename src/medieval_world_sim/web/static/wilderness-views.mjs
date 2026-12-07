@@ -1,19 +1,27 @@
-/* Terrain-based wilderness activities.
- * Only uses current-hex server projections. All state changes go through
- * authenticated actions with server-side stamina, location and roll checks.
- */
+/* Local activities are separate location services, never part of the map. */
+export function wildernessLocationName(area) {
+  return area?.location_name || area?.village?.name || area?.sites?.map(site => site.name).join(" / ") || "Wilderness";
+}
+
+export function wildernessServiceLinks(state) {
+  const area = state?.wilderness;
+  if (!area || state.player.destination) return [];
+  const links = [{id:"gathering",icon:"✿",title:"Gather resources"}];
+  if (area.sites?.length) links.unshift({id:"investigation",icon:"◇",title:"Investigate"});
+  return links;
+}
+
 export function createWildernessViews(ctx) {
   const { esc, pretty, button, disabled, panel, isBusy } = ctx;
-  let bypassedSite = null;
   const gatherCost = area => Number(area.gather_cost?.["1"]) || 5;
-
-  function renderWilderness() {
+  function localArea() {
     const state = ctx.getState();
-    const area = state?.wilderness;
-    if (!area || state.player.destination) {
-      bypassedSite = null;
-      return "";
-    }
+    return state?.player?.destination ? null : state?.wilderness;
+  }
+
+  function renderGathering() {
+    const area = localArea();
+    if (!area) return "";
     const busy = isBusy();
     const resources = (area.resources || []).map(r => {
       const enough = r.available > 0 && !busy;
@@ -28,7 +36,16 @@ export function createWildernessViews(ctx) {
           disabled(!enough || area.stamina < gatherCost(area) ||
             area.cargo >= area.cargo_limit), "secondary") + '</div></div>';
     }).join("");
-    const siteCards = (area.sites || []).map(site => {
+    return '<div data-location-service="gathering">' +
+      panel("Gather resources", wildernessLocationName(area) + " · " + pretty(area.biome),
+        resources || '<p>No resources available here.</p>') + '</div>';
+  }
+
+  function renderInvestigation() {
+    const area = localArea();
+    if (!area?.sites?.length) return "";
+    const busy = isBusy();
+    const siteCards = area.sites.map(site => {
       const prior = site.resolved;
       const e = site.encounter;
       const encounter = e ? '<div data-pve-encounter class="wilderness-resolution"><strong>' +
@@ -36,76 +53,52 @@ export function createWildernessViews(ctx) {
         (e.cooldown ? '<p class="small">Available in ' + e.cooldown + ' min</p>' :
         button("Fight", 'data-wilderness="encounter" data-site-id="' + esc(site.id) + '"' +
           disabled(!e.available || busy || area.stamina < 2), "gold")) + '</div>' : "";
-      if (bypassedSite === site.id && !prior) {
-        return '<div class="wilderness-site">' +
-          '<h4>' + esc(site.name) + '</h4>' +
-          '<p class="small">You passed by without spending stamina. ' +
-          'Choose another hex on the map to continue traveling.</p>' +
-          button("Reconsider this site",
-            'type="button" data-wilderness="reconsider" data-site-id="' +
-            esc(site.id) + '"', "ghost") + '</div>';
-      }
       const result = prior ?
         '<p class="wilderness-resolution"><strong>Already investigated:</strong> ' +
         esc(pretty(prior.approach)) + ' — ' +
         (prior.success ? 'success' : 'no find') +
         (prior.quantity ? ' · +' + prior.quantity + ' ' +
           esc(pretty(prior.item)) : '') +
-        (prior.damage ? ' · -' + prior.damage + ' health' : '') +
-        '. This site cannot be rerolled by this character.</p>' : "";
+        (prior.damage ? ' · -' + prior.damage + ' health' : '') + '.</p>' : "";
       const actions = !prior ? (site.choices || []).map(opt =>
         button(opt.label + " · " + opt.stamina + " stamina · " +
           opt.chance + "% success",
           'type="button" data-wilderness="investigate" data-site-id="' +
           esc(site.id) + '" data-approach="' + esc(opt.id) + '"' +
           disabled(!opt.available || busy), "secondary")
-      ).join("") +
-        button("Go around · free",
-          'type="button" data-wilderness="bypass" data-site-id="' +
-          esc(site.id) + '"', "ghost") : "";
+      ).join("") : "";
       return '<div class="wilderness-site"><div class="section-kicker">' +
         esc(pretty(site.kind)) + (e ? "" : ' · Danger ' + site.danger + "/10") + "</div>" +
         '<h4>' + esc(site.name) + '</h4><p>' + esc(site.clue) + '</p>' +
         encounter + result +
         (actions ? '<div class="wilderness-buttons">' + actions + '</div>' : "") +
-        '<p class="small">One investigation per character. Any failed attempt ' +
-        'still consumes stamina; exploring deeper can cause minor injuries.</p>' +
         '</div>';
     }).join("");
-    return panel(area.village?.name || "Wilderness · " + pretty(area.biome),
-      esc(pretty(area.geology)) + ' · ' + area.elevation_m + ' m' +
-      (area.river ? ' · River corridor' : ''),
-      resources +
-      (siteCards ? '<h3 class="wilderness-sites-title">Places to investigate</h3>' +
-        siteCards : ''));
+    return '<div data-location-service="investigation">' +
+      panel("Investigate", "", siteCards) + '</div>';
   }
 
   function handleWildernessClick(element) {
     const kind = element?.dataset?.wilderness;
     if (!kind) return false;
-    const state = ctx.getState();
-    if (!state || !state.wilderness || state.player.destination) return true;
+    const area = localArea();
+    if (!area || isBusy()) return true;
     const siteId = element.dataset.siteId;
-    if (kind === "bypass" || kind === "reconsider") {
-      bypassedSite = kind === "bypass" ? siteId : null;
-      ctx.render();
-      return true;
-    }
-    if (isBusy()) return true;
     if (kind === "encounter") {
-      ctx.action("start_encounter", {site_id:siteId}, null);
+      if (area.sites?.some(s => s.id === siteId && s.encounter?.available))
+        ctx.action("start_encounter", {site_id:siteId}, null);
       return true;
     }
     if (kind === "gather") {
       const quantity = Number(element.dataset.quantity);
       const item = element.dataset.item;
       if (quantity !== 1 ||
-          !(state.wilderness.resources || []).some(r => r.item === item)) return true;
+          !(area.resources || []).some(r => r.item === item)) return true;
       ctx.action("wilderness_gather", {item, quantity}, "Resources harvested");
       return true;
     }
     if (kind === "investigate") {
-      const site = (state.wilderness.sites || []).find(s => s.id === siteId);
+      const site = (area.sites || []).find(s => s.id === siteId);
       if (!site || site.resolved ||
           !(site.choices || []).some(a => a.id === element.dataset.approach)) return true;
       ctx.action("investigate_site", {
@@ -116,5 +109,5 @@ export function createWildernessViews(ctx) {
     return false;
   }
 
-  return { renderWilderness, handleWildernessClick };
+  return { renderGathering, renderInvestigation, handleWildernessClick };
 }

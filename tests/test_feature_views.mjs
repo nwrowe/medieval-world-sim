@@ -1,6 +1,6 @@
 /* Pure view-module checks; no DOM, network or browser globals required. */
 import assert from "node:assert/strict";
-import { createCommunityViews, beforeCombatCounter, combatTimeRemaining } from "../src/medieval_world_sim/web/static/community-views.mjs";
+import { createCommunityViews, beforeCombatCounter, combatTimeRemaining, combatOutcome } from "../src/medieval_world_sim/web/static/community-views.mjs";
 import { createCityViews, trainingFeedback, meadFeedback } from "../src/medieval_world_sim/web/static/city-views.mjs";
 import { groupCombatChronicle, groupChronicle } from "../src/medieval_world_sim/web/static/chronicle-views.mjs";
 import { createCharacterViews } from "../src/medieval_world_sim/web/static/character-views.mjs";
@@ -626,3 +626,49 @@ const practiceResult = practiceContext.renderMagic();
 assert.match(practiceResult, /In the chapel infirmary/);
 assert.doesNotMatch(practiceResult, /practice-rewards|practice-note|\+1 XP|−8 mana|rolled \/|Practice has no wage/);
 console.log("Community, city, magic and storage view modules passed smoke tests");
+
+// Finished reports and popups share the same outcome, including bounty and XP.
+const bountyVictory={...state,duel:null,last_duel:{
+  outcome:"won",pve:true,opponent_id:"pve:site-1:player:alice",opponent_name:"Restless Sentry",
+  opponent_hp:0,opponent_max_hp:24,gold:8,xp:9,xp_awarded:10,rounds:2,
+  report_log:["Round 2: [[player:alice]] (Sword) hit [[pve:site-1:player:alice]] for 4 damage"]}};
+assert.equal(combatOutcome(bountyVictory).message,"Alice defeated Restless Sentry and claimed a bounty, earning 8 gold and 10 experience.");
+assert.equal(combatOutcome(bountyVictory).tone,"success");
+const winHtml=createCommunityViews({...helpers,getState:()=>bountyVictory,getPending:()=>false}).renderDuel();
+assert.match(winHtml,/combat-result-summary success/);
+assert.match(winHtml,/and claimed a bounty, earning 8 gold and 10 experience/);
+assert.doesNotMatch(winHtml,/Return to map/);
+assert.equal(combatOutcome(bountyVictory,{outcome:"lost",opponent_id:"player:bob",gold:2}).tone,"danger");
+assert.equal(combatOutcome(bountyVictory,{outcome:"fled"}).message,"You successfully escaped.");
+assert.equal(combatOutcome(bountyVictory,{outcome:"won",opponent_id:"player:bob",gold:5,xp:3}).message,"Alice defeated Bob, earning 5 gold and 3 experience.");
+
+// Live public-profile updates must not replace the mounted renderer or buttons.
+const oldViewer={visual:"old",getAttribute(){return this.visual},setAttribute(_,value){this.visual=value}};
+const nextViewer={getAttribute(){return "new"}};
+const oldHeading={innerHTML:"Alice"}, newHeading={innerHTML:"Alice"};
+const oldDetails={innerHTML:"Health: 24"}, newDetails={innerHTML:"Health: 23"};
+const oldButton={disabled:false}, newButton={disabled:true};
+const mockProfile=(viewer,head,details,button)=>({
+  querySelector(selector){
+    if(selector===".character-public-profile")return this;
+    if(selector==="oathmere-character")return viewer;
+    if(selector==="[data-profile-heading]")return head;
+    if(selector==="[data-profile-details]")return details;
+    return null;
+  },
+  querySelectorAll(){return [button]},
+  replaceChildren(){throw new Error("Live profile must not replace its contents")}
+});
+const liveProfile=mockProfile(oldViewer,oldHeading,oldDetails,oldButton);
+const freshProfile=mockProfile(nextViewer,newHeading,newDetails,newButton);
+const priorDocument=globalThis.document;
+globalThis.document={createElement(){return {innerHTML:"",content:freshProfile}}};
+try {
+  const profileViews=createCommunityViews({...helpers,getState:()=>bountyVictory,getSelectedCharacterId:()=>"player:alice",getMultiMode:()=>true,getPending:()=>false});
+  profileViews.refreshProfile(liveProfile);
+  assert.equal(liveProfile.querySelector("oathmere-character"),oldViewer);
+  assert.equal(liveProfile.querySelectorAll()[0],oldButton);
+  assert.equal(oldDetails.innerHTML,"Health: 23");
+  assert.equal(oldButton.disabled,true);
+  assert.equal(oldViewer.visual,"new");
+} finally {globalThis.document=priorDocument}

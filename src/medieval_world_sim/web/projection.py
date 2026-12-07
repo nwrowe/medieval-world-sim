@@ -80,6 +80,19 @@ def last_duel_projection(w, actor_id, names):
                                     for t in result["targets"]]
     else:
         projected["impacts"] = duel_impacts(w, actor_id, result["opponent_id"], result["rounds"])
+        pair = {actor_id, result["opponent_id"]}
+        # Use the durable resolution event, not a round count or HP value:
+        # identical consecutive encounters must still notify independently.
+        for event in reversed(w.events):
+            if event.kind == "duel_finished":
+                event_pair = {event.data.get("winner_id"), event.data.get("loser_id")}
+            elif event.kind in ("duel_draw", "duel_fled", "duel_defender_fled"):
+                event_pair = {event.data.get("attacker_id"), event.data.get("defender_id")}
+            else:
+                continue
+            if event_pair == pair:
+                projected["resolution_id"] = event.event_id
+                break
     return projected
 
 
