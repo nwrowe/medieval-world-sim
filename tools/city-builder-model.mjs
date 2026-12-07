@@ -42,7 +42,7 @@ export function validateLayout(d){
       }
       if(["districts","scenery"].includes(layer)&&(!points(f.polygon,3)||!Number.isInteger(f.count)||!num(f.count,0,200)))fail("Invalid district or scenery area.");
       if(layer==="districts"&&(!num(f.min,5,80)||!num(f.max,f.min,100)))fail("Invalid house sizes.");
-      if(layer==="scenery"&&!["forest","fields"].includes(f.kind))fail("Scenery must be forest or fields.");
+      if(layer==="scenery"&&!["forest","fields","garden"].includes(f.kind))fail("Scenery must be forest, garden or fields.");
       if(layer==="labels"&&(!str(f.text,90)||!["water","district"].includes(f.kind)))fail("Invalid label.");
     }
   }

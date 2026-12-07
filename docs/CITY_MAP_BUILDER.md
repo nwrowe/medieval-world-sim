@@ -90,3 +90,22 @@ using the editor dropdowns; their existing wall/roof colors remain editable.
 The palette JSON supports separate optional color lists `thatch`, `clay`
 and `slate` for generated residences. Old saved layouts remain valid and
 receive automatic material defaults.
+
+
+### Civic detail and terrain (third art pass)
+
+Roads are tessellated onto the actual heightfield and rendered as unified
+compound paths, so intersections share their edge and material instead of
+drawing outlines through one another. Cobblestones are distributed on one
+world-space grid within the city, with worn-earth approaches outside the
+walls. Hill elevations project into the roads, structures and walls; a
+softened, directional relief mesh replaces the decorative contour rings.
+
+The cathedral now has an elongated buttressed nave, axial entrance tower,
+pointed slate steeple and unobstructed approach. The narrower university
+leaves the High Gate open and has a true open quadrangle with a grounded
+well. Market stalls have pitched striped awnings, timber counters, goods
+and crates around an open fountain square. Gate towers fly pennants.
+The optional scenery kind `garden` reserves small open spaces from
+residential infill and plants trees without overlapping roads or walls;
+it can be selected in the builder.

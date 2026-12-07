@@ -14,7 +14,7 @@ const pos=[450,555,20],projected=p.project(pos);
 assert.ok(p.project([450,555,0])[1]>projected[1]);
 const inverse=p.unproject(projected,pos[2]);
 assert.ok(Math.hypot(inverse[0]-pos[0],inverse[1]-pos[1])<.1);
-assert.ok(elevationAt(CROWNREACH,639,329)>20);
+assert.ok(elevationAt(CROWNREACH,639,329)>=45);
 assert.equal(elevationAt(CROWNREACH,100,900),0);
 const houses=generateDistricts(CROWNREACH);
 assert.ok(houses.length>=180);
@@ -43,6 +43,32 @@ assert.ok((svg.match(/data-fortification="walkway"/g)||[]).length>25);
 for(const gate of CROWNREACH.gates)for(const i of [0,1])assert.ok(svg.includes('data-city-object="'+gate.id+'-tower-'+i+'"'));
 assert.ok(!svg.includes('data-city-object="north-curtain-tower-7"'),"gate tower replaces adjacent curtain endpoint");
 assert.ok(!svg.includes('data-city-object="east-curtain-tower-0"'),"no duplicate gate towers");
+// Road joins use a single outline and surface per material, not one per lane.
+for(const surface of ["border","earth","cobble"])assert.equal((svg.match(new RegExp('data-road-surface="'+surface+'"','g'))||[]).length,1);
+assert.equal((svg.match(/data-fortification="gate-flag"/g)||[]).length,CROWNREACH.gates.length*2);
+assert.ok(svg.includes('data-terrain-relief="shaded-heightfield"'));
+for(const detail of ["church-nave-and-steeple","university-quadrangle","market-stalls"])assert.ok(svg.includes('data-landmark-detail="'+detail+'"'));
+assert.ok(!svg.includes('data-city-object="harbor-warehouse"'));
+assert.ok((svg.match(/data-city-object="(?:cathedral-close|hill-grove|market-green|west-green)-\d+"/g)||[]).length>=8);
+const university=CROWNREACH.landmarks.find(l=>l.id==="university");
+assert.ok(university.w<=55,"narrow university leaves the gate road clear");
+function segmentClearance(p,lines){
+  return Math.min(...lines.flatMap(l=>l.points.slice(1).map((q,i)=>{
+    const a=l.points[i],dx=q[0]-a[0],dy=q[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy)));
+    return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy)-l.width/2;
+  })));
+}
+for(const building of [university,CROWNREACH.landmarks.find(l=>l.id==="harbor")]){
+  const a=building.angle*Math.PI/180;
+  for(let u=-1;u<=1;u+=.25)for(let v=-1;v<=1;v+=.25){
+    if(Math.abs(u)!==1&&Math.abs(v)!==1)continue;
+    const p=[building.x+u*building.w/2*Math.cos(a)-v*building.d/2*Math.sin(a),building.y+u*building.w/2*Math.sin(a)+v*building.d/2*Math.cos(a)];
+    assert.ok(segmentClearance(p,CROWNREACH.roads)>1,"landmark clear of road");
+    assert.ok(segmentClearance(p,CROWNREACH.walls)>1,"landmark clear of wall");
+  }
+}
+const lowAngle=clone(CROWNREACH);lowAngle.camera.elevation=27;
+assert.doesNotMatch(renderCitySvg(lowAngle,{markers:false}),/NaN|Infinity/);
 assert.equal(svg,renderCitySvg(CROWNREACH),"render deterministic");
 const edited=clone(CROWNREACH);edited.landmarks[1].x+=24;edited.camera.angle=20;
 const altered=renderCitySvg(edited,{services:[{id:"church",title:"Church"}]});

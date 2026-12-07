@@ -50,6 +50,14 @@ function sync(){
       label.append(select);nums.append(label);
     }
   }
+  if(layer==="scenery"&&feature()){
+    const label=document.createElement("label"),select=document.createElement("select");
+    label.textContent="Scenery type";
+    for(const [value,title] of [["forest","Forest"],["garden","Urban garden"],["fields","Fields"]])select.add(new Option(title,value));
+    select.value=feature().kind;
+    select.addEventListener("change",()=>attempt(()=>{const next=clone(layout);next.scenery[index].kind=select.value;commit(next);}));
+    label.append(select);nums.append(label);
+  }
   // A service selector makes the important routing assignment discoverable.
   if(layer==="landmarks"&&feature()){
     const label=document.createElement("label"),select=document.createElement("select");
