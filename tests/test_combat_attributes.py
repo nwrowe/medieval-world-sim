@@ -1,16 +1,20 @@
 """Six independent combat attributes, allocation, training, and durable replay."""
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from medieval_world_sim.content.combat_attributes import (
-    ATTRIBUTES, STARTING_STATS, activate_attributes, training_location,
+    ATTRIBUTES, STARTING_STATS, TRAINING_PRECISION, activate_attributes, training_location, scaled_training,
 )
 from medieval_world_sim.core.engine import WorldEngine
 from medieval_world_sim.core.entities import Actor
 from medieval_world_sim.core.exploration import reveal
 from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.multiplayer import MultiplayerGame
+from medieval_world_sim.web.session import GameSession, PLAYER_ID
+from medieval_world_sim.web.checkpoint import _encode, _decode
+from medieval_world_sim.core.entities import Progression
 
 
 class CombatAttributeTests(unittest.TestCase):
@@ -43,7 +47,8 @@ class CombatAttributeTests(unittest.TestCase):
                 self.world.train_combat("hero", attr, spend)
         self.assertEqual(self.hero.stamina, before)
         self.world.train_combat("hero", "precision", 25)
-        self.assertEqual(self.hero.precision, STARTING_STATS["precision"] + 5)
+        self.assertEqual(self.hero.precision, STARTING_STATS["precision"] + 6)
+        self.assertEqual(self.hero.progression.training_remainders["precision"], 351858)
         self.assertEqual(self.hero.stamina, before - 25)
         self.hero.wilderness_hex = (18,22)
         reveal(self.world, self.hero, (18,22))
@@ -54,6 +59,100 @@ class CombatAttributeTests(unittest.TestCase):
         reveal(self.world, self.hero, (18,23))
         with self.assertRaises(ActionError):
             self.world.train_combat("hero", "focus", 5)
+
+    def test_scaled_gains_and_batch_equivalence(self):
+        self.assertEqual(scaled_training(100, 0, 5), (102, 0))
+        self.assertEqual(scaled_training(1000, 0, 5), (1007, 309573))
+        self.assertEqual(scaled_training(10000, 0, 5), (10040, 810717))
+        peer = self.world.actors["peer"]
+        self.hero.strength = peer.strength = 1000
+        result = self.world.train_combat("hero", "strength", 50)
+        for _ in range(10):
+            self.world.train_combat("peer", "strength", 5)
+        self.assertEqual(self.hero.strength, peer.strength)
+        self.assertEqual(self.hero.progression.training_remainders,
+                         peer.progression.training_remainders)
+        self.assertEqual(self.hero.stamina, peer.stamina)
+        self.assertEqual(result["gain"], self.hero.strength - 1000)
+        self.assertGreater(result["gain"], 10)
+        self.assertGreater(self.hero.progression.training_remainders["strength"], 0)
+        self.assertLess(self.hero.progression.training_remainders["strength"], TRAINING_PRECISION)
+        self.world.assert_invariants()
+
+    def test_renown_does_not_change_training_gain(self):
+        self.world.claim_merit("hero", "first_steps")
+        self.world.buy_merit_upgrade("hero", "strength_1")
+        peer = self.world.actors["peer"]
+        self.world.train_combat("hero", "strength", 25)
+        self.world.train_combat("peer", "strength", 25)
+        self.assertEqual(self.hero.strength, peer.strength)
+        self.assertEqual(self.hero.progression.training_remainders,
+                         peer.progression.training_remainders)
+
+    def test_old_checkpoint_progression_defaults_to_zero_fraction(self):
+        old = _encode(Progression(strength=123))
+        del old["values"]["training_remainders"]
+        restored = _decode(old)
+        self.assertEqual(restored.strength, 123)
+        self.assertEqual(restored.training_remainders, {})
+        for key in ("precision", "agility", "focus", "resolve", "combat_allocated"):
+            del old["values"][key]
+        self.assertEqual(_decode(old).training_remainders, {})
+
+    def test_solo_training_cutover_and_replay(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "save.json"
+            game = GameSession(path)
+            game.create("Tester")
+            game.action("allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
+            game.world.legacy_combat_training = True
+            game.action("train_combat", {"attribute": "agility", "stamina": 25}, "legacy")
+            data = json.loads(path.read_text())
+            del data["scaled_training_after"]
+            path.write_text(json.dumps(data))
+            game = GameSession(path)
+            hero = game.world.actors[PLAYER_ID]
+            self.assertEqual(hero.agility, 22)
+            self.assertEqual(hero.progression.training_remainders, {})
+            self.assertFalse(game.world.legacy_combat_training)
+            game.action("train_combat", {"attribute": "agility", "stamina": 25}, "scaled")
+            expected = scaled_training(22, 0, 25)
+            reopened = GameSession(path).world.actors[PLAYER_ID]
+            self.assertEqual((reopened.agility, reopened.progression.training_remainders["agility"]), expected)
+
+    def test_multiplayer_training_cutover(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "realm.sqlite3"
+            def open_game():
+                return MultiplayerGame(path, require_invites=False, dev_fast_forward=True)
+            game = open_game()
+            try:
+                actor = game.register("tester", "secure test password", "Tester")
+                game.action(actor, "allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
+                game.world.legacy_combat_training = True
+                game.action(actor, "train_combat", {"attribute": "strength", "stamina": 25}, "legacy")
+                game.db.execute("DELETE FROM world_meta WHERE name='scaled_training_after'")
+                game.close()
+                game = open_game()
+                hero = game.world.actors[actor]
+                self.assertEqual(hero.strength, 22)
+                self.assertEqual(hero.progression.training_remainders, {})
+                self.assertFalse(game.world.legacy_combat_training)
+                game.action(actor, "train_combat", {"attribute": "strength", "stamina": 25}, "scaled")
+                expected = scaled_training(22, 0, 25)
+                game.create_checkpoint()
+                game.close()
+                game = open_game()
+                hero = game.world.actors[actor]
+                self.assertEqual((hero.strength, hero.progression.training_remainders["strength"]), expected)
+                game.action(actor, "train_combat", {"attribute": "strength", "stamina": 5}, "tail")
+                expected = scaled_training(*expected, 5)
+                game.close()
+                game = open_game()
+                hero = game.world.actors[actor]
+                self.assertEqual((hero.strength, hero.progression.training_remainders["strength"]), expected)
+            finally:
+                game.close()
 
     def test_combat_math_and_renown(self):
         peer = self.world.actors["peer"]
@@ -102,13 +201,16 @@ class CombatAttributeTests(unittest.TestCase):
                 game.action(actor, "allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
                 game.action(actor, "train_combat", {"attribute": "agility", "stamina": 15}, "train")
                 self.assertEqual(game.snapshot(actor)["player"]["agility"], 20)
+                self.assertEqual(game.world.actors[actor].progression.training_remainders["agility"], scaled_training(17, 0, 15)[1])
                 game.close()
                 game = open_game()
                 self.assertEqual(game.snapshot(actor)["player"]["agility"], 20)
+                self.assertEqual(game.world.actors[actor].progression.training_remainders["agility"], scaled_training(17, 0, 15)[1])
                 self.assertTrue(game.social_snapshot(actor)["player_status"]["combat_allocated"])
                 game.create_checkpoint()
                 game.close()
                 game = open_game()
                 self.assertEqual(game.snapshot(actor)["player"]["agility"], 20)
+                self.assertEqual(game.world.actors[actor].progression.training_remainders["agility"], scaled_training(17, 0, 15)[1])
             finally:
                 game.close()

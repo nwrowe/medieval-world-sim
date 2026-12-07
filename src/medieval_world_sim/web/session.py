@@ -75,6 +75,7 @@ class GameSession:
         self._escort_rules_after = 0
         self._attributes_after = 0
         self._attributes_at_start = True
+        self._scaled_training_after = 0
         self.event_times: dict[int, str] = {}
         if self.save_path.exists():
             self._load()
@@ -139,6 +140,7 @@ class GameSession:
             "caravan_escort_rules_after": self._escort_rules_after,
             "combat_attributes_after": self._attributes_after,
             "combat_attributes_at_start": self._attributes_at_start,
+            "scaled_training_after": self._scaled_training_after,
             "records": self.records,
         }
 
@@ -208,7 +210,12 @@ class GameSession:
             self._attributes_at_start = data.get("combat_attributes_at_start", False)
             if type(self._attributes_after) is not int or not 0 <= self._attributes_after <= len(data["records"]) or type(self._attributes_at_start) is not bool:
                 raise ValueError("Invalid combat attribute cutover")
+            training_cutoff = data.get("scaled_training_after", len(data["records"]))
+            if type(training_cutoff) is not int or not 0 <= training_cutoff <= len(data["records"]):
+                raise ValueError("Invalid combat training cutover")
+            self._scaled_training_after = training_cutoff
             for i, record in enumerate(data["records"]):
+                self.world.legacy_combat_training = i < training_cutoff
                 if i >= self._attributes_after:
                     activate_attributes(self.world, pending_hero=self._attributes_at_start)
                 self.world.caravans.legacy_raid_stakes = i < cutoff
@@ -218,6 +225,7 @@ class GameSession:
                 self.world.caravans.legacy_escort_rules = i < escort_rules
                 self._replay(record)
             activate_attributes(self.world, pending_hero=self._attributes_at_start)
+            self.world.legacy_combat_training = False
             self.world.caravans.legacy_raid_stakes = False
             self.world.caravans.legacy_auto_raids = False
             self.world.caravans.use_legacy_battle_rules(False)

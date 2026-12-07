@@ -31,6 +31,7 @@ class Progression:
     focus: int = 1
     resolve: int = 1
     combat_allocated: bool = False
+    training_remainders: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass

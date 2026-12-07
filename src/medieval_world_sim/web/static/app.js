@@ -825,7 +825,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const p = state.player;
     if (!p.combat_training_location) return heading("", "Training Yard", "") +
       '<p class="empty">Visit a city or Alderwick to train.</p>';
-    return heading("", "Training Yard", "") + panel("Combat Attributes", "5 stamina per attribute point",
+    return heading("", "Training Yard", "") + panel("Combat Attributes", "Training gains scale with your attributes",
       combatAttributes.map(([key, title, desc]) =>
         '<form class="combat-training-row" data-combat-training="' + key + '">' +
         '<div><strong>' + title + ' · ' + p[key] + '</strong><small>' + desc + '</small></div>' +

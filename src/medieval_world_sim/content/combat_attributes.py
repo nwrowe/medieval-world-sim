@@ -1,9 +1,29 @@
 """Starting allocation and shared combat attribute math (no browser dependencies)."""
+from decimal import Decimal, localcontext
+
 from ..errors import ActionError
 
 ATTRIBUTES = ("strength", "defense", "precision", "agility", "focus", "resolve")
 STARTING_STATS = dict(zip(ATTRIBUTES, (17, 17, 17, 17, 16, 16)))
 STARTING_POINTS = 100
+TRAINING_STAMINA = 5
+TRAINING_THRESHOLD = Decimal("100")
+TRAINING_EXPONENT = Decimal("0.8")
+# Store fractional progress as integer millionths of a point for durable replay.
+TRAINING_PRECISION = 1_000_000
+
+
+def scaled_training(base, remainder, stamina):
+    """Return whole points and fractional progress after consecutive 5-stamina sets."""
+    total = base * TRAINING_PRECISION + remainder
+    with localcontext() as ctx:
+        ctx.prec = 40
+        for _ in range(stamina // TRAINING_STAMINA):
+            current = Decimal(total) / TRAINING_PRECISION
+            gain = 1 + (current / TRAINING_THRESHOLD) ** TRAINING_EXPONENT
+            total += int(gain * TRAINING_PRECISION)
+    return divmod(total, TRAINING_PRECISION)
+
 
 def validate_allocation(stats):
     if (type(stats) is not dict or set(stats) != set(ATTRIBUTES)

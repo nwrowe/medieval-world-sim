@@ -17,7 +17,7 @@ from .cities import CityState
 from .state import WorldState
 from .transactions import atomic_action
 from ..content.combat_attributes import (ATTRIBUTES, STARTING_STATS, activate_attributes,
-    validate_allocation, set_attributes, training_location)
+    validate_allocation, set_attributes, training_location, scaled_training, TRAINING_STAMINA)
 from .events import event_payload
 from threading import RLock
 
@@ -64,6 +64,7 @@ class WorldEngine:
 
     def __init__(self, actors: list[Actor], seed: int = 42, *, dev_travel_seconds: bool = False, modern_combat: bool = False):
         self.dev_travel_seconds = dev_travel_seconds
+        self.legacy_combat_training = False  # replay only
         self.geography = GEOGRAPHY
         self.geography_settlements = {s.id: s for s in self.geography.settlements}
         if not actors or len({a.id for a in actors}) != len(actors):
@@ -319,7 +320,7 @@ class WorldEngine:
             raise ActionError("Combat training is unavailable")
         if type(attribute) is not str or attribute not in ATTRIBUTES:
             raise ActionError("Choose a combat attribute")
-        if type(stamina) is not int or stamina < 5 or stamina % 5 or stamina > actor.stamina:
+        if type(stamina) is not int or stamina < TRAINING_STAMINA or stamina % TRAINING_STAMINA or stamina > actor.stamina:
             raise ActionError("Choose available stamina in increments of 5")
         if not training_location(self, actor):
             raise ActionError("Training yards are available only in cities and Alderwick")
@@ -327,9 +328,16 @@ class WorldEngine:
             raise ActionError("Finish combat before training")
         if not actor.progression.combat_allocated:
             raise ActionError("Allocate starting combat attributes first")
-        gain = stamina // 5
+        base = getattr(actor.progression, attribute)
+        if self.legacy_combat_training:
+            new_value = base + stamina // TRAINING_STAMINA
+        else:
+            remainders = actor.progression.training_remainders
+            new_value, remainder = scaled_training(base, remainders.get(attribute, 0), stamina)
+            remainders[attribute] = remainder
+        gain = new_value - base
         actor.stamina -= stamina
-        setattr(actor.progression, attribute, getattr(actor.progression, attribute) + gain)
+        setattr(actor.progression, attribute, new_value)
         self._emit("combat_trained", actor_id, attribute, stamina, gain)
         return {"attribute": attribute, "gain": gain, "stamina": stamina, "value": getattr(actor.progression, attribute)}
 
