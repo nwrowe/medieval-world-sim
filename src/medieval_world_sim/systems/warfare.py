@@ -102,6 +102,9 @@ class WarSystem:
             if npc_id not in self.world.actors:
                 bot = Actor(npc_id, "npc", city=WARFRONT, gold=0)
                 bot.discovered_cities.add(WARFRONT)
+                if self.world.state.combat_attributes_v2:
+                    from ..content.combat_attributes import initialize_actor
+                    initialize_actor(bot)
                 self.world.actors[npc_id] = bot
             else:
                 bot = self.world.actors[npc_id]
@@ -253,8 +256,13 @@ class WarSystem:
         if award_honor:
             winner = self.world.actors[winner_id]
             loser = self.world.actors[loser_id]
-            attacking = max(1, winner.strength + winner.defense + winner.level * 3)
-            defending = loser.strength + loser.defense + loser.level * 3
+            if self.world.state.combat_attributes_v2:
+                from ..content.combat_attributes import ATTRIBUTES
+                score = lambda a: round(sum(self.world.combat.effective_attribute(a, k) for k in ATTRIBUTES)) + a.level * 3
+                attacking, defending = max(1, score(winner)), score(loser)
+            else:
+                attacking = max(1, winner.strength + winner.defense + winner.level * 3)
+                defending = loser.strength + loser.defense + loser.level * 3
             honor = max(3, min(30, 10 + 8 * (defending - attacking) // attacking))
             if assistants:
                 honor = max(3, honor * 3 // 4)

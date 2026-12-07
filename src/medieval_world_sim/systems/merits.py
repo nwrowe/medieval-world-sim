@@ -60,11 +60,15 @@ ACHIEVEMENTS = {
         name + " Scholar", "Complete all eight courses in " + name)
        for school, (name, _, _, _) in SCHOOLS.items()},
 }
+from ..content.combat_attributes import ATTRIBUTES
+
 MAX_PERK_LEVEL = 5
 PERK_TRACKS = {
     "horsemanship": ("Horsemanship", lambda level: f"+{2 * level} to your horse-race score"),
     "awareness": ("Awareness", lambda level: f"See and explore within {2 + level} hexes"),
     "roadcraft": ("Roadcraft", lambda level: f"{5 * level}% shorter road journeys"),
+    "critical_rate": ("Critical Rate", lambda level: f"+{level}% critical hit chance"),
+    **{attribute: (attribute.title(), lambda level, attr=attribute: f"+{2 * level}% {attr.title()}") for attribute in ATTRIBUTES},
 }
 MERIT_UPGRADES = {
     f"{track}_{level}": {
@@ -180,6 +184,7 @@ class MeritSystem:
                     ],
                 "upgrades": [
                     {"id": track, "name": name, "level": level,
+                     **({"category": "Training"} if track in ATTRIBUTES else {}),
                      "max_level": MAX_PERK_LEVEL,
                      "description": describe(level),
                      "next_description": describe(level + 1) if level < MAX_PERK_LEVEL else None,

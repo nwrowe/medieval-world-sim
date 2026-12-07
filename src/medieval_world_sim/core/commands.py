@@ -25,6 +25,8 @@ COMMAND_SPECS: Final[Mapping[str, CommandSpec]] = MappingProxyType({
     "grant_test_armor": CommandSpec("grant_test_armor", ()),
     "change_appearance": CommandSpec("change_appearance", ("appearance",), _BOTH),
     "choose_lineage": CommandSpec("choose_lineage", ("lineage",), _BOTH),
+    "allocate_combat_stats": CommandSpec("allocate_combat_stats", ("stats",), _BOTH),
+    "train_combat": CommandSpec("train_combat", ("attribute", "stamina"), _BOTH),
     "travel": CommandSpec("start_travel", ("destination",), _BOTH),
     "stop_travel": CommandSpec("stop_travel", (), _BOTH),
     "cancel_travel": CommandSpec("cancel_travel", (), _BOTH),

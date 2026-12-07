@@ -93,6 +93,15 @@ def _decode(value, depth=0):
             raise ValueError("Unknown checkpoint class")
         expected = {f.name for f in fields(cls)}
         present = set(value["values"])
+        if cls is Progression and "training_remainders" not in present:
+            value = {**value, "values": {**value["values"], "training_remainders": {"tag": "dict", "items": []}}}
+            present = present | {"training_remainders"}
+        if cls is Progression and expected - present == {"precision", "agility", "focus", "resolve", "combat_allocated"}:
+            value = {**value, "values": {**value["values"], "precision": 1, "agility": 1, "focus": 1, "resolve": 1, "combat_allocated": False}}
+            present = expected
+        if cls is WorldState and "combat_attributes_v2" not in present:
+            value = {**value, "values": {**value["values"], "combat_attributes_v2": False}}
+            present = present | {"combat_attributes_v2"}
         if cls is Actor and present == expected - {"appearance"}:
             # Cosmetic-only addition; older verified checkpoints use lineage defaults.
             value = {**value, "values": {**value["values"], "appearance": {"tag": "dict", "items": []}}}

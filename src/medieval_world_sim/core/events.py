@@ -11,6 +11,8 @@ EVENT_FIELDS = {
         "origin"
     ],
     "lineage_chosen": ["actor_id", "lineage"],
+    "combat_attributes_allocated": ["actor_id", "stats"],
+    "combat_trained": ["actor_id", "attribute", "stamina", "gain"],
     "appearance_changed": ["actor_id"],
     "travel_started": [
         "actor_id",

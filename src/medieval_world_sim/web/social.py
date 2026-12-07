@@ -6,6 +6,7 @@ The owning MultiplayerGame holds the lock and mutable presence dictionaries;
 this module only applies scoped social policies and projection formatting.
 """
 from __future__ import annotations
+from ..content.combat_attributes import ATTRIBUTES, training_location
 
 import time
 from typing import TYPE_CHECKING
@@ -132,6 +133,7 @@ def social_view(game: MultiplayerGame, actor_id: str,
                                else game.world.caravans.upcoming(actor)),
         "employment_offers": incoming_job_offers(game.world, actor_id, game.names),
         "active_contract": game.world.city_contracts.active(actor_id),
+        "tavern": game.world.tavern_system.view(actor_id),
         "next_world_tick_seconds": game._next_world_tick_seconds(),
         "map_clock": game._map_clock(),
         "player_map_marker": player_map_marker(game.world, actor),
@@ -140,6 +142,11 @@ def social_view(game: MultiplayerGame, actor_id: str,
         "duel": projection["duel"], "last_duel": projection["last_duel"],
         "course_active": game.world.curriculum_system.view(actor_id)["active"],
         "player_status": {
+            **{key: getattr(actor.progression, key) for key in ATTRIBUTES},
+            "combat_allocated": actor.progression.combat_allocated,
+            "combat_training_location": training_location(game.world, actor),
+            "effective_combat_stats": {key: round(game.world.combat.effective_attribute(actor, key), 2) for key in ATTRIBUTES},
+            "critical_rate": game.world.combat.critical_rate(actor),
             "hp": actor.hp, "max_hp": actor.max_hp,
             "stamina": actor.stamina, "max_stamina": actor.max_stamina,
             "mana": actor.magic.mana, "max_mana": actor.magic.max_mana,

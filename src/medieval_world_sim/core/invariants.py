@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from ..catalog import CITIES, GOODS
 from ..content.appearance import valid_appearance
 from ..content.lineages import LINEAGES
+from ..content.combat_attributes import ATTRIBUTES, TRAINING_PRECISION
 from ..combat import MAX_STAMINA
 from ..core.entities import Actor
 from ..equipment import GEAR
@@ -136,9 +137,13 @@ def validate_world(world: WorldEngine) -> None:
                         5 if "school:physical" in world.state.merit_claims.get(account.id, set())
                         else 0) and
                     account.max_stamina == MAX_STAMINA and
-                    account.strength == account.level + (
-                        1 if "school:weapons" in world.state.merit_claims.get(account.id, set())
-                        else 0) and account.defense == account.level and
+                    (all(type(getattr(account.progression, k)) is int and getattr(account.progression, k) >= 1 for k in ATTRIBUTES)
+                     and type(account.progression.combat_allocated) is bool
+                     and type(account.progression.training_remainders) is dict
+                     and all(k in ATTRIBUTES and type(v) is int and 0 <= v < TRAINING_PRECISION
+                             for k, v in account.progression.training_remainders.items())
+                     if world.state.combat_attributes_v2 else
+                     account.strength == account.level + (1 if "school:weapons" in world.state.merit_claims.get(account.id, set()) else 0) and account.defense == account.level) and
                     account.level_xp >= 0 and account.combat_xp >= 0):
                 raise AssertionError("Invalid combat state")
             for slot, gear_id in account.equipped.items():

@@ -209,8 +209,10 @@ class WebSessionTests(unittest.TestCase):
         first = self.game.snapshot()
         self.assertEqual(first["days_played"], 0)
         self.assertEqual(first["net_worth_estimate"], 240)
-        self.assertEqual(first["player"]["strength"], 1)
-        self.assertEqual(first["player"]["defense"], 1)
+        from medieval_world_sim.content.combat_attributes import STARTING_STATS
+        self.assertEqual({key: first["player"][key] for key in STARTING_STATS}, STARTING_STATS)
+        self.assertFalse(first["player"]["combat_allocated"])
+        self.game.action("allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
         self.assertEqual(first["player"]["work"]["manual"], 11)  # Human lineage: +1 Manual
         self.assertEqual(first["gear"], [])
         self.assertEqual(first["equipped"], {})

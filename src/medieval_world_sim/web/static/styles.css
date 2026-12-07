@@ -1439,6 +1439,7 @@ h1, h2, h3, .brand, .hero-title { font-family: Georgia, "Times New Roman", serif
 .chronicle-tag[data-category="Combat"] {--tag-bg:#f7d7d5;--tag-fg:#8b2926;}
 .chronicle-tag[data-category="Travel"] {--tag-bg:#d2e8f6;--tag-fg:#215c86;}
 .chronicle-tag[data-category="Progression"] {--tag-bg:#f7e7b9;--tag-fg:#735313;}
+.chronicle-tag[data-category="Training"] {--tag-bg:#d8e6cb;--tag-fg:#406324;}
 .chronicle-tag[data-category="Magic"] {--tag-bg:#e8d9fa;--tag-fg:#6c378f;}
 .chronicle-tag[data-category="University"] {--tag-bg:#daddf7;--tag-fg:#404e99;}
 .chronicle-tag[data-category="Trade"] {--tag-bg:#d8edce;--tag-fg:#3d6b27;}
@@ -1797,3 +1798,17 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
 .survey-caravan[data-tier="2"] .map-caravan-outline { stroke: #74baff; }
 .survey-caravan[data-tier="3"] .map-caravan-outline { stroke: #ffbe57; }
 .survey-caravan[data-tier="4"] .map-caravan-outline { stroke: #ff6969; }
+
+/* Combat attribute allocation and training yard */
+.allocation-grid { display: grid; gap: .55rem; margin: 1rem 0; }
+.allocation-row, .combat-training-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .75rem; }
+.allocation-row input { width: 5rem; text-align: center; }
+.allocation-row small, .combat-training-row small { display: block; opacity: .75; font-size: .82rem; }
+.allocation-total { text-align: right; font-weight: 600; }
+.combat-training-row { grid-template-columns: minmax(0,1fr) auto auto; padding: .8rem 0; border-bottom: 1px solid rgba(128,128,128,.2); }
+.combat-training-row:last-child { border-bottom: 0; }
+.combat-training-row select { width: auto; min-width: 7rem; }
+@media (max-width: 420px) {
+  .combat-training-row { grid-template-columns: 1fr auto; gap: .5rem; }
+  .combat-training-row > div { grid-column: 1 / -1; }
+}

@@ -9,6 +9,7 @@ from ..errors import ActionError
 from .combat import ARMOR_SLOTS, DEFEAT_RECOVERY_MINUTES, GUARD_STAMINA, physical_impact
 from .duels import MAGIC_STAMINA_COST
 from .caravan_combat import SkirmishResult, battle_roll, resolve_skirmish
+from ..content.combat_attributes import ATTRIBUTES, guard_attributes
 
 RAID_COOLDOWN = 60
 PAIR_WINDOW = 1440
@@ -24,10 +25,15 @@ def power(world, actor):
     attack = effective_attack(world.gear[weapon]) if weapon is not None else 3
     armor = sum(effective_defense(world.gear[actor.equipped[s]])
                 for s in ARMOR_SLOTS if s in actor.equipped)
-    return actor.max_hp + 4*(actor.strength+actor.defense+attack+armor)
+    attributes = (sum(world.combat.effective_attribute(actor,k) for k in ATTRIBUTES)/3
+                  if world.state.combat_attributes_v2 else actor.strength+actor.defense)
+    return actor.max_hp + round(4*(attributes+attack+armor))
 
 
-def guard_power(trip, guards):
+def guard_power(trip, guards, modern=False):
+    if modern:
+        value = 13+4*trip.tier
+        return guards*(14+4*trip.tier+round(4*((5*value+6+trip.tier)/3+3)))
     return guards*(14+4*trip.tier+4*(6+2*trip.tier))
 
 
@@ -216,7 +222,7 @@ class PlayerRaidMixin:
             if not attackers:
                 continue
             attack_strength = sum(power(w,a) for a in attackers)
-            npc_strength = guard_power(trip,guards)
+            npc_strength = guard_power(trip,guards,w.state.combat_attributes_v2)
             defense_strength = npc_strength+sum(power(w,d) for d in defenders)
             pairs = {tuple(sorted((a.id,d.id))) for a in attackers for d in defenders}
             repeated = any(state.caravan_pvp_pairs.get(pair,0)>minute for pair in pairs)
@@ -354,6 +360,8 @@ class PlayerRaidMixin:
         for aid, hp in battle["guards"].items():
             a = Actor(aid, "npc", gold=0)
             a.strength = a.defense = 2+trip.tier
+            if w.state.combat_attributes_v2:
+                guard_attributes(a, trip.tier)
             a.max_hp, a.hp = 14+4*trip.tier, hp
             guards.append(a)
         return guards + [w.actors[aid] for aid in battle["defenders"]]
