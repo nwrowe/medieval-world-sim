@@ -5,7 +5,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from medieval_world_sim.content.combat_attributes import (
-    ATTRIBUTES, STARTING_STATS, TRAINING_PRECISION, activate_attributes, training_location, scaled_training,
+    ATTRIBUTES, STARTING_STATS, TRAINING_PRECISION, TRAINING_EXPONENT, PREVIOUS_TRAINING_EXPONENT,
+    activate_attributes, training_location, scaled_training,
 )
 from medieval_world_sim.core.engine import WorldEngine
 from medieval_world_sim.core.entities import Actor
@@ -48,7 +49,7 @@ class CombatAttributeTests(unittest.TestCase):
         self.assertEqual(self.hero.stamina, before)
         self.world.train_combat("hero", "precision", 25)
         self.assertEqual(self.hero.precision, STARTING_STATS["precision"] + 6)
-        self.assertEqual(self.hero.progression.training_remainders["precision"], 351858)
+        self.assertEqual(self.hero.progression.training_remainders["precision"], 885580)
         self.assertEqual(self.hero.stamina, before - 25)
         self.hero.wilderness_hex = (18,22)
         reveal(self.world, self.hero, (18,22))
@@ -62,8 +63,8 @@ class CombatAttributeTests(unittest.TestCase):
 
     def test_scaled_gains_and_batch_equivalence(self):
         self.assertEqual(scaled_training(100, 0, 5), (102, 0))
-        self.assertEqual(scaled_training(1000, 0, 5), (1007, 309573))
-        self.assertEqual(scaled_training(10000, 0, 5), (10040, 810717))
+        self.assertEqual(scaled_training(1000, 0, 5), (1004, 981071))
+        self.assertEqual(scaled_training(10000, 0, 5), (10016, 848931))
         peer = self.world.actors["peer"]
         self.hero.strength = peer.strength = 1000
         result = self.world.train_combat("hero", "strength", 50)
@@ -109,6 +110,7 @@ class CombatAttributeTests(unittest.TestCase):
             game.action("train_combat", {"attribute": "agility", "stamina": 25}, "legacy")
             data = json.loads(path.read_text())
             del data["scaled_training_after"]
+            del data["training_060_after"]
             path.write_text(json.dumps(data))
             game = GameSession(path)
             hero = game.world.actors[PLAYER_ID]
@@ -131,7 +133,7 @@ class CombatAttributeTests(unittest.TestCase):
                 game.action(actor, "allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
                 game.world.legacy_combat_training = True
                 game.action(actor, "train_combat", {"attribute": "strength", "stamina": 25}, "legacy")
-                game.db.execute("DELETE FROM world_meta WHERE name='scaled_training_after'")
+                game.db.execute("DELETE FROM world_meta WHERE name IN ('scaled_training_after','training_060_after')")
                 game.close()
                 game = open_game()
                 hero = game.world.actors[actor]
@@ -147,6 +149,55 @@ class CombatAttributeTests(unittest.TestCase):
                 self.assertEqual((hero.strength, hero.progression.training_remainders["strength"]), expected)
                 game.action(actor, "train_combat", {"attribute": "strength", "stamina": 5}, "tail")
                 expected = scaled_training(*expected, 5)
+                game.close()
+                game = open_game()
+                hero = game.world.actors[actor]
+                self.assertEqual((hero.strength, hero.progression.training_remainders["strength"]), expected)
+            finally:
+                game.close()
+
+    def test_solo_previous_exponent_cutover_preserves_fractional_progress(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "save.json"
+            game = GameSession(path)
+            game.create("Tester")
+            game.action("allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
+            game.world.training_exponent = PREVIOUS_TRAINING_EXPONENT
+            game.action("train_combat", {"attribute": "agility", "stamina": 25}, "old-exponent")
+            expected = scaled_training(17, 0, 25, exponent=PREVIOUS_TRAINING_EXPONENT)
+            data = json.loads(path.read_text())
+            del data["training_060_after"]
+            path.write_text(json.dumps(data))
+            game = GameSession(path)
+            hero = game.world.actors[PLAYER_ID]
+            self.assertEqual((hero.agility, hero.progression.training_remainders["agility"]), expected)
+            self.assertEqual(game.world.training_exponent, TRAINING_EXPONENT)
+            game.action("train_combat", {"attribute": "agility", "stamina": 25}, "new-exponent")
+            expected = scaled_training(*expected, 25)
+            hero = GameSession(path).world.actors[PLAYER_ID]
+            self.assertEqual((hero.agility, hero.progression.training_remainders["agility"]), expected)
+
+    def test_multiplayer_previous_exponent_cutover_and_checkpoint_tail(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "realm.sqlite3"
+            def open_game():
+                return MultiplayerGame(path, require_invites=False, dev_fast_forward=True)
+            game = open_game()
+            try:
+                actor = game.register("tester", "secure test password", "Tester")
+                game.action(actor, "allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
+                game.world.training_exponent = PREVIOUS_TRAINING_EXPONENT
+                game.action(actor, "train_combat", {"attribute": "strength", "stamina": 25}, "old-exponent")
+                expected = scaled_training(17, 0, 25, exponent=PREVIOUS_TRAINING_EXPONENT)
+                game.db.execute("DELETE FROM world_meta WHERE name='training_060_after'")
+                game.close()
+                game = open_game()
+                hero = game.world.actors[actor]
+                self.assertEqual((hero.strength, hero.progression.training_remainders["strength"]), expected)
+                self.assertEqual(game.world.training_exponent, TRAINING_EXPONENT)
+                game.create_checkpoint()
+                game.action(actor, "train_combat", {"attribute": "strength", "stamina": 25}, "new-exponent")
+                expected = scaled_training(*expected, 25)
                 game.close()
                 game = open_game()
                 hero = game.world.actors[actor]
@@ -200,17 +251,17 @@ class CombatAttributeTests(unittest.TestCase):
                 self.assertFalse(game.snapshot(actor)["player"]["combat_allocated"])
                 game.action(actor, "allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
                 game.action(actor, "train_combat", {"attribute": "agility", "stamina": 15}, "train")
-                self.assertEqual(game.snapshot(actor)["player"]["agility"], 20)
+                self.assertEqual(game.snapshot(actor)["player"]["agility"], 21)
                 self.assertEqual(game.world.actors[actor].progression.training_remainders["agility"], scaled_training(17, 0, 15)[1])
                 game.close()
                 game = open_game()
-                self.assertEqual(game.snapshot(actor)["player"]["agility"], 20)
+                self.assertEqual(game.snapshot(actor)["player"]["agility"], 21)
                 self.assertEqual(game.world.actors[actor].progression.training_remainders["agility"], scaled_training(17, 0, 15)[1])
                 self.assertTrue(game.social_snapshot(actor)["player_status"]["combat_allocated"])
                 game.create_checkpoint()
                 game.close()
                 game = open_game()
-                self.assertEqual(game.snapshot(actor)["player"]["agility"], 20)
+                self.assertEqual(game.snapshot(actor)["player"]["agility"], 21)
                 self.assertEqual(game.world.actors[actor].progression.training_remainders["agility"], scaled_training(17, 0, 15)[1])
             finally:
                 game.close()

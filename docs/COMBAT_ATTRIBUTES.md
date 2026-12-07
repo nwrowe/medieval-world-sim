@@ -20,7 +20,7 @@ a minimum of one per attribute. The suggested balance is 17/17/17/17/16/16.
 No subclasses or locked builds. Players may train any attribute at a training
 yard in each city and in Alderwick (18,22). Training uses any available multiple
 of five stamina. Each five-stamina set increases the trained base attribute by
-`1 + (S / 100)^0.8`, where `S` is the current base attribute (including retained
+`1 + (S / 100)^0.60`, where `S` is the current base attribute (including retained
 fractional progress, excluding Renown). The threshold and exponent are centralized
 in the combat attributes module. Fractional points are stored in millionths and
 carry over between sessions; the displayed whole attribute is used in combat.
@@ -58,4 +58,6 @@ combat and prior checkpoints restore under their original rules before the new
 attributes activate. New training, allocations, and Renown purchases are
 replayed normally. Training actions recorded before the scaling update keep
 their original one-point-per-five-stamina gains; later training applies the
-power curve. Older checkpoints start with zero fractional progress.
+power curve. Records made under the initial 0.8 exponent replay with that
+exponent, while subsequent training uses 0.60. Older checkpoints start with
+zero fractional progress.

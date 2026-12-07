@@ -17,7 +17,8 @@ from .cities import CityState
 from .state import WorldState
 from .transactions import atomic_action
 from ..content.combat_attributes import (ATTRIBUTES, STARTING_STATS, activate_attributes,
-    validate_allocation, set_attributes, training_location, scaled_training, TRAINING_STAMINA)
+    validate_allocation, set_attributes, training_location, scaled_training, TRAINING_STAMINA,
+    TRAINING_EXPONENT)
 from .events import event_payload
 from threading import RLock
 
@@ -65,6 +66,7 @@ class WorldEngine:
     def __init__(self, actors: list[Actor], seed: int = 42, *, dev_travel_seconds: bool = False, modern_combat: bool = False):
         self.dev_travel_seconds = dev_travel_seconds
         self.legacy_combat_training = False  # replay only
+        self.training_exponent = TRAINING_EXPONENT
         self.geography = GEOGRAPHY
         self.geography_settlements = {s.id: s for s in self.geography.settlements}
         if not actors or len({a.id for a in actors}) != len(actors):
@@ -333,7 +335,8 @@ class WorldEngine:
             new_value = base + stamina // TRAINING_STAMINA
         else:
             remainders = actor.progression.training_remainders
-            new_value, remainder = scaled_training(base, remainders.get(attribute, 0), stamina)
+            new_value, remainder = scaled_training(
+                base, remainders.get(attribute, 0), stamina, exponent=self.training_exponent)
             remainders[attribute] = remainder
         gain = new_value - base
         actor.stamina -= stamina

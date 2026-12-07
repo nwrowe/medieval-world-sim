@@ -175,6 +175,9 @@ def create_schema(game: MultiplayerGame) -> None:
     if game.db.execute("SELECT 1 FROM world_meta WHERE name='scaled_training_after'").fetchone() is None:
         cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
         game.db.execute("INSERT INTO world_meta(name,value) VALUES('scaled_training_after',?)", (str(cutoff).encode(),))
+    if game.db.execute("SELECT 1 FROM world_meta WHERE name='training_060_after'").fetchone() is None:
+        cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('training_060_after',?)", (str(cutoff).encode(),))
     # RNG secrets are never returned to clients or committed to source.
     game.db.execute(
         "INSERT OR IGNORE INTO world_meta(name,value) VALUES('rng_key', ?)",
@@ -215,9 +218,10 @@ def load_world(game: MultiplayerGame) -> None:
     combat_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='combat_rules_after'").fetchone()[0])
     limits_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='combat_limits_after'").fetchone()[0])
     escort_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='caravan_escort_rules_after'").fetchone()[0])
-    from ..content.combat_attributes import activate_attributes
+    from ..content.combat_attributes import activate_attributes, TRAINING_EXPONENT, PREVIOUS_TRAINING_EXPONENT
     attributes_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='combat_attributes_after'").fetchone()[0])
     training_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='scaled_training_after'").fetchone()[0])
+    curve_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='training_060_after'").fetchone()[0])
     game.names = {}
     game.event_times = {}
     # A checkpoint restores the owned world and account projection; replay
@@ -233,6 +237,7 @@ def load_world(game: MultiplayerGame) -> None:
         if seq > attributes_cutoff:
             activate_attributes(game.world)
         game.world.legacy_combat_training = seq <= training_cutoff
+        game.world.training_exponent = PREVIOUS_TRAINING_EXPONENT if seq <= curve_cutoff else TRAINING_EXPONENT
         game.world.caravans.legacy_raid_stakes = seq <= stake_cutoff
         game.world.caravans.legacy_auto_raids = seq <= interactive_cutoff
         game.world.caravans.use_legacy_battle_rules(seq <= combat_cutoff)
@@ -305,6 +310,7 @@ def load_world(game: MultiplayerGame) -> None:
                 game.event_times[event.event_id] = recorded_at
     activate_attributes(game.world)
     game.world.legacy_combat_training = False
+    game.world.training_exponent = TRAINING_EXPONENT
     game.world.caravans.legacy_raid_stakes = False
     game.world.caravans.legacy_auto_raids = False
     game.world.caravans.use_legacy_battle_rules(False)

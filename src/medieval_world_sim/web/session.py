@@ -76,6 +76,7 @@ class GameSession:
         self._attributes_after = 0
         self._attributes_at_start = True
         self._scaled_training_after = 0
+        self._training_060_after = 0
         self.event_times: dict[int, str] = {}
         if self.save_path.exists():
             self._load()
@@ -141,6 +142,7 @@ class GameSession:
             "combat_attributes_after": self._attributes_after,
             "combat_attributes_at_start": self._attributes_at_start,
             "scaled_training_after": self._scaled_training_after,
+            "training_060_after": self._training_060_after,
             "records": self.records,
         }
 
@@ -205,7 +207,7 @@ class GameSession:
             if type(escort_rules) is not int or not 0 <= escort_rules <= len(data["records"]):
                 raise ValueError("Invalid caravan escort cutover")
             self._escort_rules_after = escort_rules
-            from ..content.combat_attributes import activate_attributes
+            from ..content.combat_attributes import activate_attributes, TRAINING_EXPONENT, PREVIOUS_TRAINING_EXPONENT
             self._attributes_after = data.get("combat_attributes_after", len(data["records"]))
             self._attributes_at_start = data.get("combat_attributes_at_start", False)
             if type(self._attributes_after) is not int or not 0 <= self._attributes_after <= len(data["records"]) or type(self._attributes_at_start) is not bool:
@@ -214,8 +216,13 @@ class GameSession:
             if type(training_cutoff) is not int or not 0 <= training_cutoff <= len(data["records"]):
                 raise ValueError("Invalid combat training cutover")
             self._scaled_training_after = training_cutoff
+            curve_cutoff = data.get("training_060_after", len(data["records"]))
+            if type(curve_cutoff) is not int or not training_cutoff <= curve_cutoff <= len(data["records"]):
+                raise ValueError("Invalid combat training exponent cutover")
+            self._training_060_after = curve_cutoff
             for i, record in enumerate(data["records"]):
                 self.world.legacy_combat_training = i < training_cutoff
+                self.world.training_exponent = PREVIOUS_TRAINING_EXPONENT if i < curve_cutoff else TRAINING_EXPONENT
                 if i >= self._attributes_after:
                     activate_attributes(self.world, pending_hero=self._attributes_at_start)
                 self.world.caravans.legacy_raid_stakes = i < cutoff
@@ -226,6 +233,7 @@ class GameSession:
                 self._replay(record)
             activate_attributes(self.world, pending_hero=self._attributes_at_start)
             self.world.legacy_combat_training = False
+            self.world.training_exponent = TRAINING_EXPONENT
             self.world.caravans.legacy_raid_stakes = False
             self.world.caravans.legacy_auto_raids = False
             self.world.caravans.use_legacy_battle_rules(False)
