@@ -328,7 +328,7 @@ export function createCommunityViews(ctx) {
       const tone = source === own ? "dealt" : source || /^Caravan guard \d+/.test(action) ? "taken" : "";
       return action.split(/(\[\[[^\]]+\]\]|Caravan guard \d+|\d+ damage)/g).map(part => {
         const id = /^\[\[([^\]]+)\]\]$/.exec(part)?.[1];
-        if (id) return combatName(id, id === own ? state.name : id.startsWith("npc:war:") ? "Sparring Guard " + id.split(":").at(-1) : undefined, state);
+        if (id) return combatName(id, id === own ? state.name : id === report?.opponent_id && report.pve ? report.opponent_name : id.startsWith("npc:war:") ? "Sparring Guard " + id.split(":").at(-1) : undefined, state);
         if (/^Caravan guard \d+$/.test(part)) return combatName(null, part, state);
         if (tone && /^\d+ damage$/.test(part) && !action.includes("damage absorbed"))
           return '<span class="combat-damage-' + tone + '">' + esc(part) + '</span>';
@@ -398,7 +398,7 @@ export function createCommunityViews(ctx) {
         result.outcome === "opponent_fled" ? "Opponent retreated" : "Retreated"
       ) : "No active duel";
       const opponent = result && (state.users || []).find(u => u.id === result.opponent_id);
-      const text = result?.caravan ? (result.outcome === "won" ?
+      const text = result?.pve ? (result.outcome === "won" ? result.opponent_name + " defeated" + (result.gold ? " · Bounty earned: " + money(result.gold) : "") : result.outcome === "draw" ? (result.draw_reason === "timeout" ? "Time expired." : "Fifteen rounds completed.") : result.outcome === "lost" ? "You were incapacitated." : "You withdrew.") : result?.caravan ? (result.outcome === "won" ?
         "Caravan defeated · " + money(result.gold) + " earned" :
         result.outcome === "draw" ? (result.draw_reason === "timeout" ? "Time expired." : "Round limit reached.") + " The caravan continues. No spoils." :
         result.outcome === "fled" ? "You withdrew from the raid." : "The caravan held the field.") :
@@ -423,9 +423,10 @@ export function createCommunityViews(ctx) {
       const logs = combatLog(result, state, true);
       const finalTarget = result?.caravan ?
         result.targets?.find(t => t.id === result.last_target_id) :
-        opponent;
+        result?.pve ? {id:result.opponent_id,name:result.opponent_name,hp:result.opponent_hp,max_hp:result.opponent_max_hp,mana:result.opponent_mana,max_mana:result.opponent_max_mana} : opponent;
       return heading("", title, text) +
         combatPortraits(state, finalTarget, result?.impacts) +
+        (result?.pve ? button("Return to map", 'data-tab="world"', "secondary") : "") +
         panel("Battle report", result ? result.rounds + " rounds" + (result.xp ? " · " + result.xp + " combat XP" : "") : "", logs);
     }
     const defending = duel.role === "defender";

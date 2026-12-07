@@ -214,6 +214,8 @@ class CombatSystem:
         weapon_id = attacker.equipped.get(weapon_slot)
         # Fists are always available; even an unarmed defender counterattacks.
         base_attack = effective_attack(self.world.gear[weapon_id]) if weapon_id is not None else 3
+        if attacker.id.startswith("pve:"):
+            base_attack = self.world.encounters.spec_for_enemy(attacker.id).attack
         slots = ARMOR_SLOTS if self.legacy_global_armor or region is None else REGION_ARMOR[region] + ("offhand",)
         armor_ids = [defender.equipped.get(slot) for slot in slots]
         attack_bonus, _ = combat_modifiers(attacker)

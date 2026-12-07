@@ -36,6 +36,7 @@ from ..systems.companies import CompanySystem
 from ..systems.market import MarketSystem
 from ..systems.combat import CombatSystem, CombatOutcome
 from ..systems.duels import DuelSystem
+from ..systems.encounters import EncounterSystem
 from ..systems.spells import SpellSystem
 from ..systems.track import TrackSystem
 from ..systems.guilds import GuildSystem, ROLES, MAX_GUILD_MEMBERS
@@ -118,6 +119,7 @@ class WorldEngine:
         self.trades_system = TradeSystem(self)
         self.combat = CombatSystem(self)
         self.duel_system = DuelSystem(self)
+        self.encounters = EncounterSystem(self)
         self.spell_system = SpellSystem(self)
         self.track_system = TrackSystem(self)
         self.guild_system = GuildSystem(self)
@@ -210,6 +212,7 @@ class WorldEngine:
     @property
     def total_gold(self) -> int:
         return (self.crown_gold + self.state.contract_escrow_gold
+                + sum(c[2] for c in self.state.bounties.values())
                 + sum(c.reward for c in self.state.caravan_escorts.values())
                 + sum(c.stake for c in self.state.caravan_raid_orders.values())
                 + sum(a.gold for a in self.actors.values())
@@ -741,6 +744,18 @@ class WorldEngine:
     @atomic_action
     def attack(self, attacker_id: str, defender_id: str) -> CombatOutcome:
         return self.combat.attack(attacker_id, defender_id)
+
+    @atomic_action
+    def accept_bounty(self, actor_id: str, site_id: str) -> dict:
+        return self.encounters.accept(actor_id, site_id)
+
+    @atomic_action
+    def cancel_bounty(self, actor_id: str) -> dict:
+        return self.encounters.cancel(actor_id)
+
+    @atomic_action
+    def start_encounter(self, actor_id: str, site_id: str) -> dict:
+        return self.encounters.start(actor_id, site_id)
 
     @atomic_action
     def start_duel(self, attacker_id: str, defender_id: str) -> dict:

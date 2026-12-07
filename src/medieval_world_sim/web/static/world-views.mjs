@@ -344,14 +344,18 @@ export function createWorldViews(ctx) {
       const symbols=kinds.filter(isLandmark).flatMap(k=>k==="bridge"?
         (approaches.get(tile.i)||[0]).map(angle=>mapSymbol(k,angle)):[mapSymbol(k)]);
       if(kinds.some(k=>!isLandmark(k))) symbols.push(mapSymbol("ruin"));
-      const symbol='<g transform="translate('+cx.toFixed(1)+' '+cy.toFixed(1)+')">'+symbols.join("")+'</g>';
+      const tier = tile.sites.find(s=>s.tier)?.tier;
+      const ring = tier ? '<circle r="8" fill="none" stroke="' + (["","#43a047","#3478c8","#e6a23c","#c73d44"][tier]) + '" stroke-width="2"/>' : "";
+      const bounty = ctx.getState()?.bounties?.active;
+      const target = bounty && bounty.x === x && bounty.y === y ? '<circle r="12" fill="none" stroke="#d8ac4d" stroke-width="2" stroke-dasharray="3 2"/>' : "";
+      const symbol='<g transform="translate('+cx.toFixed(1)+' '+cy.toFixed(1)+')">'+target+ring+symbols.join("")+'</g>';
       return '<g class="survey-site-marker'  + (active ? ' map-destination' : '') +
         '"' + attrs + '><circle cx="' + cx.toFixed(1) + '" cy="' +
         cy.toFixed(1) + '" r="10" fill="transparent" pointer-events="' +
         (active ? 'all' : 'none') + '"/>' +
         symbol + tile.sites.filter(site=>site.kind==="village").map(site=>
           '<text x="'+(cx+7).toFixed(1)+'" y="'+cy.toFixed(1)+'" dominant-baseline="middle" fill="#2d382d" stroke="#e7debb" stroke-width="2" paint-order="stroke" font-family="Georgia,serif" font-size="10">'+esc(site.name)+'</text>').join("") + '<title>' +
-        esc(tile.sites.map(site=>site.name).join(", ")) + '</title></g>';
+        esc(tile.sites.map(site=>site.name+(site.tier ? " · Tier "+site.tier : "")).join(", ")) + '</title></g>';
     }).join("");
     const towns = atlas.towns.map(city=>{
       const [x,y] = hexCenter(city.x, city.y);

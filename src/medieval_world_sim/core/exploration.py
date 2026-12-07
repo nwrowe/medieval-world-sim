@@ -172,7 +172,10 @@ def map_projection(world, actor: entities.Actor) -> dict:
     for site in geography.sites:
         index = site.y * geography.width + site.x
         if index in observed:
-            landmarks.setdefault(index, []).append({"name":site.name,"kind":site.kind})
+            from ..content.encounters import profile
+            spec = profile(world, site) if world.state.combat_attributes_v2 else None
+            landmarks.setdefault(index, []).append({"name":spec.name if spec else site.name,"kind":site.kind,
+                **({"tier": spec.tier} if spec else {})})
     for mark in geography.landmarks:
         index = mark.y * geography.width + mark.x
         if index in observed:

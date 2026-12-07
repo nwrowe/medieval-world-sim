@@ -63,6 +63,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     { id: "job", icon: "▣", title: "Occupation" },
     { id: "mercenary", icon: "⚔", title: "Mercenary Jobs" },
     { id: "training-yard", icon: "⚔", title: "Training Yard" },
+    { id: "bounties", icon: "⚔", title: "Bounty Board" },
     { id: "caravan-contracts", icon: "♞", title: "Caravan Contracts" },
     { id: "church", icon: "✝", title: "Church" },
     { id: "armory", icon: "⚒", title: "Armory", onlyCity: "crownreach" },
@@ -670,7 +671,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       // Action responses already carry full map and University projections.
       mapTravelSettlePending = false;
       universityNeedsRefresh = false;
-      if (body && ["start_duel", "engage_duel", "duel_turn", "caravan_raid_turn", "flee_duel"].includes(body.action)) {
+      if (body && ["start_encounter", "start_duel", "engage_duel", "duel_turn", "caravan_raid_turn", "flee_duel"].includes(body.action)) {
         tab = "duel";
         if (body.action === "engage_duel") duelPreviewTarget = null;
       }
@@ -1222,7 +1223,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       inWilderness ? "Wilderness" :
       location ? location.name : pretty(p.city);
     const renderers = {
-      world: () => renderWorld() + renderWilderness(),
+      world: () => renderWorld() + renderActiveBounty() + renderWilderness(),
+      bounties: renderBounties,
       "caravan-contracts": renderCaravanContracts,
       "training-yard": renderTrainingYard,
       market: () => renderMarket() + renderStalls(),
@@ -1556,6 +1558,25 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     getRoot: () => root, getState: () => state, action, notify,
     confirmAction: requestConfirmation,
   });
+  function renderActiveBounty() {
+    const b = state?.bounties?.active;
+    return '<div data-active-bounty>' + (b ? panel("Active bounty", "",
+      '<div class="wilderness-row"><div><strong>' + esc(b.enemy) + '</strong><p>' +
+      esc(b.name) + ' · (' + b.x + ', ' + b.y + ') · Tier ' + b.tier +
+      ' · ' + money(b.reward) + '</p><p class="small">' + dur(b.remaining_minutes) + ' remaining</p></div>' +
+      button("Cancel", 'data-ui="bounty-cancel"' + disabled(isBusy()), "secondary") + '</div>') : "") + '</div>';
+  }
+  function renderBounties() {
+    const offers = state?.bounties?.offers || [];
+    return '<div data-bounty-board>' + heading("", "Bounty Board", "") + renderActiveBounty() +
+      panel("Local bounties", "", offers.map(b =>
+        '<div class="wilderness-row"><div><strong>' + esc(b.enemy) + '</strong><p>' +
+        esc(b.name) + ' · (' + b.x + ', ' + b.y + ') · <span class="pve-tier pve-tier-' + b.tier +
+        '">Tier ' + b.tier + '</span> · ' + money(b.reward) + '</p></div>' +
+        button("Accept", 'data-ui="bounty-accept" data-site-id="' + esc(b.site_id) + '"' +
+          disabled(!b.available || isBusy()), "gold") + '</div>'
+      ).join("") || '<p>No local bounties available.</p>') + '</div>';
+  }
   function levelUpOverlay() {
     if (!levelCelebration) return "";
     return '<div class="level-overlay" role="dialog" aria-modal="true" ' +
@@ -1658,6 +1679,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         state.economy.job_offers = update.employment_offers;
       if ("active_contract" in update) state.active_contract = update.active_contract;
       if ("tavern" in update) state.tavern = update.tavern;
+      if ("bounties" in update) state.bounties = update.bounties;
+      if ("wilderness" in update) state.wilderness = update.wilderness;
       if ("minute" in update) state.minute = update.minute;
       if ("map_clock" in update) {
         state.map_clock = reconcileMapClock(state.map_clock, update.map_clock, receivedAt);
@@ -1852,6 +1875,20 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         frame.innerHTML = renderCaravanContracts();
         const next = frame.querySelector("[data-city-caravan-contracts]");
         if (next && next.innerHTML !== content.innerHTML) content.innerHTML = next.innerHTML;
+      }
+    }
+    if (!pending) {
+      for (const [selector, draw] of [
+        ["[data-bounty-board]", renderBounties],
+        ["[data-active-bounty]", renderActiveBounty],
+        ["[data-pve-encounter]", null],
+      ]) {
+        const current = root.querySelector(selector);
+        if (!current || current.querySelector(":active")) continue;
+        const frame = document.createElement("div");
+        frame.innerHTML = draw ? draw() : renderWilderness();
+        const next = frame.querySelector(selector);
+        if (next && next.innerHTML !== current.innerHTML) current.innerHTML = next.innerHTML;
       }
     }
     if (tab === "tavern" && !pending) refreshTavern(root);
@@ -2696,6 +2733,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         action("buy_merit_upgrade", { perk: element.dataset.perk }, "Permanent improvement unlocked"); break;
       case "church-heal":
         action("church_heal", {}, "The church restores your health"); break;
+      case "bounty-accept":
+        action("accept_bounty", {site_id: element.dataset.siteId}, "Bounty accepted"); break;
+      case "bounty-cancel":
+        action("cancel_bounty", {}, "Bounty cancelled"); break;
       case "tavern-room": {
         const t = state?.tavern;
         if (!t?.room_available) break;
@@ -3238,7 +3279,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           (surveyChanged && !refreshMapSurvey(map, priorAtlas))) {
         const left = previous?.scrollLeft || 0;
         const top = previous?.scrollTop || 0;
-        content.innerHTML = renderWorld() + renderWilderness();
+        content.innerHTML = renderWorld() + renderActiveBounty() + renderWilderness();
         const updated = content.querySelector(".terrain-map-scroll");
         if (updated) { updated.scrollLeft = left; updated.scrollTop = top; }
       }

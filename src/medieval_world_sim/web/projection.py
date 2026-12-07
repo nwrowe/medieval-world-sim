@@ -71,6 +71,8 @@ def last_duel_projection(w, actor_id, names):
     result = w.state.last_duels.get(actor_id)
     if not result:
         return None
+    if result.get("pve"):
+        names = {**names, result["opponent_id"]: result["opponent_name"]}
     projected = {**result, "report_log": result["log"], "log": _named_duel_log(result["log"], names)}
     if result.get("caravan"):
         if "targets" in result:
@@ -101,6 +103,9 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
     encounter_outcomes = {}
     hex_departures = {}
     public_names = {**npc_names, **human_names, actor_id: name}
+    from ..content.encounters import enemy_id, profile
+    if w.state.combat_attributes_v2:
+        public_names.update({enemy_id(s.id, actor_id): profile(w, s).enemy for s in w.geography.sites if profile(w, s)})
     for event in w.events:
         # A player's Chronicle must never expose another account's private
         # purchases, inventory changes, employment or other action history.
@@ -221,12 +226,14 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
         opponent_id = (duel.defender_id if duel_role == "attacker"
                        else duel.attacker_id)
         foe = w.actors[opponent_id]
+        spec = w.encounters.spec_for_enemy(foe.id)
         active_duel = {
+            **({"pve": True} if spec else {}),
             "opponent_id": foe.id,
-            "opponent_name": npc_names.get(
-                foe.id, human_names.get(foe.id, foe.id)),
+            "opponent_name": public_names.get(foe.id, foe.id),
             "opponent_hp": foe.hp, "opponent_max_hp": foe.max_hp,
-            "opponent_mana": foe.magic.mana, "opponent_max_mana": foe.magic.max_mana,
+            "opponent_mana": 0 if spec and spec.archetype != "mage" else foe.magic.mana,
+            "opponent_max_mana": 0 if spec and spec.archetype != "mage" else foe.magic.max_mana,
             "round": duel.round,
             "impacts": duel_impacts(w, actor_id, foe.id, duel.round),
             "log": _named_duel_log(duel.log, public_names), "report_log": list(duel.log),
@@ -537,6 +544,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
             w.state.church_healed_day.get(actor_id) != now // 1440),
             "used_today": w.state.church_healed_day.get(actor_id) == now // 1440},
         "tavern": w.tavern_system.view(actor_id),
+        "bounties": w.encounters.view(actor_id),
         "track": {"horses": [
             {"id": breed, "name": spec["name"], "price": spec["price"],
              "speed": spec["speed"], "stamina": spec["stamina"],

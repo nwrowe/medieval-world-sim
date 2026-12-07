@@ -26,7 +26,7 @@ HEALTH_EVENTS = {"recovered", "consumed", "church_healed",
                  "tavern_room_rented", "tavern_mead_bought", "mana_restored"}
 RACING_EVENTS = {"horse_purchased", "horse_raced"}
 TRAINING_EVENTS = {"combat_trained"}
-PROGRESSION_EVENTS = {"level_up", "merit_claimed", "merit_upgrade", "combat_attributes_allocated"}
+PROGRESSION_EVENTS = {"bounty_accepted", "bounty_cancelled", "bounty_expired", "bounty_completed", "encounter_finished", "level_up", "merit_claimed", "merit_upgrade", "combat_attributes_allocated"}
 ECONOMY_EVENTS = {"regional_bought", "regional_sold", "gathered",
                   "goods_stored", "goods_retrieved", "goods_discarded",
                    "gear_discarded", "city_contract_started", "city_contract_completed",
@@ -81,6 +81,11 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         return human_names.get(account_id, "Unknown adventurer")
     gear_kind = gear_kinds.get(info.get("gear_id"))
     readable = {
+        "bounty_accepted": f"Bounty accepted: {info.get('name')} · {info.get('reward')}g",
+        "bounty_cancelled": f"Bounty cancelled: {info.get('name')}",
+        "bounty_expired": f"Bounty expired: {info.get('name')}",
+        "bounty_completed": f"Bounty completed: {info.get('name')} · +{info.get('reward')}g",
+        "encounter_finished": f"{info.get('name')} · encounter {info.get('outcome')}",
         "trade_proposed": (
             f"Trade #{info.get('trade_id')}: "
             f"{who(info.get('maker_id'))} offered to {who(info.get('recipient_id'))}: "

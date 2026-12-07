@@ -184,6 +184,9 @@ class TravelSystem:
         for place in (*self.world.geography.settlements,
                       *self.world.geography.sites, *self.world.geography.landmarks):
             if (place.x, place.y) == target:
+                if self.world.state.combat_attributes_v2 and place in self.world.geography.sites:
+                    from ..content.encounters import site_name
+                    return site_name(self.world, place)
                 return place.name
         return f"Hex ({target[0]},{target[1]})"
 
@@ -374,6 +377,8 @@ class TravelSystem:
         regen_start = start_minute
         boundaries.update(record[2] for record in self.world.state.active_contracts.values()
                           if start_minute < record[2] <= end)
+        boundaries.update(record[3] for record in self.world.state.bounties.values()
+                          if start_minute < record[3] <= end)
         for moment in sorted(boundaries):
             self.world.minute = moment
             if moment % 1440 == 0:
@@ -386,6 +391,7 @@ class TravelSystem:
                     for item, rate in spec.deposits.items():
                         self.world.deposits[city][item] = min(DEPOSIT_CAP, self.world.deposits[city][item] + rate)
             self.world.city_contracts.settle(moment)
+            self.world.encounters.settle()
             for a in self.world.actors.values():
                 if a.destination is not None:
                     reveal_travel_progress(self.world, a)
@@ -431,6 +437,7 @@ class TravelSystem:
             if actor.destination is not None:
                 reveal_travel_progress(self.world, actor)
         self.world.curriculum_system.settle(end)
+        self.world.encounters.settle()
         self._regenerate(regen_start, end)
         self.world.caravans.resolve_battle_timeouts()
         self.world.caravans.prune_raids(end)
@@ -447,7 +454,7 @@ class TravelSystem:
         interval = HEALTH_REGEN_MINUTES
         health_ticks = end // interval - start_minute // interval
         for actor in self.world.actors.values():
-            if self.world.caravans.battle_for(actor.id):
+            if actor.id.startswith("pve:") or self.world.caravans.battle_for(actor.id):
                 continue
             until = self.world.state.tavern_room_until.get(actor.id, 0)
             extra_stamina = bonus_ticks(start_minute, end, until, STAMINA_REGEN_MINUTES)

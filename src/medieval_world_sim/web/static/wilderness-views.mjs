@@ -30,6 +30,12 @@ export function createWildernessViews(ctx) {
     }).join("");
     const siteCards = (area.sites || []).map(site => {
       const prior = site.resolved;
+      const e = site.encounter;
+      const encounter = e ? '<div data-pve-encounter class="wilderness-resolution"><strong>' +
+        esc(e.enemy) + '</strong> · <span class="pve-tier pve-tier-' + e.tier + '">Tier ' + e.tier + '</span> ' +
+        (e.cooldown ? '<p class="small">Available in ' + e.cooldown + ' min</p>' :
+        button("Fight", 'data-wilderness="encounter" data-site-id="' + esc(site.id) + '"' +
+          disabled(!e.available || busy || area.stamina < 2), "gold")) + '</div>' : "";
       if (bypassedSite === site.id && !prior) {
         return '<div class="wilderness-site">' +
           '<h4>' + esc(site.name) + '</h4>' +
@@ -58,9 +64,9 @@ export function createWildernessViews(ctx) {
           'type="button" data-wilderness="bypass" data-site-id="' +
           esc(site.id) + '"', "ghost") : "";
       return '<div class="wilderness-site"><div class="section-kicker">' +
-        esc(pretty(site.kind)) + ' · Danger ' + site.danger + '/10</div>' +
+        esc(pretty(site.kind)) + (e ? "" : ' · Danger ' + site.danger + "/10") + "</div>" +
         '<h4>' + esc(site.name) + '</h4><p>' + esc(site.clue) + '</p>' +
-        result +
+        encounter + result +
         (actions ? '<div class="wilderness-buttons">' + actions + '</div>' : "") +
         '<p class="small">One investigation per character. Any failed attempt ' +
         'still consumes stamina; exploring deeper can cause minor injuries.</p>' +
@@ -86,6 +92,10 @@ export function createWildernessViews(ctx) {
       return true;
     }
     if (isBusy()) return true;
+    if (kind === "encounter") {
+      ctx.action("start_encounter", {site_id:siteId}, null);
+      return true;
+    }
     if (kind === "gather") {
       const quantity = Number(element.dataset.quantity);
       const item = element.dataset.item;

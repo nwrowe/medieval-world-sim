@@ -310,6 +310,17 @@ def validate_world(world: WorldEngine) -> None:
                 or not 0 <= record[1] <= world.minute // 1440):
             raise AssertionError("Invalid wilderness stock balance")
     site_ids = {site.id for site in world.geography.sites}
+    for aid, (city, site_id, reward, expires) in world.state.bounties.items():
+        if (aid not in world.actors or world.actors[aid].kind != "human" or city not in world.cities
+                or site_id not in site_ids or type(reward) is not int or reward <= 0 or expires <= world.minute):
+            raise AssertionError("Invalid bounty contract")
+    for (aid, site_id), until in world.state.pve_cooldowns.items():
+        if aid not in world.actors or site_id not in site_ids or type(until) is not int or until < 0:
+            raise AssertionError("Invalid encounter cooldown")
+    for aid, actor in world.actors.items():
+        if aid.startswith("pve:") and (actor.kind != "npc" or actor.gold or actor.gear_ids or actor.inventory
+                or not any(d.defender_id == aid for d in world.state.duels.values())):
+            raise AssertionError("Orphaned encounter enemy")
     for actor_id, attempts in world.state.site_attempts.items():
         if actor_id not in world.actors or type(attempts) is not dict:
             raise AssertionError("Invalid wilderness actor record")

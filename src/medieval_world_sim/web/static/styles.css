@@ -1812,3 +1812,9 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
   .combat-training-row { grid-template-columns: 1fr auto; gap: .5rem; }
   .combat-training-row > div { grid-column: 1 / -1; }
 }
+
+.pve-tier { font-weight: 600; }
+.pve-tier-1 { color: #389343; }
+.pve-tier-2 { color: #438bd6; }
+.pve-tier-3 { color: #bc841c; }
+.pve-tier-4 { color: #d95359; }

@@ -191,8 +191,10 @@ class WildernessSystem:
                 village = {"id": site.id, "name": site.name}
                 continue
             prior = history.get(site.id)
+            encounter = self.world.encounters.view_site(actor_id, site) if self.world.state.combat_attributes_v2 else None
             sites.append({
-                "id": site.id, "name": site.name, "kind": site.kind,
+                **({"encounter": encounter} if encounter else {}),
+                "id": site.id, "name": encounter["name"] if encounter else site.name, "kind": site.kind,
                 "clue": site.clue, "danger": site.danger,
                 "resolved": ({"approach": prior[0], "success": prior[1],
                               "item": prior[2], "quantity": prior[3],

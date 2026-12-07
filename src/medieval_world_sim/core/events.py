@@ -3,6 +3,11 @@
 No persistent event store or replay executor exists yet.
 """
 EVENT_FIELDS = {
+    "bounty_accepted": ["actor_id", "site_id", "name", "reward"],
+    "bounty_cancelled": ["actor_id", "site_id", "name", "reward"],
+    "bounty_expired": ["actor_id", "site_id", "name", "reward"],
+    "bounty_completed": ["actor_id", "site_id", "name", "reward"],
+    "encounter_finished": ["actor_id", "site_id", "name", "outcome", "reward"],
     "gear_created": [
         "holder_id",
         "gear_id",

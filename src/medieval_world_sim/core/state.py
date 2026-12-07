@@ -50,6 +50,8 @@ class WorldState:
     # Per-hex replenishing physical stock; (tile index, good) -> (remaining, day).
     wilderness_stock: dict[tuple[int, str], tuple[int, int]] = field(default_factory=dict)
     # One immutable decision per site per actor; no refresh/retry rerolls.
+    bounties: dict[str, tuple[str, str, int, int]] = field(default_factory=dict)
+    pve_cooldowns: dict[tuple[str, str], int] = field(default_factory=dict)
     site_attempts: dict[str, dict[str, tuple[str, bool, str, int, int]]] = field(default_factory=dict)
     tavern_last_room: dict[str, int] = field(default_factory=dict)
     tavern_room_until: dict[str, int] = field(default_factory=dict)

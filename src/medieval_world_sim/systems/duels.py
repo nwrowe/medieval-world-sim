@@ -72,7 +72,15 @@ class DuelSystem:
         gold = 0
         war_honor_attacker = 0
         war_honor_defender = 0
-        if duel.war_id is not None:
+        pve = duel.defender_id.startswith("pve:")
+        if pve:
+            if outcome in ("won", "lost"):
+                loser.hp = 0
+                if outcome == "lost":
+                    loser.defeated_until = w.minute + DEFEAT_RECOVERY_MINUTES
+                w._emit("duel_finished", winner.id, loser.id, 0, DEFEAT_RECOVERY_MINUTES if outcome == "lost" else 0)
+            gold = w.encounters.finish(duel, outcome)
+        elif duel.war_id is not None:
             if outcome in ("won", "lost", "fled", "opponent_fled"):
                 # A war loss routes a fighter; no ordinary hospital or gold theft.
                 actual_winner = (w.actors[duel.defender_id] if outcome == "fled"
@@ -114,6 +122,12 @@ class DuelSystem:
                   "gold": gold, "xp": xp, "rounds": duel.round, "log": list(duel.log),
                   "role": "attacker", "war_id": duel.war_id,
                   "war_honor": war_honor_attacker}
+        if pve:
+            enemy = w.actors[duel.defender_id]
+            spec = w.encounters.spec_for_enemy(enemy.id)
+            result.update(pve=True, opponent_name=spec.enemy, opponent_hp=enemy.hp,
+                          opponent_max_hp=enemy.max_hp, opponent_mana=enemy.magic.mana if spec.archetype == "mage" else 0,
+                          opponent_max_mana=enemy.magic.max_mana if spec.archetype == "mage" else 0)
         if draw_reason:
             result["draw_reason"] = draw_reason
         w.state.last_duels[duel.attacker_id] = result
@@ -129,6 +143,8 @@ class DuelSystem:
                 **({"draw_reason": draw_reason} if draw_reason else {}),
             }
         del w.state.duels[duel.attacker_id]
+        if pve:
+            del w.actors[duel.defender_id]
         return result
 
     def draw(self, duel, reason):
@@ -224,7 +240,11 @@ class DuelSystem:
             label = w.gear[gear_id].kind if gear_id is not None else "fists"
             hp_before = attacker.hp
             counter_region = w.combat.region_for(defender, attacker, duel.round)
-            retaliation, counter_critical = w.combat.duel_strike(defender, attacker, defense_slot, region=counter_region)
+            counter = w.encounters.counter(defender, attacker, counter_region)
+            if counter is not None:
+                retaliation, counter_critical, label = counter
+            else:
+                retaliation, counter_critical = w.combat.duel_strike(defender, attacker, defense_slot, region=counter_region)
             blocked = min(retaliation, protection + duel.pending_ward)
             retaliation -= blocked
             attacker.hp = max(0, hp_before - retaliation)
@@ -301,7 +321,11 @@ class DuelSystem:
         label = w.gear[gear_id].kind if gear_id is not None else "fists"
         before_hp = fleeing.hp
         region = w.combat.region_for(pursuer, fleeing, duel.round)
-        damage, critical = w.combat.duel_strike(pursuer, fleeing, slot, region=region)
+        counter = w.encounters.counter(pursuer, fleeing, region)
+        if counter is not None:
+            damage, critical, label = counter
+        else:
+            damage, critical = w.combat.duel_strike(pursuer, fleeing, slot, region=region)
         impacts.append(physical_impact(pursuer, fleeing, duel.round, before_hp - fleeing.hp, critical, region=region))
         if not attacker_fleeing and fleeing.hp < before_hp:
             defender_hits.append({"damage": before_hp - fleeing.hp,
