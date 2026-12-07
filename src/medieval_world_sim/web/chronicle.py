@@ -106,6 +106,7 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         "caravan_escort_failed": (
             "Caravan escort failed · " + ("defeated in battle" if info.get("reason") == "defeated"
                                        else "rendezvous interrupted by raid" if info.get("reason") == "raid interrupted rendezvous"
+                                       else "missed departure" if info.get("reason") == "missed departure"
                                        else "convoy destroyed") + " · payment forfeited"),
         "caravan_defensive_hit": f"Caravan defense · {info.get('strike', {}).get('damage', 0)} damage taken",
         "caravan_raid_move": f"Caravan raid · Round {info.get('round')} · {info.get('move')}",

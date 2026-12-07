@@ -236,7 +236,7 @@ class TravelSystem:
         return self.plan_hex_journey(actor, target)[0]
 
     def ensure_available(self, actor, *, allow_travel=False):
-        if self.world.caravans.battle_for(actor.id):
+        if self.world.caravans.battle_for(actor.id) or ((contract := self.world.state.caravan_escorts.get(actor.id)) and contract.phase == "fighting"):
             raise ActionError("Finish the caravan battle before traveling")
         if actor.destination is not None and not allow_travel:
             raise ActionError("Stop or finish your current journey first")
@@ -297,7 +297,7 @@ class TravelSystem:
         return self._start(actor, (town.x, town.y), destination)
 
     def stop(self, actor_id):
-        if actor_id in self.world.state.caravan_escorts:
+        if (contract := self.world.state.caravan_escorts.get(actor_id)) and contract.phase != "reserved":
             return self.world.caravans.abandon(actor_id)
         if actor_id in self.world.state.caravan_raid_orders:
             return self.world.caravans.abandon_player_raid(actor_id)
@@ -413,6 +413,9 @@ class TravelSystem:
                     a.travel.route_durations = ()
                     a.travel.route_revealed_index = 0
                     a.travel.hex_target = None
+            if not self.world.caravans.legacy_escort_rules and any(c.phase == "reserved" and c.join_minute == moment for c in self.world.state.caravan_escorts.values()):
+                self._regenerate(regen_start, moment)
+                regen_start = moment
             self.world.caravans.settle(moment)
             if moment in raid_moments or moment in player_raid_moments:
                 # Recover only up to the battle, then apply its damage and

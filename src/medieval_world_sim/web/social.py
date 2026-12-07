@@ -148,7 +148,7 @@ def social_view(game: MultiplayerGame, actor_id: str,
             "health_next_sim_seconds": projection["player"]["health_next_sim_seconds"],
             "stamina_next_sim_seconds": projection["player"]["stamina_next_sim_seconds"],
             "mana_next_sim_seconds": projection["player"]["mana_next_sim_seconds"],
-            "destination": ("caravan" if actor.destination is not None and (actor.id in game.world.state.caravan_escorts or actor.id in game.world.state.caravan_raid_orders) else actor.destination),
+            "destination": ("caravan" if actor.destination is not None and ((actor.id in game.world.state.caravan_escorts and game.world.state.caravan_escorts[actor.id].phase != "reserved") or actor.id in game.world.state.caravan_raid_orders) else actor.destination),
             "arrival_minute": actor.arrival_minute,
             "hex_target": list(actor.travel.hex_target) if actor.travel.hex_target is not None else None,
             "cooldowns": {

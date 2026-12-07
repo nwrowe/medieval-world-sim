@@ -171,6 +171,37 @@ class PlayerRaidTests(unittest.TestCase):
         self.assertIsNotNone(w.actors["d"].defeated_until)
         self.assertEqual(w.total_gold,total)
 
+    def test_incapacitated_passenger_is_excluded_from_player_raid_and_resumes_travel(self):
+        w,c = self.setup_world()
+        w.escort_caravan("d",c["id"])
+        w.raid_caravan("a",c["id"])
+        escort = w.state.caravan_escorts["d"]
+        moment = w.state.caravan_raid_orders["a"].join_minute
+        if escort.join_minute < moment:
+            w.advance(escort.join_minute)
+        else:
+            # Both commitments rendezvous on the same boundary; set the
+            # injury immediately after the escort boards but before combat.
+            original = w.caravans._attach
+            def attach(actor, contract):
+                original(actor, contract)
+                if actor.id == "d":
+                    actor.hp = 1
+                    actor.defeated_until = w.minute + 60
+            w.caravans._attach = attach
+        if w.state.caravan_escorts["d"].phase == "escorting":
+            w.actors["d"].hp = 1
+            w.actors["d"].defeated_until = w.minute + 60
+        w.advance(moment - w.minute)
+        battle = w.state.caravan_battles[c["id"]]
+        self.assertNotIn("d",battle["defenders"])
+        self.assertEqual(w.state.caravan_escorts["d"].phase,"fighting")
+        self.assertIsNone(w.caravans.battle_for("d"))
+        w.caravans.finish_draw(battle,"timeout")
+        self.assertEqual(w.state.caravan_escorts["d"].phase,"escorting")
+        self.assertFalse(w.caravans.can_defend(w.actors["d"]))
+        w.assert_invariants()
+
     def test_interactive_raid_stops_and_resumes_caravan(self):
         w,c = self.setup_world()
         gold = w.total_gold

@@ -72,6 +72,7 @@ class GameSession:
         self._interactive_raids_after = 0
         self._combat_rules_after = 0
         self._combat_limits_after = 0
+        self._escort_rules_after = 0
         self.event_times: dict[int, str] = {}
         if self.save_path.exists():
             self._load()
@@ -131,6 +132,7 @@ class GameSession:
             "caravan_interactive_after": self._interactive_raids_after,
             "combat_rules_after": self._combat_rules_after,
             "combat_limits_after": self._combat_limits_after,
+            "caravan_escort_rules_after": self._escort_rules_after,
             "records": self.records,
         }
 
@@ -191,16 +193,22 @@ class GameSession:
             if type(limits) is not int or not 0 <= limits <= len(data["records"]):
                 raise ValueError("Invalid combat limits cutover")
             self._combat_limits_after = limits
+            escort_rules = data.get("caravan_escort_rules_after", len(data["records"]))
+            if type(escort_rules) is not int or not 0 <= escort_rules <= len(data["records"]):
+                raise ValueError("Invalid caravan escort cutover")
+            self._escort_rules_after = escort_rules
             for i, record in enumerate(data["records"]):
                 self.world.caravans.legacy_raid_stakes = i < cutoff
                 self.world.caravans.legacy_auto_raids = i < interactive
                 self.world.caravans.use_legacy_battle_rules(i < combat)
                 self.world.combat.legacy_combat_limits = i < limits
+                self.world.caravans.legacy_escort_rules = i < escort_rules
                 self._replay(record)
             self.world.caravans.legacy_raid_stakes = False
             self.world.caravans.legacy_auto_raids = False
             self.world.caravans.use_legacy_battle_rules(False)
             self.world.combat.legacy_combat_limits = False
+            self.world.caravans.legacy_escort_rules = False
             self.world.combat.command_time = None
             self.world.assert_invariants()
             self.records = data["records"]

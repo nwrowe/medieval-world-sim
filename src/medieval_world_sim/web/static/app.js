@@ -62,6 +62,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     { id: "companies", icon: "⚒", title: "Companies", onlyCity: "crownreach" },
     { id: "job", icon: "▣", title: "Occupation" },
     { id: "mercenary", icon: "⚔", title: "Mercenary Jobs" },
+    { id: "caravan-contracts", icon: "♞", title: "Caravan Contracts" },
     { id: "church", icon: "✝", title: "Church" },
     { id: "armory", icon: "⚒", title: "Armory", onlyCity: "crownreach" },
     { id: "harbor", icon: "⚓", title: "Harbor", onlyCity: "crownreach" },
@@ -307,6 +308,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function timerEndMs(simSeconds) {
     if (!secureWorldClock || !state || state.next_world_tick_seconds == null)
       return 0;
+    // Use the raw authoritative map clock, not its smoothed prediction.
+    const clock = state.map_clock;
+    if (clock && clock.minute === state.minute) {
+      return Date.now() + (simSeconds / 60) * clock.tick_ms - clock.elapsed_ms - Math.max(0, performance.now() - clock.receivedAt);
+    }
     // Use one wall-clock deadline anchored to the authoritative snapshot.
     // Never subtract elapsed time once here and again while rebuilding chips.
     const secondsPerMinute = state.dev_travel_seconds ? 1 : 60;
@@ -331,12 +337,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       const seconds = Number(item.dataset.timerEnd) > 0 ?
         (Number(item.dataset.timerEnd) - Date.now()) / 1000 :
         Number(item.dataset.timerFixed);
-      const remaining = fullCountdown(seconds);
+      const waitingForServer = ["hospital", "caravan-contract"].includes(item.dataset.activityKey);
+      const displaySeconds = waitingForServer ? Math.max(1, seconds) : seconds;
+      const remaining = fullCountdown(displaySeconds);
       item.dataset.hoverText = item.dataset.timerLabel + remaining;
       const readout = item.querySelector("[data-timer-display]");
       if (readout) readout.textContent = remaining;
-      if (readout && ["university", "hospital"].includes(item.dataset.activityKey))
-        readout.textContent = compactWallTime(seconds);
+      if (readout && ["university", "hospital", "caravan-contract"].includes(item.dataset.activityKey))
+        readout.textContent = compactWallTime(displaySeconds);
       if (seconds <= 0 && item.dataset.activityKey === "civic-shift") {
         item.remove();
         if (state) state.active_contract = null;
@@ -1090,8 +1098,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       timerAttrs("Incapacitated · ", hospitalMinutes * 60) +
       ' aria-label="Incapacitated">' +
       '<span aria-hidden="true">✚</span><strong data-timer-display>' +
-      compactWallTime(timerSeconds(hospitalMinutes * 60)) +
+      compactWallTime(Math.max(1, timerSeconds(hospitalMinutes * 60))) +
       '</strong></button>' : "";
+    const reservation = state.world_map?.escort;
+    const contractMinutes = reservation?.phase === "reserved" ? Math.max(0, reservation.join_minute - state.minute) : 0;
+    const caravanContract = contractMinutes > 0 ?
+      '<button class="cooldown-chip activity-clickable" type="button" data-activity-key="caravan-contract" data-ui="activity-caravan-contract"' +
+      timerAttrs("Caravan departure · ", contractMinutes * 60) + ' aria-label="Caravan departure"><span aria-hidden="true">♞</span><strong data-timer-display>' +
+      compactWallTime(Math.max(1, timerSeconds(contractMinutes * 60))) + '</strong></button>' : "";
     const defenderAlert = defendant && defendant.role === "defender" &&
       defendant.attack_started ?
       '<button class="cooldown-chip activity-clickable activity-combat" type="button" ' +
@@ -1129,7 +1143,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<span aria-hidden="true">⚑</span><strong>' +
       (guildWar.status === "live" ? 'War live' : 'War scheduled') +
       '</strong></button>' : "";
-    return items + room + shift + meritAlert + warActivity + letters + trade + travel + university + hospital + defenderAlert;
+    return items + room + shift + meritAlert + warActivity + letters + trade + travel + university + hospital + caravanContract + defenderAlert;
   }
   function navButton(entry, className = "") {
     const locked = combatNavigationLocked();
@@ -1141,18 +1155,26 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<span class="nav-icon" aria-hidden="true">' + navGlyph(entry) + '</span>' +
       '<span>' + esc(entry.title) + '</span></button>';
   }
+  function renderCaravanContracts() {
+    const c = state.world_map?.escort;
+    const reserved = c?.phase === "reserved";
+    const active = reserved ? '<div class="map-hotlist-row"><span><strong>' + esc(c.name) + ' · Tier ' + esc(c.tier) + '</strong><small>' + esc(c.origin) + ' → ' + esc(c.destination) + ' · ' + esc(c.reward) + 'g on delivery · Departs in ' + '<span' + timerAttrs("", (c.join_minute - state.minute) * 60) + '>' + '<span data-timer-display>' + fullCountdown(timerSeconds((c.join_minute - state.minute) * 60)) + '</span></span></small></span>' + button("Cancel contract", 'data-ui="caravan-abandon"', "secondary") + '</div>' : "";
+    const rows = renderCaravanDepartures();
+    return heading("", "Caravan Contracts", "") + '<div class="map-hotlist-rows" data-city-caravan-contracts>' + active + (rows || (!active ? '<p>No departures available.</p>' : "")) + '</div>';
+  }
   function shell() {
     const p = (combatPresentation || state).player;
     const location = (state.cities || []).find(c => c.id === p.city);
     const goalCity = (state.cities || []).find(c => c.id === p.destination);
     const inWilderness = Boolean(state.world_map?.in_wilderness);
-    const place = state.world_map?.escort ? (state.world_map.escort.phase === "escorting" ? "Escorting caravan" : "Caravan rendezvous") : p.destination ?
+    const place = state.world_map?.escort && state.world_map.escort.phase !== "reserved" ? (state.world_map.escort.phase === "escorting" ? "Escorting caravan" : "Caravan rendezvous") : p.destination ?
       (p.hex_target ? "Exploring the wilderness" :
         "En route to " + (goalCity ? goalCity.name : pretty(p.destination))) :
       inWilderness ? "Wilderness" :
       location ? location.name : pretty(p.city);
     const renderers = {
       world: () => renderWorld() + renderWilderness(),
+      "caravan-contracts": renderCaravanContracts,
       market: () => renderMarket() + renderStalls(),
       magic: renderMagic, home: renderHome,
       companies: renderCompanies, job: renderEmployment, letters: renderLetters,
@@ -1646,6 +1668,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         Object.assign(state.player, update.player_status);
         if (travelJustArrived(wasTraveling, state.player.destination))
           mapTravelSettlePending = true;
+        if (!wasTraveling && state.world_map?.escort?.phase === "escorting" && state.player.destination) {
+          mapTravelSettlePending = true;
+          if (tab === "caravan-contracts") { tab = "world"; render(); }
+        }
       }
       if (chatOpen) markChannelRead(chatChannelKey);
       refreshLiveSurfaces();
@@ -1761,6 +1787,21 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     // Pushed clock ticks also change the health, stamina and mana values.
     const p = (combatPresentation || state).player;
     refreshPlayerMarkerStatus();
+    const toolbar = root.querySelector(".map-journey-slot");
+    const incapacitated = String(state.player.hp <= 0 || state.player.defeated_until != null);
+    if (toolbar && toolbar.dataset.incapacitated !== incapacitated) {
+      toolbar.dataset.incapacitated = incapacitated;
+      toolbar.innerHTML = renderJourneyControls();
+    }
+    if (tab === "caravan-contracts" && !pending && !root.querySelector("[data-city-caravan-contracts] :active")) {
+      const content = root.querySelector("[data-city-caravan-contracts]");
+      if (content) {
+        const frame = document.createElement("div");
+        frame.innerHTML = renderCaravanContracts();
+        const next = frame.querySelector("[data-city-caravan-contracts]");
+        if (next && next.innerHTML !== content.innerHTML) content.innerHTML = next.innerHTML;
+      }
+    }
     for (const [kind, label, value, maximum, next] of [
       ["health", "Life", p.hp, p.max_hp, p.health_next_sim_seconds],
       ["stamina", "Stamina", p.stamina, p.max_stamina, p.stamina_next_sim_seconds],
@@ -2593,6 +2634,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         tab = "trade"; render(); break;
       case "activity-duel":
         tab = "duel"; render(); break;
+      case "activity-caravan-contract":
+        tab = "caravan-contracts"; render(); break;
       case "activity-hospital":
         tab = "character"; render(); break;
       case "activity-letters":
@@ -2662,9 +2705,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       case "caravan-abandon":
         if (!pending && state.world_map?.escort) {
           requestConfirmation({
-            title:"Abandon caravan escort?",
-            description:"You will stop at your current location and forfeit the delivery payment.",
-            button:"Abandon escort",command:"abandon_escort",params:{},success:"Escort abandoned"
+            title:state.world_map.escort.phase === "reserved" ? "Cancel caravan contract?" : "Abandon caravan escort?",
+            description:state.world_map.escort.phase === "reserved" ? "" : "You will stop at your current location and forfeit the delivery payment.",
+            button:state.world_map.escort.phase === "reserved" ? "Cancel contract" : "Abandon escort",command:"abandon_escort",params:{},success:"Escort abandoned"
           });
         }
         break;

@@ -1657,7 +1657,7 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 }
 .survey-caravan:focus { outline:none; }
 .survey-caravan:is(:hover,:focus-visible,[aria-pressed="true"]) .map-caravan-symbol rect {
-  stroke:#fff3c1; stroke-width:1.9;
+  stroke-width:2.2;
 }
 .caravan-inspector-slot {
   position:absolute; left:12px; bottom:12px; z-index:2;
@@ -1791,3 +1791,9 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
 .combat-timer span[data-expired="true"] {color:#db4646}
 .terrain-atlas .survey-player.incapacitated {pointer-events:visiblePainted;cursor:help}
 .survey-player.incapacitated .map-player-pin {fill:#dc4444;stroke:#651e25}
+
+/* Strength tiers are shown on the wagon outline, not its cargo artwork. */
+.survey-caravan[data-tier="1"] .map-caravan-outline { stroke: #75e68a; }
+.survey-caravan[data-tier="2"] .map-caravan-outline { stroke: #74baff; }
+.survey-caravan[data-tier="3"] .map-caravan-outline { stroke: #ffbe57; }
+.survey-caravan[data-tier="4"] .map-caravan-outline { stroke: #ff6969; }

@@ -105,6 +105,7 @@ class CaravanSystem(PlayerRaidMixin):
         self.legacy_raid_stakes = False
         self.legacy_auto_raids = False
         self.legacy_timed_battles = False
+        self.legacy_escort_rules = False
         # A private realm key salts raid schedules and swings in multiplayer.
         # Standalone simulations retain deterministic seed-based fixtures.
         self.raid_key = b""
@@ -425,6 +426,7 @@ class CaravanSystem(PlayerRaidMixin):
         return {"id": c.trip_id, "name": trip.name, "tier": trip.tier,
                 "phase": phase, "reward": c.reward,
                 "destination": self._city_name(actor, c.destination),
+                "origin": self._city_name(actor, c.origin),
                 "rendezvous": list(c.rendezvous), "join_minute": c.join_minute,
                 "arrival_minute": c.arrival_minute, "walk_end": c.walk_end}
 
@@ -439,6 +441,7 @@ class CaravanSystem(PlayerRaidMixin):
         seen = nearby_indices(world.geography, *current_hex(world, actor),
                               sight_radius(world, actor)) & actor.explored_hexes
         trip = next((t for t in self.active_trips() if t.id == caravan_id), None)
+        scheduled = trip is None and not self.legacy_escort_rules
         if trip:
             point, _, _ = trip.position(now)
             if point[1] * world.geography.width + point[0] not in seen:
@@ -461,11 +464,12 @@ class CaravanSystem(PlayerRaidMixin):
         point = tuple(plan["target"])
         reward = plan["reward"]
         walk_end = now+plan["walk_minutes"]
-        self._approach(actor, point, meet, walk_end)
+        if not scheduled:
+            self._approach(actor, point, meet, walk_end)
         world.cities[trip.lane.origin].gold -= reward
         world.state.caravan_escorts[actor.id] = EscortContract(
             trip.id, trip.lane.origin, trip.lane.destination, trip.departure_minute,
-            point, meet, walk_end, trip.arrival_minute, reward, "pending")
+            point, meet, walk_end, trip.arrival_minute, reward, "reserved" if scheduled else "pending")
         self._remember_side(actor.id, trip, "escort")
         world._emit("caravan_escort_accepted", actor.id, trip.id, reward, meet)
         if meet == now:
@@ -548,9 +552,10 @@ class CaravanSystem(PlayerRaidMixin):
         if not c:
             raise ActionError("No caravan escort to abandon")
         actor = world._actor(actor_id)
-        if actor.destination is not None:
-            world.travel._stop(actor_id)
-        actor.travel.paused_city = actor.travel.paused_target = None
+        if c.phase != "reserved":
+            if actor.destination is not None:
+                world.travel._stop(actor_id)
+            actor.travel.paused_city = actor.travel.paused_target = None
         self._remember_side(actor_id,self._trip_for(c),"escort")
         del world.state.caravan_escorts[actor_id]
         world.cities[c.origin].gold += c.reward
@@ -573,9 +578,10 @@ class CaravanSystem(PlayerRaidMixin):
         world = self.world
         c = world.state.caravan_escorts.pop(actor_id)
         actor = world.actors[actor_id]
-        if actor.destination is not None:
-            world.travel._stop(actor_id)
-        actor.travel.paused_city = actor.travel.paused_target = None
+        if c.phase != "reserved":
+            if actor.destination is not None:
+                world.travel._stop(actor_id)
+            actor.travel.paused_city = actor.travel.paused_target = None
         world.cities[c.origin].gold += c.reward
         world._emit("caravan_escort_failed", actor_id, c.trip_id, reason)
 
@@ -593,7 +599,8 @@ class CaravanSystem(PlayerRaidMixin):
         for trip, assignments in sorted(groups.items(), key=lambda item: item[0].id):
             if trip.id in world.state.caravan_raid_results or trip.id in world.state.caravan_player_raid_results or trip.id in world.state.caravan_battles:
                 continue
-            players = [world.actors[actor_id] for actor_id, c in assignments if c.phase == "escorting"]
+            players = [world.actors[actor_id] for actor_id, c in assignments if c.phase == "escorting"
+                       and (self.legacy_escort_rules or self.can_defend(world.actors[actor_id]))]
             result = resolve_skirmish(world, trip, players)
             world.state.caravan_raid_results[trip.id] = (trip.arrival_minute, result.guards, result.survived)
             for actor in players:
@@ -605,20 +612,30 @@ class CaravanSystem(PlayerRaidMixin):
                             *((result.log,) if minute > self.defense_epoch else ()))
                 if defeated:
                     actor.defeated_until = minute + DEFEAT_RECOVERY_MINUTES
-                    self._fail(actor.id, "defeated")
+                    if self.legacy_escort_rules or not result.survived:
+                        self._fail(actor.id, "defeated")
                 elif not result.survived:
                     self._fail(actor.id, "destroyed")
             if not result.survived:
                 self._cancel_raid_party(trip.id,"destroyed")
                 for actor_id, c in assignments:
-                    if c.phase == "pending":
+                    if actor_id in world.state.caravan_escorts:
                         self._fail(actor_id, "destroyed")
+
+    @staticmethod
+    def can_defend(actor):
+        return actor.hp > 0 and actor.defeated_until is None
 
     def settle(self, minute):
         world = self.world
         for actor_id, c in sorted(tuple(world.state.caravan_escorts.items())):
             actor = world.actors[actor_id]
-            if c.phase == "pending" and c.join_minute == minute:
+            if c.phase == "reserved" and c.join_minute == minute:
+                if actor.city == c.origin and actor.wilderness_hex is None and actor.destination is None and self._eligible_at_join(actor):
+                    self._attach(actor, c)
+                else:
+                    self._fail(actor_id, "missed departure")
+            elif c.phase == "pending" and c.join_minute == minute:
                 self._attach(actor, c)
             elif c.phase == "escorting" and c.arrival_minute == minute:
                 if actor.destination is not None or actor.city != c.destination or actor.wilderness_hex is not None:
@@ -658,8 +675,8 @@ class CaravanSystem(PlayerRaidMixin):
         for actor_id, c in self.world.state.caravan_escorts.items():
             actor = self.world.actors.get(actor_id)
             if (not actor or not isinstance(c, EscortContract) or actor.kind != "human"
-                    or c.phase not in ("pending", "escorting", "fighting") or type(c.reward) is not int
-                    or c.reward <= 0 or (actor.destination is None) != (c.phase == "fighting")
+                    or c.phase not in ("reserved", "pending", "escorting", "fighting") or type(c.reward) is not int
+                    or c.reward <= 0 or (c.phase != "reserved" and (actor.destination is None) != (c.phase == "fighting"))
                     or c.arrival_minute <= self.world.minute or c.walk_end > c.join_minute
                     or c.join_minute >= c.arrival_minute):
                 raise AssertionError("Invalid caravan commitment")
@@ -671,7 +688,10 @@ class CaravanSystem(PlayerRaidMixin):
                     or not trip.departure_minute <= c.join_minute
                     or trip.position(c.join_minute)[0] != c.rendezvous):
                 raise AssertionError("Invalid caravan contract schedule")
-            if c.phase == "pending":
+            if c.phase == "reserved":
+                if c.join_minute <= self.world.minute or c.join_minute != c.departure:
+                    raise AssertionError("Invalid scheduled escort")
+            elif c.phase == "pending":
                 if (c.join_minute <= self.world.minute or actor.arrival_minute != c.join_minute
                         or not actor.travel.route_hexes or actor.travel.route_hexes[-1] != c.rendezvous):
                     raise AssertionError("Invalid rendezvous journey")

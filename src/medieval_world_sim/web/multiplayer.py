@@ -316,9 +316,13 @@ class MultiplayerGame:
         return not self.dev_fast_forward or self.dev_travel_seconds
 
     def _active_journey_end(self) -> int | None:
-        return max((actor.arrival_minute for actor_id, actor in self.world.actors.items()
-                    if actor_id in self.names and actor.arrival_minute is not None),
-                   default=None)
+        ends = [end for actor_id, actor in self.world.actors.items()
+                if actor_id in self.names
+                for end in (actor.arrival_minute, actor.defeated_until)
+                if end is not None]
+        ends.extend(c.join_minute for c in self.world.state.caravan_escorts.values()
+                    if c.phase == "reserved")
+        return max(ends, default=None)
 
     def _tick_combat_clock(self, now: int) -> None:
         # This clock stays live even in manual world-time playtests.

@@ -859,7 +859,8 @@ class WorldEngine:
                     and action not in ("duel_turn", "flee_duel",
                                        "send_chat", "create_chat_room")):
                 raise ActionError("Finish your current duel first")
-            if (self.caravans.battle_for(principal_id) and
+            escort = self.state.caravan_escorts.get(principal_id)
+            if ((self.caravans.battle_for(principal_id) or (escort and escort.phase == "fighting")) and
                     action not in ("caravan_raid_turn", "flee_duel", "send_chat", "create_chat_room")):
                 raise ActionError("Finish the caravan battle first")
             previous_id = self._current_action_id

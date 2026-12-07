@@ -123,7 +123,7 @@ class CaravanRaidTests(unittest.TestCase):
         self.assertEqual(w.total_gold, total)
         self.assertNotIn(trip.id, w.state.caravan_raid_results)
 
-    def test_defeat_forfeits_only_one_escort_fee_on_successful_defense(self):
+    def test_incapacitated_escort_stays_with_successfully_defended_caravan(self):
         w = self.world("hero", "peer")
         trip, dep = self.start(w, ("hero", "peer"))
         moment = w.caravans.raid_minute(trip)
@@ -135,10 +135,13 @@ class CaravanRaidTests(unittest.TestCase):
         with patch("medieval_world_sim.systems.caravans.resolve_skirmish", side_effect=defense):
             w.advance(moment)
         self.assertIn(trip, w.caravans.active_trips())
-        self.assertNotIn("hero", w.state.caravan_escorts)
+        self.assertIn("hero", w.state.caravan_escorts)
         self.assertIn("peer", w.state.caravan_escorts)
+        self.assertFalse(w.caravans.can_defend(w.actors["hero"]))
+        self.assertEqual(current_hex(w, w.actors["hero"]), trip.position(moment)[0])
+        self.assertTrue(w.merit_system.earned("hero", "caravan_protect_1"))
         w.advance(trip.arrival_minute - moment)
-        self.assertEqual(w.actors["hero"].gold, 100)
+        self.assertEqual(w.actors["hero"].gold, 100+dep["escort"]["reward"])
         self.assertEqual(w.actors["peer"].gold, 100+dep["escort"]["reward"])
         self.assertEqual(w.state.caravan_escorts, {})
 

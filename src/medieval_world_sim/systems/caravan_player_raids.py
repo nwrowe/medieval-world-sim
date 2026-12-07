@@ -201,14 +201,15 @@ class PlayerRaidMixin:
             if not survived or trip_id in state.caravan_player_raid_results:
                 self._cancel_raid_party(trip_id,"unavailable")
                 continue
-            defenders = [w.actors[aid] for aid,c in sorted(state.caravan_escorts.items())
-                         if c.trip_id==trip_id and c.phase=="escorting"]
+            passengers = [w.actors[aid] for aid,c in sorted(state.caravan_escorts.items())
+                          if c.trip_id==trip_id and c.phase=="escorting"]
+            defenders = [d for d in passengers if self.legacy_escort_rules or self.can_defend(d)]
             attackers = []
             for aid,c in orders:
                 a = w.actors[aid]
                 if (a.destination is not None or a.hp<=0 or a.defeated_until is not None or
                         current_hex(w,a)!=trip.position(minute)[0] or
-                        self._allied(aid,[d.id for d in defenders])):
+                        self._allied(aid,[d.id for d in passengers])):
                     self.abandon_player_raid(aid,"unavailable")
                 else:
                     attackers.append(a)
@@ -287,7 +288,7 @@ class PlayerRaidMixin:
                     *((result.log, True, a.id in withdrawn, draw_reason) if interactive and draw_reason else (result.log, True, a.id in withdrawn) if interactive else (result.log,) if minute > self.defense_epoch else ()))
             if defeated:
                 a.defeated_until = minute+DEFEAT_RECOVERY_MINUTES
-            if side=="escort" and (defeated or not result.survived):
+            if side=="escort" and (not result.survived or (defeated and self.legacy_escort_rules)):
                 self._fail(a.id,"defeated" if defeated else "destroyed")
         if not result.survived:
             for aid,c in list(state.caravan_escorts.items()):
@@ -521,10 +522,9 @@ class PlayerRaidMixin:
         self._settle_battle(trip, attackers, defenders, battle["guards_before"], result,
                             battle["attack_power"],battle["npc_power"],battle["defense_power"],
                             battle["repeated"],interactive=True,withdrawn=battle["withdrawn"],draw_reason=draw_reason)
-        for d in defenders:
-            c = state.caravan_escorts.get(d.id)
-            if c is not None:
-                self._resume_escort(d,c,trip)
+        for aid, c in list(state.caravan_escorts.items()):
+            if c.trip_id == trip_id and c.phase == "fighting":
+                self._resume_escort(w.actors[aid],c,trip)
         for a in attackers:
             if a.id in battle["withdrawn"]:
                 continue

@@ -73,7 +73,7 @@ class EscortTests(unittest.TestCase):
         treasury=w.cities[CAPITAL].gold
         for actor_id in list(w.actors)[:dep["slots"]]:
             rec=w.escort_caravan(actor_id,trip_id)
-            self.assertEqual(rec["phase"],"waiting")
+            self.assertEqual(rec["phase"],"reserved")
         last=list(w.actors)[-1]
         with self.assertRaisesRegex(ActionError,"slots"):
             w.escort_caravan(last,trip_id)
@@ -90,6 +90,39 @@ class EscortTests(unittest.TestCase):
         self.assertEqual(w.actors[last].gold,100+dep["escort"]["reward"])
         self.assertEqual(w.state.caravan_escorts,{})
         w.assert_invariants()
+
+    def test_reservation_leaves_player_free_to_travel_and_missed_departure_does_not_stop_trip(self):
+        w = self.world()
+        w.caravans.raid_epoch = 10**9
+        hero = w.actors["hero"]
+        dep = w.caravans.upcoming(hero)[-1]
+        treasury = w.cities[hero.city].gold
+        w.escort_caravan(hero.id, dep["id"])
+        self.assertIsNone(hero.destination)
+        trip = w.caravans._trip_for(w.state.caravan_escorts[hero.id])
+        w.explore_hex(hero.id, *trip.lane.path[1])
+        w.stop_travel(hero.id)
+        self.assertEqual(w.caravans.assignment(hero)["phase"], "reserved")
+        w.explore_hex(hero.id, *trip.lane.path[1])
+        w.advance(dep["departure_in"])
+        self.assertIsNone(w.caravans.assignment(hero))
+        self.assertEqual(w.cities[trip.lane.origin].gold, treasury)
+        self.assertTrue(any(e.kind == "caravan_escort_failed" and e.data["reason"] == "missed departure" for e in w.events))
+        self.assertEqual(current_hex(w, hero), trip.lane.path[1])
+
+    def test_reservation_can_depart_after_returning_to_city(self):
+        w = self.world()
+        w.caravans.raid_epoch = 10**9
+        hero = w.actors["hero"]
+        dep = w.caravans.upcoming(hero)[-1]
+        w.escort_caravan(hero.id, dep["id"])
+        trip = w.caravans._trip_for(w.state.caravan_escorts[hero.id])
+        w.explore_hex(hero.id, *trip.lane.path[1])
+        w.advance(hero.arrival_minute - w.minute)
+        w.explore_hex(hero.id, *trip.lane.path[0])
+        w.advance(hero.arrival_minute - w.minute)
+        w.advance(dep["departure_minute"] - w.minute)
+        self.assertEqual(w.caravans.assignment(hero)["phase"], "escorting")
 
     def test_mid_escort_stop_does_not_leave_hidden_resume_route(self):
         w=self.world()
@@ -153,7 +186,7 @@ class EscortTests(unittest.TestCase):
             # Deal with action result idempotently through the durable journal.
             self.assertEqual(game.action(actor,"escort_caravan",{"caravan_id":dep["id"]},"escort-1"),rec)
             view=game.snapshot(actor)["world_map"]["escort"]
-            self.assertEqual(view["phase"],"waiting")
+            self.assertEqual(view["phase"],"reserved")
             self.assertTrue(any(row[0]=="escrow" and row[1]=="caravan:"+dep["id"]
                                 for row in ledger.current_rows(game.world)))
             game.create_checkpoint()

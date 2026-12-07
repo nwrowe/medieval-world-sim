@@ -164,7 +164,7 @@ function mapSymbol(kind, angle=0) {
   if(kind==="ford") return '<circle class="map-ford" r="2.6" fill="#ead8b0" stroke="#47606a" stroke-width="1.1"/>';
   if(kind==="village") return '<circle r="5" fill="#d6b26c" stroke="#483a2d" stroke-width="1.3"/>';
   if(kind==="city") return '<circle r="8.5" fill="#d6b26c" stroke="#483a2d" stroke-width="1.5"/>';
-  if(kind==="caravan") return '<g class="map-caravan-symbol" transform="translate(0 9)"><path d="M0 -9V-5" stroke="#f4dfb2" stroke-width="1.3"/><rect x="-9" y="-6" width="18" height="13" rx="3" fill="#304d43" stroke="#f1d195" stroke-width="1.1"/><path d="M-6 1V-2Q-6 -5 0 -5Q6 -5 6 -2V1Z" fill="#eee0b9" stroke="#604e30" stroke-width=".65"/><path d="M-7 1H7V3H-7Z" fill="#c5a36b" stroke="#614f31" stroke-width=".65"/><circle cx="-4" cy="4" r="1.9" fill="#443c2c" stroke="#e5c58a" stroke-width=".8"/><circle cx="4" cy="4" r="1.9" fill="#443c2c" stroke="#e5c58a" stroke-width=".8"/></g>';
+  if(kind==="caravan") return '<g class="map-caravan-symbol" transform="translate(0 9)"><path d="M0 -9V-5" stroke="#f4dfb2" stroke-width="1.3"/><rect class="map-caravan-outline" x="-9" y="-6" width="18" height="13" rx="3" fill="#304d43" stroke="#f1d195" stroke-width="1.6"/><path d="M-6 1V-2Q-6 -5 0 -5Q6 -5 6 -2V1Z" fill="#eee0b9" stroke="#604e30" stroke-width=".65"/><path d="M-7 1H7V3H-7Z" fill="#c5a36b" stroke="#614f31" stroke-width=".65"/><circle cx="-4" cy="4" r="1.9" fill="#443c2c" stroke="#e5c58a" stroke-width=".8"/><circle cx="4" cy="4" r="1.9" fill="#443c2c" stroke="#e5c58a" stroke-width=".8"/></g>';
   if(kind==="player") return '<path class="map-player-pin" d="M0 0 C-2.3-3.1-5.5-5.6-5.5-9 A5.5 5.5 0 0 1 5.5-9 C5.5-5.6 2.3-3.1 0 0Z" fill="#f6d77e" stroke="#263b34" stroke-width="1.25" stroke-linejoin="round"/><circle cy="-9" r="2.25" fill="#304b40" stroke="#fff1c4" stroke-width=".7"/>';
   if(kind in landmarkColors) return '<circle class="map-landmark-'+kind+'" r="3.6" fill="'+landmarkColors[kind]+'" stroke="#fff1d7" stroke-width="1.2"/>';
   return '<path class="map-ruin" d="M0 -4.5L4.5 0 0 4.5 -4.5 0Z" fill="#633c55" stroke="#f5e6cf" stroke-width="1.1"/>';
@@ -182,7 +182,7 @@ function cartographicLegend(atlas) {
     key("Lake landing",mapSymbol("lake_landing"))+key("Harbor",mapSymbol("harbor"))+
     key("Mountain pass",mapSymbol("mountain_pass"))+
     key("Bridge",'<rect x="-11" y="-5" width="22" height="10" rx="2" fill="#9ecbd5"/>'+mapSymbol("bridge"))+
-    key("Ford",mapSymbol("ford"))+key("Caravan",'<g transform="translate(0 -7)">'+mapSymbol("caravan")+'</g>',"map-key-caravan")+key("Your location",'<g transform="translate(0 2)">'+mapSymbol("player")+'</g>')+
+    key("Ford",mapSymbol("ford"))+[1,2,3,4].map(t=>key("Tier "+t+ " caravan",'<g class="survey-caravan" data-tier="'+t+'" transform="translate(0 -7)">'+mapSymbol("caravan")+'</g>',"map-key-caravan")).join("")+key("Your location",'<g transform="translate(0 2)">'+mapSymbol("player")+'</g>')+
     '</div><div class="map-key-exploration">'+
     key("In sight",swatch("#9ebd78"))+key("Explored · out of sight",swatch("#4d6158"))+key("Uncharted",swatch("#959c96"))+
     '<span class="map-explored"><strong>Explored: '+Number(atlas.explored_percent).toFixed(1)+'%</strong></span>'+
@@ -236,7 +236,7 @@ export function createWorldViews(ctx) {
     return caravans.map(caravan => {
       const label = caravan.name + " · Tier " + caravan.tier + " · " + caravan.guards + " guards";
       return '<g class="survey-caravan" data-ui="caravan-inspect" data-caravan-id="' +
-        esc(caravan.id) + '" transform="' + mapMarkerTransform(caravan) +
+        esc(caravan.id) + '" data-tier="' + esc(caravan.tier) + '" transform="' + mapMarkerTransform(caravan) +
         '" role="button" tabindex="0" aria-label="' + esc(label) + '" aria-pressed="' +
         (selected === caravan.id) + '"><rect x="-12" y="-5" width="24" height="24" fill="transparent" pointer-events="all"/>' + mapSymbol("caravan") +
         '<title>' + esc(label) + '</title></g>';
@@ -373,7 +373,7 @@ export function createWorldViews(ctx) {
     const selectedTown = !selectedHex && atlas.towns.find(t=>t.id===ctx.getTravelIntent?.());
     const activeTarget = !state.player.destination ? (selectedHex || selectedTown) :
       atlas.raid ? {x:atlas.raid.rendezvous[0],y:atlas.raid.rendezvous[1]} :
-      atlas.escort && atlas.escort.phase !== "escorting" ?
+      atlas.escort && !["escorting", "reserved"].includes(atlas.escort.phase) ?
         {x:atlas.escort.rendezvous[0],y:atlas.escort.rendezvous[1]} : null;
     const outline = activeTarget && (state.player.destination ||
       nearbySteps.has(activeTarget.y * atlas.width + activeTarget.x)) ?
@@ -424,7 +424,7 @@ export function createWorldViews(ctx) {
       mapSymbol("player")+'<title>' + (ctx.getState().player.hp <= 0 || ctx.getState().player.defeated_until > ctx.getState().minute ? 'Incapacitated' : 'Your current position') + '</title></g></svg>';
     return '<section class="terrain-atlas" aria-label="Oathmere exploration map">' +
       '<div class="terrain-map-toolbar">' +
-      '<div class="map-journey-slot" aria-label="Journey controls" data-escort-phase="'+
+      '<div class="map-journey-slot" aria-label="Journey controls" data-incapacitated="'+(ctx.getState().player.hp <= 0 || ctx.getState().player.defeated_until != null)+'" data-escort-phase="'+
       esc(atlas.raid ? atlas.raid.id+":"+atlas.raid.phase+":"+atlas.raid.members :
       atlas.escort ? atlas.escort.id+":"+atlas.escort.phase+":"+atlas.escort.destination : "")+'">'+journey+'</div>' +
       '<div class="map-zoom-controls">' +
@@ -514,7 +514,7 @@ export function createWorldViews(ctx) {
       esc(c.name)+' · Tier '+esc(c.tier)+'</strong><small>'+
       esc(c.destination)+' · Departs in '+esc(travelTime(c.departure_in))+
       ' · '+esc(c.slots)+' slots'+(c.escort?' · '+esc(c.escort.reward)+'g on delivery':'')+
-      '</small></span>'+button("Reserve escort",
+      '</small></span>'+button("Accept",
       'data-ui="caravan-escort" data-caravan-id="'+esc(c.id)+'"'+
         disabled(!c.escort || isBusy()),"secondary")+'</div>').join("");
   }
@@ -535,16 +535,17 @@ export function createWorldViews(ctx) {
         '</div></section>';
     }
     if (escort?.phase === "fighting") {
-      return '<section class="journey"><div class="journey-summary"><div class="journey-status"><span>Defending</span><h3>' +
+      return '<section class="journey"><div class="journey-summary"><div class="journey-status"><span>'+(state.player.hp <= 0 || state.player.defeated_until != null ? "Incapacitated" : "Defending")+'</span><h3>' +
         esc(escort.name) + '</h3></div></div></section>';
     }
-    if (escort) {
+    if (escort && escort.phase !== "reserved") {
       const traveling = escort.phase === "escorting";
       const milestone=traveling?escort.arrival_minute:escort.join_minute;
       const remaining=Math.max(0,milestone-state.minute);
       const duration=traveling?escort.arrival_minute-escort.join_minute:
         Math.max(1,state.world_map.journey?.duration || remaining);
-      const label=traveling?"Escorting":escort.phase==="waiting"?"Waiting for":"Intercepting";
+      const incapacitated=state.player.hp <= 0 || state.player.defeated_until != null;
+      const label=traveling?(incapacitated?"Escorting · Incapacitated":"Escorting"):escort.phase==="waiting"?"Waiting for":"Intercepting";
       return '<section class="journey"><div class="journey-summary">'+
         '<div class="journey-status"><span>'+label+'</span><h3>'+esc(escort.name)+'</h3></div>'+
         '<progress class="meter journey-progress" aria-label="Escort progress" value="'+
@@ -575,6 +576,7 @@ export function createWorldViews(ctx) {
       // needs a way to advance time. Live realm and accelerated trips do not.
       (!ctx.getSecureWorldClock() ? button("Advance time", 'data-ui="advance" data-minutes="' +
         remaining + '"' + disabled(pending), "secondary") : "") + '</div></section>' :
+      defeated ? '<section class="journey"><div class="journey-summary"><h3>Incapacitated</h3></div></section>' :
       route?.paused ? '<section class="journey"><div class="journey-summary">' +
         '<div class="journey-status"><span>Journey paused</span> <h3>' + esc(route.label) + '</h3></div>' +
         '<p>Stopped at your last completed location.</p></div><div class="travel-confirm-actions">' +
@@ -582,8 +584,6 @@ export function createWorldViews(ctx) {
         button("Resume journey", 'data-ui="travel-resume"' +
           disabled(isBusy() || !route.reachable || p.cargo > p.cargo_limit), "gold") +
         '</div></section>' :
-      defeated ? '<section class="journey"><div class="journey-summary"><h3>Recovering</h3>' +
-        '<p>Rest until you have recovered before traveling.</p></div></section>' :
       '<section class="journey"><div class="journey-summary"><h3>Ready to travel</h3>' +
         '<p>Select a destination on the map.</p></div></section>';
     // The controls occupy one permanent toolbar slot in every travel state.
@@ -605,8 +605,7 @@ export function createWorldViews(ctx) {
     const departures=renderCaravanDepartures();
     return heading("", "Map", "") + worldMap(renderJourneyControls()) +
       '<div class="caravan-battle-report-slot">'+renderCaravanBattle()+'</div>'+
-      '<details class="map-hotlist caravan-departures"'+(departures?'':' hidden')+'><summary>Caravan departures</summary>'+
-      '<p class="small">Reserve a slot at your current settlement, or intercept a caravan already on the road. Escorts automatically defend against NPC and player ambushes using their equipment, without spending stamina or mana.</p>'+
+      '<details class="map-hotlist caravan-departures"'+(departures?'':' hidden')+'><summary>Caravan contracts</summary>'+
       '<div class="map-hotlist-rows" data-caravan-departures>'+departures+'</div></details>'+
 
       discoveredCityHotlist() +
