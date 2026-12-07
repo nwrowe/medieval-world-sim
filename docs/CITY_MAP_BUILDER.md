@@ -109,3 +109,20 @@ and crates around an open fountain square. Gate towers fly pennants.
 The optional scenery kind `garden` reserves small open spaces from
 residential infill and plants trees without overlapping roads or walls;
 it can be selected in the builder.
+
+
+### Harbor and event grounds (fourth art pass)
+
+Piers have thick pegged planks, timber piles with cut end grain, bracing,
+waterline ripples and dock cargo. Single-masted vessels have clinker hull
+strakes, inset deck planking, rigging, rudders, pennants and curved sewn sails.
+Choose `rig: "square"` or `rig: "lateen"` in the ship's editor properties.
+
+The Track service is represented by an open stone amphitheater (kind
+`amphitheater`) with two curved banks of five seating tiers, masonry
+retaining walls, stair aisles and open end entrances. Legacy `track` kind
+layouts also render as amphitheaters. This only changes the map artwork;
+the existing Track service ID, page and gameplay remain unchanged.
+
+Crownreach's view box is shorter, the title has no subtitle, and the sea
+label is set away from the vessels.

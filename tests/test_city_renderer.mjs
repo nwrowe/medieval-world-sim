@@ -50,6 +50,24 @@ assert.ok(svg.includes('data-terrain-relief="shaded-heightfield"'));
 for(const detail of ["church-nave-and-steeple","university-quadrangle","market-stalls"])assert.ok(svg.includes('data-landmark-detail="'+detail+'"'));
 assert.ok(!svg.includes('data-city-object="harbor-warehouse"'));
 assert.ok((svg.match(/data-city-object="(?:cathedral-close|hill-grove|market-green|west-green)-\d+"/g)||[]).length>=8);
+assert.ok(svg.includes('data-landmark-detail="stone-amphitheater"'));
+assert.ok(svg.includes('data-city-service="track"'),"arena preserves existing Track service");
+for(let tier=1;tier<=5;tier++)assert.equal((svg.match(new RegExp('data-arena-tier="'+tier+'"','g'))||[]).length,44,"two curved seating banks");
+assert.equal((svg.match(/data-harbor-detail="planked-pier"/g)||[]).length,3);
+assert.equal((svg.match(/data-harbor-detail="sailing-ship"/g)||[]).length,4);
+assert.equal((svg.match(/data-ship-rig="square"/g)||[]).length,3);
+assert.equal((svg.match(/data-ship-rig="lateen"/g)||[]).length,1);
+assert.doesNotMatch(svg,/>MERCHANT QUARTER<|>The Crown of the Western Sea</);
+assert.deepEqual(CROWNREACH.camera.view,[0,0,1200,750]);
+const waterLabel=CROWNREACH.labels.find(l=>l.id==="western-sea"),[labelX,labelY]=p.project([waterLabel.x,waterLabel.y,0]);
+for(const boat of CROWNREACH.extras.filter(e=>e.kind==="ship")){
+  const angle=boat.angle*Math.PI/180,boatCorners=[];
+  for(const x of [-boat.w*.65,boat.w*.65])for(const y of [-boat.d,boat.d])for(const z of [0,boat.h+4]){
+    boatCorners.push(p.project([boat.x+x*Math.cos(angle)-y*Math.sin(angle),boat.y+x*Math.sin(angle)+y*Math.cos(angle),z]));
+  }
+  const minX=Math.min(...boatCorners.map(v=>v[0])),maxX=Math.max(...boatCorners.map(v=>v[0])),minY=Math.min(...boatCorners.map(v=>v[1])),maxY=Math.max(...boatCorners.map(v=>v[1]));
+  assert.ok(labelX+70<minX||labelX-70>maxX||labelY+3<minY||labelY-19>maxY,"sea label stays off the boats");
+}
 const university=CROWNREACH.landmarks.find(l=>l.id==="university");
 assert.ok(university.w<=55,"narrow university leaves the gate road clear");
 function segmentClearance(p,lines){
@@ -83,6 +101,8 @@ const invalid=clone(CROWNREACH);invalid.landmarks[0].roof='" onclick="alert(1)';
 assert.throws(()=>validateLayout(invalid),/Invalid building/);
 const badMaterial=clone(CROWNREACH);badMaterial.landmarks[0].roofMaterial="asphalt";
 assert.throws(()=>validateLayout(badMaterial),/Invalid building/);
+const invalidRig=clone(CROWNREACH);invalidRig.extras.find(e=>e.kind==="ship").rig="invalid";
+assert.throws(()=>validateLayout(invalidRig),/Invalid building/);
 const badPalette=clone(CROWNREACH);badPalette.palette.thatch=[];
 assert.throws(()=>validateLayout(badPalette),/material palette/);
 const dupe=clone(CROWNREACH);dupe.landmarks[0].service=dupe.landmarks[1].service;

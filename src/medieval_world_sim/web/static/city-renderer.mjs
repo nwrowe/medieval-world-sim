@@ -380,6 +380,232 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
     const t=local(b),vs=rect(b).map(v=>t(...v));
     return gpoly(vs.map(v=>v.slice(0,2)),color,shade(color,.7),.65);
   }
+  function timberBox(q,x,y,z,w,d,h,color="#a1875d"){
+    const a=[q(x-w/2,y-d/2,z),q(x+w/2,y-d/2,z),q(x+w/2,y+d/2,z),q(x-w/2,y+d/2,z)],
+      top=a.map(v=>raised(v,h));
+    let out="";
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;if(project(a[j])[0]>=project(a[i])[0])continue;
+      const c=shade(color,i%2?.79:.91);
+      out+=poly([a[i],a[j],top[j],top[i]],c,ink,.5);
+      const grain=[];
+      for(let k=1;k<3;k++)grain.push([lerp(a[i],top[i],k/3),lerp(a[j],top[j],k/3)]);
+      out+=strokes(grain,shade(c,.62),.36,.75);
+    }
+    return out+poly(top,shade(color,1.13),ink,.55)+line([lerp(top[0],top[1],.5),lerp(top[3],top[2],.5)],shade(color,.68),.4);
+  }
+  function timberPole(q,x,y,z0,z1,r,color="#88704b",cap=true){
+    if(z1<=z0)return "";
+    const ring=z=>Array.from({length:8},(_,i)=>q(x+r*Math.cos(i*Math.PI/4),y+r*Math.sin(i*Math.PI/4),z));
+    const a=ring(z0),top=ring(z1);let out="";
+    for(let i=0;i<8;i++){
+      const j=(i+1)%8;if(project(a[j])[0]>=project(a[i])[0])continue;
+      out+=poly([a[i],a[j],top[j],top[i]],shade(color,.84+(i%4)*.065),ink,.38)+line([lerp(a[i],a[j],.5),lerp(top[i],top[j],.5)],shade(color,1.3),.34);
+    }
+    if(cap)out+=poly(top,shade(color,1.26),ink,.45)+poly(top.map(v=>lerp(v,q(x,y,z1),.43)),"none",shade(color,.72),.34);
+    return out;
+  }
+  function barrel(q,x,y,z,r=2.6,h=4.5){
+    const ring=(k,zz)=>Array.from({length:10},(_,i)=>q(x+r*k*Math.cos(i*Math.PI/5),y+r*k*Math.sin(i*Math.PI/5),z+zz));
+    const foot=ring(.76,0),belly=ring(1,h*.5),top=ring(.79,h);
+    let out="";
+    for(let i=0;i<10;i++){
+      const j=(i+1)%10;if(project(foot[j])[0]>=project(foot[i])[0])continue;
+      const k=shade("#a98859",.83+(i%4)*.08);
+      out+=poly([foot[i],foot[j],belly[j],belly[i]],k,ink,.35)+poly([belly[i],belly[j],top[j],top[i]],k,ink,.35);
+      for(const level of [.27,.73]){
+        const u=level<.5?lerp(foot[i],belly[i],level*2):lerp(belly[i],top[i],(level-.5)*2),
+              v=level<.5?lerp(foot[j],belly[j],level*2):lerp(belly[j],top[j],(level-.5)*2);
+        out+=line([u,v],"#615744",.75);
+      }
+    }
+    return out+poly(top,"#bd9f68",ink,.5)+line([q(x-r*.65,y,z+h),q(x+r*.65,y,z+h)],"#795f42",.4);
+  }
+  function amphitheater(b){
+    const t=local(b),w=b.w,d=b.d,h=b.h,stone=safeColor(b.wall||p.stone),rx=w/2,ry=d/2;
+    const ring=(s,z)=>Array.from({length:72},(_,i)=>t(rx*s*Math.cos(i*Math.PI/36),ry*s*Math.sin(i*Math.PI/36),z));
+    const at=(s,a,z)=>t(rx*s*Math.cos(a),ry*s*Math.sin(a),z);
+    // Flat sand arena for races, contests or public events. Two curved
+    // banks rise around it, with broad entrances along the long axis.
+    let out=poly(ring(1.035,.05),"#a39b73","none",0,'opacity=".56"')
+      +poly(ring(.98,.14),"#b39c74",ink,.8)
+      +poly(ring(.59,.24),"#c4aa7c","#9b805b",.8);
+    const rnd=random(hash(b.id)+23),grit=[];
+    for(let i=0;i<125;i++){
+      const x=(rnd()-.5)*w*.57,y=(rnd()-.5)*d*.57;
+      if((x/(rx*.56))**2+(y/(ry*.56))**2<1)grit.push([t(x,y,.27),t(x+.9+rnd(),y+.15,.27)]);
+    }
+    out+=strokes(grit,"#9b835d",.37,.45);
+    const faces=[],count=5,rows=22,lo=.59,hi=1.0;
+    const elevation=rad(layout.camera.elevation),angle=rad(layout.camera.angle);
+    const depth=vs=>vs.reduce((n,[x,y,z])=>n+(x*Math.sin(angle)+y*Math.cos(angle))*Math.cos(elevation)+z*Math.sin(elevation),0)/vs.length;
+    const addFace=(vs,markup)=>faces.push({depth:depth(vs),markup});
+    const front=(a,c)=>project(c)[0]<project(a)[0];
+    for(const start of [.44,Math.PI+.44]){
+      const finish=start+Math.PI-.88;
+      for(let k=0;k<rows;k++){
+        const a=start+(finish-start)*k/rows,c=start+(finish-start)*(k+1)/rows,aisle=k===6||k===15;
+        for(let r=0;r<count;r++){
+          const inner=lo+(hi-lo)*r/count,outer=lo+(hi-lo)*(r+1)/count,z=h*(r+1)/count,prev=h*r/count;
+          const A=at(inner,a,z),B=at(inner,c,z),C=at(outer,c,z),D=at(outer,a,z),floor=shade(stone,aisle?1.22:1.08+(k%3)*.021);
+          // Inner vertical risers face the arena. Their horizontal stone
+          // joints and the radial seams on treads read as cut seating blocks.
+          const baseA=at(inner,a,prev),baseB=at(inner,c,prev);
+          if(front(baseB,baseA)){
+            const col=shade(stone,.78);
+            addFace([baseA,baseB,B,A],poly([baseA,baseB,B,A],col,ink,.45)+masonry(baseA,baseB,A,B,col,{rowHeight:2.5,block:5}));
+          }
+          let detail=poly([A,B,C,D],floor,shade(stone,.65),.48,'data-arena-tier="'+(r+1)+'"');
+          if(aisle)detail+=line([lerp(A,D,.49),lerp(B,C,.49)],shade(stone,.69),.5);
+          else{
+            detail+=line([lerp(A,D,.18),lerp(B,C,.18)],shade(stone,1.35),.52)
+              +line([lerp(A,B,.5),lerp(D,C,.5)],shade(stone,.75),.32);
+          }
+          addFace([A,B,C,D],detail);
+          if(k===0||k===rows-1){
+            const v=k===0?a:c,F=at(inner,v,0),G=at(outer,v,0),P=at(inner,v,z),Q=at(outer,v,z),col=shade(stone,.86);
+            addFace([F,G,Q,P],poly([F,G,Q,P],col,ink,.5)+masonry(F,G,P,Q,col,{rowHeight:3.5,block:6}));
+          }
+        }
+        // Retaining wall on the outside of the bank, supporting the highest
+        // seats, with masonry courses and a raised stone coping.
+        const A=at(hi,a,0),B=at(hi,c,0),C=at(hi,c,h),D=at(hi,a,h);
+        if(front(A,B)){
+          const col=shade(stone,.82);
+          addFace([A,B,C,D],poly([A,B,C,D],col,ink,.55)+masonry(A,B,D,C,col,{rowHeight:3.6,block:7}));
+        }
+        const topA=at(hi,a,h+2.4),topB=at(hi,c,h+2.4),insideA=at(.97,a,h+2.4),insideB=at(.97,c,h+2.4);
+        addFace([D,C,topB,topA],poly([D,C,topB,topA],shade(stone,.93),ink,.45)+poly([topA,topB,insideB,insideA],shade(stone,1.2),ink,.45));
+      }
+    }
+    out+=faces.sort((a,b)=>a.depth-b.depth).map(v=>v.markup).join("");
+    // Two entrances remain open, with broad stone thresholds and capped
+    // piers; neither seating bank interrupts the arena floor.
+    for(const sign of [-1,1]){
+      const x=sign*rx*.82;
+      out+=poly([t(x-4,-ry*.23,.2),t(x+4,-ry*.23,.2),t(x+4,ry*.23,.2),t(x-4,ry*.23,.2)],"#c6b699",ink,.55);
+      for(const y of [-ry*.34,ry*.34]){
+        const a=[t(x-2.2,y-2.2),t(x+2.2,y-2.2),t(x+2.2,y+2.2),t(x-2.2,y+2.2)],top=a.map(v=>raised(v,4.8));
+        for(let i=0;i<4;i++){
+          const j=(i+1)%4;if(!front(a[i],a[j]))continue;
+          const color=shade(stone,i%2?.84:.96);
+          out+=poly([a[i],a[j],top[j],top[i]],color,ink,.5)+masonry(a[i],a[j],top[i],top[j],color,{rowHeight:2.2,block:4});
+        }
+        out+=poly([t(x-2.65,y-2.65,5),t(x+2.65,y-2.65,5),t(x+2.65,y+2.65,5),t(x-2.65,y+2.65,5)],shade(stone,1.18),ink,.6);
+      }
+    }
+    return '<g data-landmark-detail="stone-amphitheater">'+out+'</g>';
+  }
+  function pier(b){
+    const q=local(b,0),w=b.w,d=b.d,h=b.h,wood="#9d8258",rnd=random(hash(b.id)+layout.seed);
+    let out="",piles=[];
+    const n=Math.max(2,Math.round(w/17));
+    for(let i=0;i<=n;i++)for(const y of [-d/2+1,d/2-1]){
+      const x=-w/2+2+(w-4)*i/n,world=q(x,y,0),wet=!inPolygon(world.slice(0,2),layout.land);
+      piles.push({x,y,wet});
+      if(wet){
+        const ring=Array.from({length:17},(_,k)=>q(x+3*Math.cos(k*Math.PI/8),y+2.2*Math.sin(k*Math.PI/8),.06));
+        out+=line(ring,"#c6c8ab",.65,'opacity=".56"');
+      }
+    }
+    // Braces and supporting beams sit below the top decking.
+    for(const sign of [-1,1]){
+      const y=sign*(d/2-1.1);
+      for(let i=0;i<n;i++){
+        const x=-w/2+2+(w-4)*i/n,x2=x+(w-4)/n;
+        out+=line([q(x,y,.7),q(x2,y,h-1.6)],"#72573b",1.65)+line([q(x,y,h-1.6),q(x2,y,h-1.6)],"#624b34",2.5);
+      }
+    }
+    for(const {x,y} of piles)out+=timberPole(q,x,y,0,h+2.4,1.7,wood);
+    out+=timberBox(q,0,0,h-1.7,w,d,1.7,"#a99065");
+    // Individual transverse boards with staggered seams, grain, pegged
+    // ends and occasional splits/knots. No repeated line-only decking.
+    const boards=Math.max(5,Math.round(w/3.6)),grain=[],splits=[];
+    for(let i=0;i<boards;i++){
+      const a=-w/2+i*w/boards,c=-w/2+(i+1)*w/boards,color=shade("#b6a074",.91+rnd()*.2);
+      out+=poly([q(a,-d/2,h+.04),q(c,-d/2,h+.04),q(c,d/2,h+.04),q(a,d/2,h+.04)],color,"#786247",.43);
+      for(let j=0;j<2;j++){
+        const x=a+(c-a)*(.22+j*.46),y=-d/2+1+rnd()*2;
+        grain.push([q(x,y,h+.07),q(x+.22,y+d*.25,h+.07),q(x-.1,d/2-1-rnd()*3,h+.07)]);
+      }
+      if(i%5===0)splits.push([q(a+.4,-d*.28,h+.08),q(a+.7,0,h+.08),q(a+.3,d*.23,h+.08)]);
+      for(const y of [-d/2+1.6,d/2-1.6]){
+        const [sx,sy]=project(q((a+c)/2,y,h+.1));out+=circle(sx,sy,.46,"#69583d");
+      }
+    }
+    out+=strokes(grain,"#8b704f",.38,.72)+strokes(splits,"#75583b",.48,.65);
+    for(const {x,y} of piles){
+      out+=timberPole(q,x,y,h+.05,h+3.5,1.65,wood);
+      if(Math.abs(x)<w*.42)out+=line([q(x-1.65,y,h+2.35),q(x+1.65,y,h+2.35)],"#d0b581",.75);
+    }
+    // Dockside shipping supplies stacked on the shoreward side.
+    out+=timberBox(q,w*.29,0,h,5.5,4.8,4.2)+barrel(q,w*.36,-d*.17,h,2.1,4.3);
+    return '<g data-harbor-detail="planked-pier">'+out+'</g>';
+  }
+  function ship(b){
+    const q=local(b,0),w=b.w,d=b.d,h=b.h,rig=b.rig==="lateen"?"lateen":"square";
+    const hullColor="#836044",profile=[[-.50,0,1.8],[-.42,-.28,.8],[-.26,-.46,0],[-.02,-.50,0],[.25,-.43,.15],[.42,-.23,1.0],[.50,0,2.9],[.42,.23,1.0],[.25,.43,.15],[-.02,.50,0],[-.26,.46,0],[-.42,.28,.8]];
+    const ring=(s,z,raisedEnds=1)=>profile.map(([x,y,extra])=>q(x*w*s,y*d*s,z+extra*raisedEnds));
+    const bottom=ring(.82,.8,.55),rail=ring(1,7.4,1),deck=ring(.88,6.8,.35);
+    let out="";
+    // Wake and lapping water remain separate from the actual vessel.
+    for(const sign of [-1,1]){
+      out+=line([q(-w*.45,sign*d*.48,.03),q(-w*.51,sign*d*.62,.03),q(-w*.57,sign*d*.69,.03),q(-w*.64,sign*d*.72,.03)],"#c9d0b7",.65,'opacity=".46"');
+      out+=line([q(w*.37,sign*d*.49,.02),q(w*.44,sign*d*.36,.02),q(w*.51,sign*d*.21,.02),q(w*.55,sign*d*.11,.02)],"#d9d9bc",.65,'opacity=".55"');
+    }
+    // Clinker/lapstrake hull: multiple curved plank courses, tapered and
+    // raised at the stem and stern. The deck is inset behind the gunwale.
+    for(let i=0;i<rail.length;i++){
+      const j=(i+1)%rail.length;if(project(rail[j])[0]>=project(rail[i])[0])continue;
+      for(let k=0;k<4;k++){
+        const a=lerp(bottom[i],rail[i],k/4),c=lerp(bottom[j],rail[j],k/4),A=lerp(bottom[i],rail[i],(k+1)/4),C=lerp(bottom[j],rail[j],(k+1)/4),
+          color=shade(hullColor,.77+k*.095+(i%3)*.035);
+        out+=poly([a,c,C,A],color,ink,.43)+line([lerp(a,A,.79),lerp(c,C,.79)],shade(color,1.27),.4);
+      }
+    }
+    out+=poly(rail,"#604931",ink,.78)+poly(deck,"#b3986a","#70583e",.55);
+    const plank=[];
+    for(let y=-d*.38;y<=d*.38;y+=2.05){
+      const scale=1-Math.abs(y)/(d*.60),a=-w*.42*scale,c=w*.44*scale;
+      plank.push([q(a,y,7),q(c,y,7)]);
+      if(Math.abs(y)<d*.3)plank.push([q(-w*.14,y-.8,7),q(-w*.14,y+.8,7)]);
+    }
+    out+=strokes(plank,"#826544",.43,.85)+line([...rail,rail[0]],"#c2a16e",.85);
+    // Fore and aft platforms, hatch and rudder. These are small coastal
+    // trading vessels, not large later-period multi-masted warships.
+    out+=timberBox(q,-w*.26,0,7,w*.20,d*.55,1.9,"#ab9161")+timberBox(q,w*.29,0,7,w*.15,d*.48,1.8,"#b49a69")
+      +timberBox(q,-w*.11,0,7,w*.12,d*.42,1.35,"#8c754e");
+    out+=line([q(-w*.49,0,8.3),q(-w*.55,0,2)],"#503d2d",1.5)+line([q(-w*.5,0,8),q(-w*.30,0,8.9)],"#745438",.75);
+    const mastX=w*.035,mastTop=q(mastX,0,h),mastBase=q(mastX,0,6.8);
+    out+=line([q(-w*.43,0,8),mastTop], "#6f6250",.62)+line([q(w*.46,0,9),mastTop],"#6f6250",.62)
+      +line([mastBase,mastTop],"#58422f",1.8)+line([q(mastX+.42,0,7),q(mastX+.42,0,h)],"#b39969",.55);
+    if(rig==="square"){
+      const half=d*.82,top=h*.89,low=h*.40,cloth=(u,v)=>{
+        const bow=Math.sin(Math.PI*u)*Math.sin(Math.PI*v)*d*.29,
+          x=mastX+1.2+bow+v*1.4,y=(u-.5)*2*half*(1-.13*v),z=top-(top-low)*v-1.9*Math.sin(Math.PI*u)*(1-v)+1.7*Math.sin(Math.PI*u)*v;
+        return q(x,y,z);
+      };
+      // The yard is athwartships. Billowing sewn canvas panels are painted
+      // as a curved surface, with luff/leech and individual seams.
+      out+=line([q(mastX,-half-2,top),q(mastX,half+2,top)],"#665039",1.3);
+      for(let i=0;i<7;i++){
+        const u=i/7,v=(i+1)/7,vs=[cloth(u,0),cloth(v,0),cloth(v,.34),cloth(v,.70),cloth(v,1),cloth(u,1),cloth(u,.70),cloth(u,.34)];
+        out+=poly(vs,shade("#e1d1ac",.93+.12*Math.sin(Math.PI*(i+.5)/7)), "#a28c69",.32);
+        if(i)out+=line([cloth(u,0),cloth(u,.34),cloth(u,.7),cloth(u,1)],"#b09b7a",.48);
+      }
+      const edge=[...Array.from({length:8},(_,i)=>cloth(i/7,0)),cloth(1,.34),cloth(1,.7),cloth(1,1),...Array.from({length:7},(_,i)=>cloth((6-i)/7,1)),cloth(0,.7),cloth(0,.34),cloth(0,0)];
+      out+=line(edge,"#75644a",.63)+line([cloth(0,1),q(w*.25,-d*.41,7.9)],"#786749",.65)+line([cloth(1,1),q(w*.25,d*.41,7.9)],"#786749",.65);
+    }else{
+      const a=q(-w*.29,-d*.13,h*.53),b=q(w*.30,d*.10,h*.92),c=q(w*.20,d*.39,h*.31),middle=q(w*.01,d*.39,h*.50);
+      out+=line([a,b],"#6f5438",1.3)+poly([a,b,c,middle],"#e0d0a8",ink,.7);
+      for(let i=1;i<5;i++){
+        const v=i/5;out+=line([lerp(a,b,v),lerp(middle,c,v)],"#b29b74",.42);
+      }
+      out+=line([c,q(w*.33,d*.39,8)],"#786749",.6);
+    }
+    out+=line([mastTop,q(mastX,0,h+4)],"#675039",.75)+poly([q(mastX,0,h+4),q(mastX-w*.13,0,h+2.6),q(mastX,0,h+.2)],"#a05c42",ink,.36);
+    return '<g data-harbor-detail="sailing-ship" data-ship-rig="'+rig+'">'+out+'</g>';
+  }
   function landmark(b){
     const t=local(b),w=b.w,d=b.d,h=b.h;
     switch(b.kind){
@@ -492,10 +718,8 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
         }
         return out+ordered([component(b,0,d*.34,w*.65,12,12)]);
       }
-      case "track":{
-        const ring=(s)=>Array.from({length:56},(_,i)=>t(Math.cos(i*Math.PI/28)*w/2*s,Math.sin(i*Math.PI/28)*d/2*s));
-        return poly(ring(1.08),"#8f9465",ink,1)+poly(ring(1),"#b88d60",ink,1.2)+poly(ring(.69),"#a6a573",ink,.9)+line([t(-w/2,0),t(-w*.35,0)],"#f1dfb4",2)+ordered([component(b,0,-d*.48,w*.48,14,14)]);
-      }
+      case "track":
+      case "amphitheater":return amphitheater(b);
       case "harbor":return ordered([component(b,0,d*.25,w*.64,d*.32,h),component(b,0,-d*.25,w*.64,d*.32,h*.9)]);
       case "barracks":return court(b)+ordered([component(b,0,-d*.30,w*.85,d*.34,h*.82),component(b,0,d*.3,w*.85,d*.25,h*.82)]);
       case "stable":return court(b)+ordered([component(b,-w*.26,0,w*.44,d*.76,h),component(b,w*.25,-d*.28,w*.45,d*.28,h*.68)]);
@@ -503,19 +727,8 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
       case "workshop":return ordered([component(b,-w*.23,0,w*.46,d,h,"house",{timber:true}),component(b,w*.24,0,w*.42,d*.85,h*.82)]);
       case "tavern":return house({...b,timber:true,chimney:true});
       case "hall":return house({...b,chimney:true});
-      case "pier":{
-        const q=local(b,0);let out=poly(rect(b,w,d,h).map(v=>q(...v)),"#b19a72",ink,1);
-        for(let x=-w/2;x<=w/2;x+=6)out+=line([q(x,-d/2,h),q(x,d/2,h)],"#7d6849",.55);
-        for(let x=-w/2;x<=w/2;x+=20)for(const y of [-d/2,d/2])out+=line([q(x,y,0),q(x,y,h+3)],ink,1.6);
-        return out;
-      }
-      case "ship":{
-        const q=local(b,0),hull=[q(-w/2,0,4),q(-w*.32,-d/2,6),q(w*.27,-d/2,6),q(w/2,0,5),q(w*.27,d/2,6),q(-w*.32,d/2,6)];
-        let out=poly([q(-w/2,0,2),q(-w*.32,d/2,1),q(w*.27,d/2,1),q(w/2,0,3),...hull.slice(3).reverse()],"#6e513b",ink,.9)+poly(hull,"#aa8a61",ink,1);
-        out+=line([q(0,0,5),q(0,0,h)],"#5d4b37",1.8)+poly([q(-w*.22,0,h*.76),q(w*.22,0,h*.76),q(w*.16,d*.25,h*.18),q(-w*.15,d*.4,h*.18)],"#e2d0a8",ink,.7);
-        out+=line([q(-w/2,0,4),q(0,0,h),q(w/2,0,5)],"#78674d",.6);
-        return out;
-      }
+      case "pier":return pier(b);
+      case "ship":return ship(b);
       case "tower":return tower(b);
       default:return house(b);
     }
@@ -649,7 +862,7 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
     }
   }
   for(const b of [...residences,...layout.extras,...layout.landmarks]){
-    if(!["pier","ship","track","market","yard","harbor"].includes(b.kind))shadow(b);
+    if(!["pier","ship","track","amphitheater","market","yard","harbor"].includes(b.kind))shadow(b);
     add(b.id,b.x,b.y,landmark(b),b.d*.22);
   }
   // Fortifications use a continuous wall walk, outer crenellated parapet,
@@ -808,7 +1021,7 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
   const used=[];
   if(markers)for(const b of layout.landmarks){
     const service=available.get(b.service);if(!service)continue;
-    const z=ground(b.x,b.y)+ (["market","yard","track","harbor"].includes(b.kind)?10:b.h*.77);
+    const z=ground(b.x,b.y)+ (["market","yard","track","amphitheater","harbor"].includes(b.kind)?10:b.h*.77);
     const [ax,ay]=point(b.x,b.y,z),[dx,dy]=b.pin||[0,0];
     let x=ax+dx,y=ay+dy-11;
     for(let i=0;i<20&&used.some(v=>dist(v,[x,y])<31);i++){x+=i%2? -13:20;y-=13;}
@@ -822,7 +1035,8 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
   }
   // Cartouche is fixed to the picture; the compass north follows projection.
   const [nx,ny]=project([0,-50]),[ox,oy]=project([0,0]);const northAngle=Math.atan2(nx-ox,-(ny-oy))*180/Math.PI;
-  const cartouche='<g transform="translate('+(vx+30)+' '+(vy+24)+')"><path d="M0 5Q4 0 12 0H278L290 9 278 79H12Q4 79 0 73Z" fill="#ded0a7" stroke="#6e5c40" stroke-width="1.5"/><path d="M6 7H273M6 72H273" stroke="#9e885d" stroke-width=".8"/><text x="145" y="34" text-anchor="middle" font-family="Georgia,serif" font-weight="bold" font-size="29" letter-spacing="2" fill="#635039">'+escapeXml(layout.name.toUpperCase())+'</text><text x="145" y="55" text-anchor="middle" font-family="Georgia,serif" font-style="italic" font-size="12" fill="#766147">'+escapeXml(layout.subtitle||"")+'</text></g>'+
+  const hasSubtitle=Boolean(layout.subtitle),bannerHeight=hasSubtitle?79:54;
+  const cartouche='<g transform="translate('+(vx+30)+' '+(vy+24)+')"><path d="M0 5Q4 0 12 0H278L290 9 278 '+bannerHeight+'H12Q4 '+bannerHeight+' 0 '+(bannerHeight-6)+'Z" fill="#ded0a7" stroke="#6e5c40" stroke-width="1.5"/><path d="M6 7H273M6 '+(bannerHeight-7)+'H273" stroke="#9e885d" stroke-width=".8"/><text x="145" y="'+(hasSubtitle?34:36)+'" text-anchor="middle" font-family="Georgia,serif" font-weight="bold" font-size="29" letter-spacing="2" fill="#635039">'+escapeXml(layout.name.toUpperCase())+'</text>'+(hasSubtitle?'<text x="145" y="55" text-anchor="middle" font-family="Georgia,serif" font-style="italic" font-size="12" fill="#766147">'+escapeXml(layout.subtitle)+'</text>':'')+'</g>'+
     '<g transform="translate('+(vx+vw-44)+' '+(vy+48)+')"><circle r="27" fill="#d8c69b" stroke="#7a6849" opacity=".87"/><g transform="rotate('+f(northAngle)+')"><path d="M0-24 6 0 0 20-6 0Z" fill="#7c6342" stroke="#534631"/><path d="M0-24V20L-6 0Z" fill="#c3ab77"/><text y="-31" text-anchor="middle" font-size="12" font-family="Georgia,serif" fill="#51432d">N</text></g></g>';
   return '<svg xmlns="http://www.w3.org/2000/svg" class="city-plan city-oblique" viewBox="'+layout.camera.view.join(" ")+'" role="group" aria-label="Interactive map of '+title+'"><title>'+title+'</title>'+
     '<style>.city-marker-tip{opacity:0}.city-marker:hover .city-marker-tip,.city-marker:focus-visible .city-marker-tip{opacity:1}.city-marker[role=button]{cursor:pointer;outline:none}.city-marker[role=button]:is(:hover,:focus-visible) .city-service-hit{fill:#ffe5a2;stroke:#9b641e;stroke-width:3}</style>'+

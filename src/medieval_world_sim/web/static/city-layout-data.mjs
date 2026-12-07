@@ -1,8 +1,8 @@
 /* Authored geographic layouts. Edit in tools/city-map-builder.html, then install
  * the exported JSON using tools/install-city-layout.mjs. */
 const crownreach = {
-  id:"crownreach", name:"Crownreach", subtitle:"The Crown of the Western Sea", seed:2715,
-  camera:{angle:12,elevation:45,scale:1.09,origin:[155,-4],view:[0,0,1200,850]},
+  id:"crownreach", name:"Crownreach", subtitle:"", seed:2715,
+  camera:{angle:12,elevation:45,scale:1.09,origin:[155,-4],view:[0,0,1200,750]},
   palette:{sea:"#779391",shallow:"#a0aea0",land:"#c2b78a",grass:"#8b9067",road:"#d9c49d",
     stone:"#b6a487",ink:"#554b3c",roof:["#a56b4e","#89614c","#926e53","#687774","#b08055","#796751"],
     thatch:["#b49159","#a58a55","#b39a65","#9c8555","#c0a16b"],
@@ -27,6 +27,7 @@ const crownreach = {
     {id:"citadel-side-lane",width:10,points:[[581,355],[600,389],[622,419],[643,423],[690,443]]},
     {id:"riverside-lane",width:12,points:[[336,478],[319,526],[303,590],[333,653],[379,701]]},
     {id:"track-road",width:16,points:[[915,541],[958,602],[984,650],[1055,647],[1100,673],[1150,758],[1190,826]]},
+    {id:"arena-entrance",width:10,points:[[1100,673],[1084,685],[1070,690]]},
   ],
   // Wall breaks are explicit gates, not roads drawn through intact walls.
   walls:[
@@ -52,7 +53,7 @@ const crownreach = {
     {id:"mercenary-barracks",service:"mercenary",kind:"barracks",material:"stone",roofMaterial:"clay",x:833,y:622,w:66,d:45,h:25,angle:-27,roof:"#85634e",name:"Barracks"},
     {id:"training-yard",service:"training-yard",kind:"yard",x:728,y:713,w:87,d:60,h:11,angle:-14,name:"Training Yard"},
     {id:"caravan-court",service:"caravan-contracts",kind:"stable",material:"timber",roofMaterial:"thatch",x:857,y:499,w:63,d:39,h:20,angle:34,roof:"#a58a55",name:"Caravan Court"},
-    {id:"track",service:"track",kind:"track",x:1015,y:699,w:144,d:77,h:9,angle:-17,name:"Racecourse"},
+    {id:"track",service:"track",kind:"amphitheater",x:1015,y:705,w:144,d:88,h:11,angle:-17,name:"Crownreach Amphitheater",pin:[38,-27]},
     {id:"harbor",service:"harbor",kind:"harbor",x:269,y:418,w:24,d:47,h:14,angle:22,name:"Royal Harbor",pin:[-20,-5]},
   ],
   districts:[
@@ -78,13 +79,13 @@ const crownreach = {
     {id:"outer-fields",kind:"fields",polygon:[[820,798],[938,761],[1146,823],[1205,1010],[940,1040],[776,937]],count:7},
   ],
   extras:[
-    {id:"west-dock",kind:"pier",x:220,y:447,w:115,d:13,h:4,angle:12},
-    {id:"north-dock",kind:"pier",x:255,y:381,w:98,d:12,h:4,angle:15},
-    {id:"south-dock",kind:"pier",x:192,y:540,w:80,d:12,h:4,angle:5},
-    {id:"ship-one",kind:"ship",x:132,y:410,w:66,d:18,h:39,angle:75},
-    {id:"ship-two",kind:"ship",x:207,y:327,w:58,d:17,h:36,angle:64},
-    {id:"ship-three",kind:"ship",x:120,y:560,w:54,d:15,h:30,angle:-25},
-    {id:"ship-four",kind:"ship",x:58,y:259,w:56,d:15,h:32,angle:47},
+    {id:"west-dock",kind:"pier",x:204,y:466,w:106,d:15,h:6,angle:9},
+    {id:"north-dock",kind:"pier",x:235,y:385,w:82,d:15,h:6,angle:14},
+    {id:"south-dock",kind:"pier",x:192,y:540,w:84,d:14,h:6,angle:5},
+    {id:"ship-one",kind:"ship",x:132,y:410,w:66,d:18,h:42,angle:75,rig:"square"},
+    {id:"ship-two",kind:"ship",x:207,y:327,w:58,d:17,h:38,angle:55,rig:"square"},
+    {id:"ship-three",kind:"ship",x:120,y:560,w:54,d:15,h:33,angle:-25,rig:"lateen"},
+    {id:"ship-four",kind:"ship",x:58,y:259,w:56,d:15,h:34,angle:36,rig:"square"},
     {id:"harbor-watch",kind:"tower",x:264,y:373,w:21,d:21,h:35,angle:0,roof:"#777c65"},
     {id:"north-chapel",kind:"house",x:559,y:297,w:20,d:18,h:19,angle:15,roof:"#6e7d76"},
     {id:"watch-house",kind:"house",x:315,y:609,w:24,d:19,h:22,angle:34,roof:"#8f6550"},
@@ -92,9 +93,8 @@ const crownreach = {
     {id:"road-inn",kind:"house",x:962,y:372,w:34,d:23,h:21,angle:43,roof:"#a86e51"},
   ],
   labels:[
-    {id:"western-sea",text:"WESTERN SEA",x:90,y:235,kind:"water"},
+    {id:"western-sea",text:"WESTERN SEA",x:105,y:125,kind:"water"},
     {id:"old-quarter",text:"OLD TOWN",x:455,y:711,kind:"district"},
-    {id:"merchant-quarter",text:"MERCHANT QUARTER",x:390,y:504,kind:"district"},
     {id:"crown-hill",text:"CROWN HILL",x:610,y:227,kind:"district"},
   ]
 };

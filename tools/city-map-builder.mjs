@@ -50,6 +50,14 @@ function sync(){
       label.append(select);nums.append(label);
     }
   }
+  if(layer==="extras"&&feature()?.kind==="ship"){
+    const label=document.createElement("label"),select=document.createElement("select");
+    label.textContent="Sail rig";
+    select.add(new Option("Square","square"));select.add(new Option("Lateen","lateen"));
+    select.value=feature().rig||"square";
+    select.addEventListener("change",()=>attempt(()=>{const next=clone(layout);next.extras[index].rig=select.value;commit(next);}));
+    label.append(select);nums.append(label);
+  }
   if(layer==="scenery"&&feature()){
     const label=document.createElement("label"),select=document.createElement("select");
     label.textContent="Scenery type";

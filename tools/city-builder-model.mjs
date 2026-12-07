@@ -7,7 +7,7 @@ const xy=v=>Array.isArray(v)&&v.length===2&&v.every(n=>num(n));
 const points=(v,min)=>Array.isArray(v)&&v.length>=min&&v.length<=100&&v.every(xy);
 export const WALL_MATERIALS=["plaster","timber","stone"];
 export const ROOF_MATERIALS=["thatch","clay","slate"];
-const kinds=new Set(["house","castle","cathedral","academy","market","board","yard","track","harbor",
+const kinds=new Set(["house","castle","cathedral","academy","market","board","yard","track","amphitheater","harbor",
   "barracks","stable","forge","workshop","tavern","hall","pier","ship","tower"]);
 export const ARRAY_LAYERS=["hills","roads","walls","gates","landmarks","districts","scenery","extras","labels"];
 export function validateLayout(d){
@@ -34,7 +34,7 @@ export function validateLayout(d){
       if(["landmarks","extras"].includes(layer)){
         if(!kinds.has(f.kind)||!num(f.w,3,400)||!num(f.d,3,400)||!num(f.h,1,200)||!num(f.angle,-360,360)||
           (f.roof!=null&&!color(f.roof))||(f.wall!=null&&!color(f.wall))||(f.pin!=null&&!xy(f.pin))||
-          (f.material!=null&&!WALL_MATERIALS.includes(f.material))||(f.roofMaterial!=null&&!ROOF_MATERIALS.includes(f.roofMaterial)))fail("Invalid building: "+f.id);
+          (f.material!=null&&!WALL_MATERIALS.includes(f.material))||(f.roofMaterial!=null&&!ROOF_MATERIALS.includes(f.roofMaterial))||(f.rig!=null&&!["square","lateen"].includes(f.rig)))fail("Invalid building: "+f.id);
         if(layer==="landmarks"){
           if(!Object.hasOwn(CITY_SERVICE_NAMES,f.service)||services.has(f.service))fail("Each landmark must have a distinct service ID.");
           services.add(f.service);
