@@ -25,7 +25,8 @@ MAGIC_EVENTS = {"magic_unlocked", "magic_practiced", "magic_attuned"}
 HEALTH_EVENTS = {"recovered", "consumed", "church_healed",
                  "tavern_room_rented", "tavern_mead_bought", "mana_restored"}
 RACING_EVENTS = {"horse_purchased", "horse_raced"}
-PROGRESSION_EVENTS = {"level_up", "merit_claimed", "merit_upgrade", "combat_trained", "combat_attributes_allocated"}
+TRAINING_EVENTS = {"combat_trained"}
+PROGRESSION_EVENTS = {"level_up", "merit_claimed", "merit_upgrade", "combat_attributes_allocated"}
 ECONOMY_EVENTS = {"regional_bought", "regional_sold", "gathered",
                   "goods_stored", "goods_retrieved", "goods_discarded",
                    "gear_discarded", "city_contract_started", "city_contract_completed",
@@ -49,7 +50,7 @@ def event_category(kind: str) -> str:
         ("Guild", GUILD_EVENTS), ("Equipment", EQUIPMENT_EVENTS),
         ("Property", PROPERTY_EVENTS), ("Magic", MAGIC_EVENTS),
         ("Health", HEALTH_EVENTS), ("Racing", RACING_EVENTS),
-        ("Progression", PROGRESSION_EVENTS), ("Economy", ECONOMY_EVENTS),
+        ("Training", TRAINING_EVENTS), ("Progression", PROGRESSION_EVENTS), ("Economy", ECONOMY_EVENTS),
     ):
         if kind in events:
             return label

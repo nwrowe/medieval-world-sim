@@ -81,7 +81,7 @@ class ChronicleAuditTests(unittest.TestCase):
             self.assertTrue(all(event["category"] in {
                 "Trade", "Combat", "Travel", "University", "Economy",
                 "Equipment", "Magic", "Health", "Racing", "Property",
-                "Guild", "Progression", "Other"}
+                "Guild", "Progression", "Training", "Other"}
                 for event in view["events"]))
         self.assertEqual([e for e in self.game.snapshot(self.c)["events"]
                           if e["category"] == "Trade"], [])
@@ -252,6 +252,8 @@ class ChronicleAuditTests(unittest.TestCase):
         self.assertEqual(event_category("duel_round"), "Combat")
         self.assertEqual(event_category("arrived"), "Travel")
         self.assertEqual(event_category("course_started"), "University")
+        self.assertEqual(event_category("combat_trained"), "Training")
+        self.assertEqual(event_category("combat_attributes_allocated"), "Progression")
         self.assertEqual(event_category("unknown_kind"), "Other")
 
 

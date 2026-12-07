@@ -1,7 +1,7 @@
 import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,prewarmCombatPortrait,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews, beforeCombatCounter, combatTimeRemaining } from "/community-views.mjs";
-import { createCityViews } from "/city-views.mjs";
+import { createCityViews, trainingFeedback, meadFeedback } from "/city-views.mjs";
 import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey } from "/world-views.mjs";
 import { installMapDrag } from "/map-interactions.mjs";
 import { createWildernessViews } from "/wilderness-views.mjs";
@@ -698,7 +698,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
        if (path === "/api/new") tab = "character";
       if (body && body.action === "race_horse") tab = "track";
-      if (success !== null) notify(body && body.action === "cast_spell" && result.result ?
+      if (typeof success === "function") notify(success(result.result));
+      else if (success !== null) notify(body && body.action === "cast_spell" && result.result ?
         result.result.message : success);
     } catch (error) {
       notify(error.message, true);
@@ -1311,7 +1312,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   const chronicleCategories = ["Trade", "Combat", "Travel", "University",
     "Economy", "Equipment", "Magic", "Health", "Racing", "Property",
-    "Guild", "Progression", "Other"];
+    "Guild", "Progression", "Training", "Other"];
   function chronicleEvents() {
     const query = chronicleQuery.trim().toLowerCase();
     return groupChronicle(caravanChronicleEvents(state.events, state.caravan_notices).filter(e => !["caravan_defensive_hit", "caravan_raid_move"].includes(e.kind))).filter(event =>
@@ -1379,7 +1380,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const matches = chronicleEvents();
     const shown = Math.min(chronicleVisibleCount, matches.length);
     return '<p class="chronicle-count">Showing ' + shown + ' of ' +
-      matches.length + ' matching entries · Recent activity and caravan history</p>' +
+      matches.length + ' matching entries · Recent activity</p>' +
       chronicleItems(matches.slice(0, shown)) +
       (shown < matches.length ? button("Show 50 more",
         'data-ui="chronicle-more"', "secondary") : '');
@@ -1528,7 +1529,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '</span><strong>' + esc(value) + '</strong></div>';
   }
   const { renderMercenaryJobs, renderChurch, renderTrack, renderHarbor,
-    renderGuilds, renderMerits, renderCityHall, renderJob, renderTraining, renderTavern } =
+    renderGuilds, renderMerits, renderCityHall, renderJob, renderTraining, renderTavern, refreshTavern } =
     createCityViews({
       getState: () => state,
       getLatestContract: () => latestContract,
@@ -1656,6 +1657,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       if (Array.isArray(update.employment_offers) && state.economy)
         state.economy.job_offers = update.employment_offers;
       if ("active_contract" in update) state.active_contract = update.active_contract;
+      if ("tavern" in update) state.tavern = update.tavern;
       if ("minute" in update) state.minute = update.minute;
       if ("map_clock" in update) {
         state.map_clock = reconcileMapClock(state.map_clock, update.map_clock, receivedAt);
@@ -1852,6 +1854,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         if (next && next.innerHTML !== content.innerHTML) content.innerHTML = next.innerHTML;
       }
     }
+    if (tab === "tavern" && !pending) refreshTavern(root);
     if (tab === "training-yard") {
       for (const form of root.querySelectorAll("[data-combat-training]")) {
         const select = form.elements.stamina;
@@ -2209,7 +2212,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       event.preventDefault();
       const attribute = event.target.dataset.combatTraining;
       const stamina = Number(event.target.elements.stamina.value);
-      if (stamina >= 5) await action("train_combat", {attribute, stamina}, null);
+      if (stamina >= 5) await action("train_combat", {attribute, stamina}, trainingFeedback);
     } else if (event.target.id === "accessForm") {
       event.preventDefault();
       token = document.getElementById("access").value.trim();
@@ -2706,7 +2709,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
       case "tavern-mead":
         if (!state?.tavern?.mead_available) break;
-        action("buy_tavern_mead", {}, "Mead purchased"); break;
+        action("buy_tavern_mead", {}, meadFeedback); break;
       case "activity-war":
         tab = "guilds"; render(); break;
       case "activity-trade":

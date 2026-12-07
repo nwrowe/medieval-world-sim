@@ -184,6 +184,7 @@ class MeritSystem:
                     ],
                 "upgrades": [
                     {"id": track, "name": name, "level": level,
+                     **({"category": "Training"} if track in ATTRIBUTES else {}),
                      "max_level": MAX_PERK_LEVEL,
                      "description": describe(level),
                      "next_description": describe(level + 1) if level < MAX_PERK_LEVEL else None,

@@ -1,7 +1,7 @@
 /* Pure view-module checks; no DOM, network or browser globals required. */
 import assert from "node:assert/strict";
 import { createCommunityViews, beforeCombatCounter, combatTimeRemaining } from "../src/medieval_world_sim/web/static/community-views.mjs";
-import { createCityViews } from "../src/medieval_world_sim/web/static/city-views.mjs";
+import { createCityViews, trainingFeedback, meadFeedback } from "../src/medieval_world_sim/web/static/city-views.mjs";
 import { groupCombatChronicle, groupChronicle } from "../src/medieval_world_sim/web/static/chronicle-views.mjs";
 import { createCharacterViews } from "../src/medieval_world_sim/web/static/character-views.mjs";
 import { createWorldViews } from "../src/medieval_world_sim/web/static/world-views.mjs";
@@ -380,6 +380,21 @@ state = {...state,tavern:{
 }};
 assert.match(city.renderTavern(), /Rent room · 12g|Rent room · 12/);
 assert.match(city.renderTavern(), /Buy mead/);
+assert.match(city.renderTavern(), /data-tavern-status="room" hidden/);
+assert.equal(trainingFeedback({attribute:"strength", stamina:25, gain:6}),
+  "Used 25 stamina · Gained 6 Strength points.");
+assert.equal(trainingFeedback({attribute:"resolve", stamina:5, gain:1}),
+  "Used 5 stamina · Gained 1 Resolve point.");
+assert.equal(meadFeedback({stamina_gained:4, health_lost:2}),
+  "You downed a glass of mead. +4 Stamina · −2 Life.");
+assert.equal(meadFeedback({stamina_gained:0, health_lost:2}),
+  "You downed a glass of mead. +0 Stamina · −2 Life.");
+state = {...state, merits:{...state.merits, upgrades:[
+  {id:"strength",name:"Strength",category:"Training",level:0,max_level:5,cost:1,next_id:"strength_1",next_description:"+2%"}
+]}};
+assert.match(city.renderMerits(), /data-category="Training">Training<\/span>/);
+state = {...state, tavern:{...state.tavern, room_cooldown_remaining:1430, room_boost_remaining:20, room_available:false}};
+assert.match(city.renderTavern(), /data-tavern-status="room">Another room in/);
 state = {...state,tavern:{...state.tavern,mead_available:false,mead_remaining:0}};
 assert.match(city.renderTavern(), /Cut off until noon/);
 state = {...state,tavern:{...state.tavern,mead_available:true,mead_remaining:6}};

@@ -253,6 +253,10 @@ class CombatAttributeTests(unittest.TestCase):
                 game.action(actor, "train_combat", {"attribute": "agility", "stamina": 15}, "train")
                 self.assertEqual(game.snapshot(actor)["player"]["agility"], 21)
                 self.assertEqual(game.world.actors[actor].progression.training_remainders["agility"], scaled_training(17, 0, 15)[1])
+                training = next(e for e in game.snapshot(actor)["events"] if e["kind"] == "combat_trained")
+                self.assertEqual(training["category"], "Training")
+                tracks = game.snapshot(actor)["merits"]["upgrades"]
+                self.assertEqual({r["id"] for r in tracks if r.get("category") == "Training"}, set(ATTRIBUTES))
                 game.close()
                 game = open_game()
                 self.assertEqual(game.snapshot(actor)["player"]["agility"], 21)

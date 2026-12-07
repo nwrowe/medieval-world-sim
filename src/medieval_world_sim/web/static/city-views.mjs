@@ -1,6 +1,17 @@
 /* City services: contracts, guilds, merits, schooling, and social venues.
  * Renders read-only server projections; commands remain with app.js handlers.
  */
+export function trainingFeedback(result) {
+  const attribute = result.attribute.charAt(0).toUpperCase() + result.attribute.slice(1);
+  return "Used " + result.stamina.toLocaleString() + " stamina · Gained " +
+    result.gain.toLocaleString() + " " + attribute + " point" + (result.gain === 1 ? "" : "s") + ".";
+}
+
+export function meadFeedback(result) {
+  return "You downed a glass of mead. +" + result.stamina_gained +
+    " Stamina · −" + result.health_lost + " Life.";
+}
+
 export function createCityViews(ctx) {
   const { esc, pretty, money, dur, button, disabled, isBusy,
     heading, panel, characterRow, chip } = ctx;
@@ -403,7 +414,9 @@ export function createCityViews(ctx) {
         '<span class="renown-pip' + (i < level ? ' filled' : '') +
         (i === level ? ' next' : '') + '" aria-hidden="true">' + (i + 1) + '</span>').join('');
       return '<div class="renown-track"><div class="renown-track-heading"><h3>' +
-        esc(perk.name) + '</h3><strong>' + level + ' / ' + max + '</strong></div>' +
+        esc(perk.name) + (perk.category ?
+          ' <span class="chronicle-tag" data-category="' + esc(perk.category) + '">' +
+          esc(perk.category) + '</span>' : '') + '</h3><strong>' + level + ' / ' + max + '</strong></div>' +
         '<div class="renown-pips" role="img" aria-label="' + level + ' of ' + max + ' levels">' + pips + '</div>' +
         '<p>' + esc(level ? perk.description : 'Not yet invested') + '</p>' +
         (complete ? chip('Max level') : '<div class="renown-next"><span>' +
@@ -523,8 +536,8 @@ export function createCityViews(ctx) {
     const state = ctx.getState();
     const p = state.player, t = state.tavern || {};
     const remaining = t.room_cooldown_remaining || 0;
-    const status = remaining ?
-      '<p class="small">Another room in ' + esc(dur(remaining)) + '.</p>' : '';
+    const status = '<p class="small" data-tavern-status="room"' +
+      (remaining ? '>' + 'Another room in ' + esc(dur(remaining)) + '.' : ' hidden>') + '</p>';
     const cutoff = t.mead_remaining <= 0;
     return heading("", "Wayfarer's Tavern", "") +
       '<div class="stack">' +
@@ -536,9 +549,9 @@ export function createCityViews(ctx) {
           disabled(!t.room_available || isBusy()), "secondary")) +
       panel("Mug of mead", "",
         '<p>Enjoy a mug of mead.</p>' +
-        (cutoff ? '<p class="small">You are cut off until noon Oathmere time.</p>' :
-          '<p class="small">' + t.mead_remaining + ' of ' + t.mead_limit +
-          ' drinks remaining until noon.</p>') +
+        '<p class="small" data-tavern-status="mead">' +
+        (cutoff ? 'You are cut off until noon Oathmere time.' :
+          t.mead_remaining + ' of ' + t.mead_limit + ' drinks remaining until noon.') + '</p>' +
         button(cutoff ? "Cut off until noon" : "Buy mead · " + money(t.mead_price || 3),
           'data-ui="tavern-mead"' + disabled(!t.mead_available || isBusy()),
           "secondary")) +
@@ -550,6 +563,23 @@ export function createCityViews(ctx) {
       '</div>';
   }
 
+  // Update the tavern in place as the recovery bonus, rental cooldown and
+  // daily drink allowance change. Keep button nodes stable while hovered.
+  function refreshTavern(root) {
+    const frame = document.createElement("div");
+    frame.innerHTML = renderTavern();
+    for (const selector of [
+      '[data-tavern-status="room"]', '[data-tavern-status="mead"]',
+      '[data-ui="tavern-room"]', '[data-ui="tavern-mead"]',
+    ]) {
+      const old = root.querySelector(selector), fresh = frame.querySelector(selector);
+      if (!old || !fresh) continue;
+      if (old.textContent !== fresh.textContent) old.textContent = fresh.textContent;
+      if (old.hidden !== fresh.hidden) old.hidden = fresh.hidden;
+      if (old.disabled !== fresh.disabled) old.disabled = fresh.disabled;
+    }
+  }
+
   return { renderMercenaryJobs, renderChurch, renderTrack, renderHarbor,
-    renderGuilds, renderMerits, renderCityHall, renderJob, renderTraining, renderTavern };
+    renderGuilds, renderMerits, renderCityHall, renderJob, renderTraining, renderTavern, refreshTavern };
 }
