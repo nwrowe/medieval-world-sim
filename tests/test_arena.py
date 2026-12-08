@@ -71,9 +71,15 @@ class ArenaTests(TestCase):
         self.assertEqual(w.actors["hero"].gold,initial+5)
         self.assertEqual(w.state.gauntlet_results["hero"]["status"],"claimed")
         w.advance(60)
+        with self.assertRaisesRegex(ActionError,"already entered"):
+            w.start_gauntlet("hero")
+        w.advance(1440-w.minute%1440)
         w.combat.command_time=123000
         w.start_gauntlet("hero")
-        w.combat.resolve_clock(423000)
+        self.assertEqual(w.state.duels["hero"].deadline_at,213000)
+        w.combat.resolve_clock(212999)
+        self.assertIn("hero",w.state.duels)
+        w.combat.resolve_clock(213000)
         self.assertEqual(w.state.gauntlet_results["hero"]["status"],"draw")
         self.assertEqual(w.state.gauntlet_results["hero"]["gold"],0)
         self.assertEqual(w.actors["hero"].gold,initial+5)
@@ -142,6 +148,97 @@ class ArenaTests(TestCase):
                 restored = game.snapshot(aid)
                 self.assertEqual(restored["arena"]["last_result"],after["arena"]["last_result"])
                 self.assertEqual(restored["arena"]["horses"],after["arena"]["horses"])
-                self.assertEqual(restored["duel"]["log"],after["duel"]["log"])
+                self.assertEqual(restored["duel"],after["duel"])
+                self.assertEqual(restored["last_duel"],after["last_duel"])
             finally:
                 game.close()
+
+    def test_midnight_entry_and_uninterrupted_timer(self):
+        w=self.w
+        # An entry just before midnight consumes that day's attempt even if the
+        # fight ends on the following day.
+        w.advance(1439)
+        w.combat.command_time=100_000
+        w.start_gauntlet("hero")
+        self.assertEqual(w.arena_system.view("hero")["gauntlet"]["cooldown_remaining"],1)
+        deadline=w.state.duels["hero"].deadline_at
+        self.assertEqual(deadline,190_000)
+        # Starting the first turn, or failing to escape, never rewinds the clock.
+        w.combat.command_time=110_000
+        with patch.object(w.combat,"duel_strike",return_value=(0,False)):
+            w.duel_turn("hero","fists","")
+            self.assertEqual(w.state.duels["hero"].deadline_at,deadline)
+            w._flee_success=False
+            w.combat.command_time=120_000
+            w.flee_duel("hero")
+            self.assertEqual(w.state.duels["hero"].deadline_at,deadline)
+        self.win()
+        w.advance(1)
+        w.claim_gauntlet("hero")
+        self.assertEqual(w.arena_system.view("hero")["gauntlet"]["cooldown_remaining"],0)
+        w.start_gauntlet("hero")
+        self.assertEqual(w.arena_system.view("hero")["gauntlet"]["cooldown_remaining"],1440)
+
+    def test_untrained_unarmed_cannot_beat_recruit(self):
+        # Actual combat rather than mocked hits: both balanced and strength-
+        # heavy initial builds should be outclassed in the opening bout.
+        from medieval_world_sim.content.combat_attributes import STARTING_STATS, ATTRIBUTES, set_attributes
+        for seed in range(25):
+            for stats in (STARTING_STATS, {k:95 if k=="strength" else 1 for k in ATTRIBUTES}):
+                w=WorldEngine([Actor("hero","human")],seed=seed,modern_combat=True)
+                set_attributes(w.actors["hero"],stats)
+                w.start_gauntlet("hero")
+                while "hero" in w.state.duels:
+                    result=w.duel_turn("hero","fists","")
+                self.assertNotEqual(result["outcome"],"won",(seed,stats))
+        self.assertTrue(all(a.value<b.value and a.hp<b.hp and a.attack<b.attack
+                            for a,b in zip(GLADIATORS,GLADIATORS[1:])))
+
+    def test_legacy_arena_replay_preserves_saved_fights(self):
+        from medieval_world_sim.content.combat_attributes import STARTING_STATS
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/"realm.sqlite3"
+            game=MultiplayerGame(path,require_invites=False,dev_fast_forward=True)
+            try:
+                aid=game.register("legacy","secure test password","Legacy")
+                game.action(aid,"allocate_combat_stats",{"stats":STARTING_STATS},"allocate")
+                game.world.arena_system.legacy_rules=True
+                game.action(aid,"start_gauntlet",{},"old-start")
+                old_enemy=game.world.state.duels[aid].defender_id
+                self.assertEqual(game.world.actors[old_enemy].max_hp,12)
+                game.action(aid,"duel_turn",{"move":"fists","node_id":""},"old-turn")
+                old_report=game.snapshot(aid)["duel"]
+                game.db.execute("DELETE FROM world_meta WHERE name='arena_daily_after'")
+            finally:
+                game.close()
+            game=MultiplayerGame(path,require_invites=False,dev_fast_forward=True)
+            try:
+                self.assertEqual(game.snapshot(aid)["duel"],old_report)
+                self.assertFalse(game.world.arena_system.legacy_rules)
+                self.assertEqual(game.world.actors[old_enemy].max_hp,12)
+                self.assertGreater(game.snapshot(aid)["arena"]["gauntlet"]["cooldown_remaining"],0)
+                game.create_checkpoint()
+            finally:
+                game.close()
+
+    def test_highly_trained_fighter_can_complete_real_gauntlet(self):
+        from medieval_world_sim.content.combat_attributes import ATTRIBUTES, set_attributes
+        from medieval_world_sim.systems.magic import grow_mana_capacity
+        w=WorldEngine([Actor("hero","human")],seed=0,modern_combat=True)
+        a=w.actors["hero"]
+        set_attributes(a,dict.fromkeys(ATTRIBUTES,25000))
+        a.level=50
+        a.hp=a.max_hp=24+4*49
+        grow_mana_capacity(a)
+        dagger=w._mint_gear(a,"dagger",100,"crafted")
+        w.equip(a.id,dagger.id)
+        w.start_gauntlet(a.id)
+        for stage in range(10):
+            while a.id in w.state.duels:
+                self.assertGreaterEqual(a.stamina,3)
+                result=w.duel_turn(a.id,"dagger","")
+            self.assertEqual(result["outcome"],"won")
+            if stage<9:
+                w.continue_gauntlet(a.id)
+        self.assertTrue(w.merit_system.earned(a.id,"run_the_gauntlet"))
+        self.assertEqual(w.state.gauntlet_results[a.id]["gold"],GAUNTLET_PURSE)

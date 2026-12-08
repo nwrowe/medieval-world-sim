@@ -1,6 +1,6 @@
 /* Pure view-module checks; no DOM, network or browser globals required. */
 import assert from "node:assert/strict";
-import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome } from "../src/medieval_world_sim/web/static/community-views.mjs";
+import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome, gauntletDecisionMarkup } from "../src/medieval_world_sim/web/static/community-views.mjs";
 import { createCityViews, trainingFeedback, meadFeedback } from "../src/medieval_world_sim/web/static/city-views.mjs";
 import { groupCombatChronicle, groupChronicle } from "../src/medieval_world_sim/web/static/chronicle-views.mjs";
 import { createCharacterViews } from "../src/medieval_world_sim/web/static/character-views.mjs";
@@ -709,3 +709,15 @@ try {
   assert.equal(oldButton.disabled,true);
   assert.equal(oldViewer.visual,"new");
 } finally {globalThis.document=priorDocument}
+
+// Victory checkpoints are exclusive modal choices, restored on reconnect.
+const checkpointState = {player:{stamina:20},arena:{gauntlet:{active:{
+  cleared:1,purse:5,fighting:false},opponents:[{stage:1,name:"Arena Recruit"}]}}};
+const decision = gauntletDecisionMarkup(checkpointState,helpers);
+assert.match(decision,/role="dialog"/);
+assert.match(decision,/Arena Recruit defeated/);
+assert.match(decision,/Take winnings &amp; leave|Take winnings & leave/);
+assert.match(decision,/data-ui="gauntlet-continue"/);
+assert.match(gauntletDecisionMarkup({...checkpointState,player:{stamina:0}},helpers),/data-ui="gauntlet-continue" disabled/);
+assert.equal(gauntletDecisionMarkup({...checkpointState,duel:{arena:true}},helpers),"");
+assert.equal(gauntletDecisionMarkup({arena:{gauntlet:{active:null}}},helpers),"");

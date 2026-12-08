@@ -142,13 +142,11 @@ export function createCityViews(ctx) {
     if (section === "gauntlet") {
       const last = g.last_result;
       const rows = g.opponents.map(o => '<div class="arena-stage'+(run && o.stage<=run.cleared?' arena-cleared':'')+'"><span>'+o.stage+'. '+esc(o.name)+'</span><strong>'+money(o.purse)+'</strong></div>').join("");
-      const controls = run ? ('<p><strong>'+run.cleared+'/10 defeated</strong> · Purse: '+money(run.purse)+'</p>'+
-        (run.fighting ? button("Return to combat",'data-tab="duel"',"gold") :
-          '<div class="combat-actions">'+button("Face next opponent",'data-ui="gauntlet-continue"'+disabled(isBusy()||p.stamina<2),"gold")+
-          button("Claim "+money(run.purse),'data-ui="gauntlet-claim"'+disabled(isBusy()),"secondary")+'</div>')) :
-        (g.cooldown_remaining ? '<p>Next Gauntlet in '+dur(g.cooldown_remaining)+'</p>' : '')+
-        button("Enter Gauntlet",'data-ui="gauntlet-start"'+disabled(isBusy()||!g.available||g.cooldown_remaining>0||p.stamina<2),"gold");
-      return heading("", "Arena", "")+tabs+panel("The Gauntlet","Ten opponents. Claim your purse between fights, or risk it on the next challenger. Health, stamina and mana carry over.",
+      const controls = run ? ('<p data-gauntlet-active><strong>'+run.cleared+'/10 defeated</strong> · Purse: '+money(run.purse)+'</p>'+
+        (run.fighting ? button("Return to combat",'data-tab="duel"',"gold") : "")) :
+        '<p data-gauntlet-reset'+(g.cooldown_remaining?'':' hidden')+'>'+(g.cooldown_remaining?'Next Gauntlet in '+dur(g.cooldown_remaining)+' (midnight)':'')+'</p>'+
+        button("Enter Gauntlet",'data-ui="gauntlet-start" data-gauntlet-entry'+disabled(isBusy()||!g.available||g.cooldown_remaining>0||p.stamina<2),"gold");
+      return heading("", "Arena", "")+tabs+panel("The Gauntlet","Ten opponents. One entry per day, resetting at midnight.",
         controls+'<div class="arena-stages">'+rows+'</div>')+
         (last ? panel("Last Gauntlet","",'<p>'+esc(pretty(last.status))+' · '+last.cleared+'/10 defeated · '+money(last.gold)+'</p>'):"");
     }

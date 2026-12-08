@@ -78,6 +78,7 @@ class GameSession:
         self._attributes_at_start = True
         self._scaled_training_after = 0
         self._training_060_after = 0
+        self._arena_daily_after = 0
         self.event_times: dict[int, str] = {}
         if self.save_path.exists():
             self._load()
@@ -145,6 +146,7 @@ class GameSession:
             "combat_attributes_at_start": self._attributes_at_start,
             "scaled_training_after": self._scaled_training_after,
             "training_060_after": self._training_060_after,
+            "arena_daily_after": self._arena_daily_after,
             "records": self.records,
         }
 
@@ -226,7 +228,11 @@ class GameSession:
             if type(curve_cutoff) is not int or not training_cutoff <= curve_cutoff <= len(data["records"]):
                 raise ValueError("Invalid combat training exponent cutover")
             self._training_060_after = curve_cutoff
+            self._arena_daily_after = data.get("arena_daily_after", len(data["records"]))
+            if type(self._arena_daily_after) is not int or not 0 <= self._arena_daily_after <= len(data["records"]):
+                raise ValueError("Invalid Arena rules cutover")
             for i, record in enumerate(data["records"]):
+                self.world.arena_system.legacy_rules = i < self._arena_daily_after
                 self.world.legacy_combat_training = i < training_cutoff
                 self.world.training_exponent = PREVIOUS_TRAINING_EXPONENT if i < curve_cutoff else TRAINING_EXPONENT
                 if i >= self._attributes_after:
@@ -239,6 +245,7 @@ class GameSession:
                 self.world.caravans.legacy_escort_rules = i < escort_rules
                 self._replay(record)
             activate_attributes(self.world, pending_hero=self._attributes_at_start)
+            self.world.arena_system.legacy_rules = False
             self.world.legacy_combat_training = False
             self.world.training_exponent = TRAINING_EXPONENT
             self.world.caravans.legacy_raid_stakes = False

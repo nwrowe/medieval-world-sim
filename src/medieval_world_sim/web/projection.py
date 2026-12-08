@@ -118,7 +118,8 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
     public_names = {**npc_names, **human_names, actor_id: name}
     from ..content.encounters import enemy_id, profile
     from ..systems.arena import enemy_id as arena_enemy_id, GLADIATORS
-    public_names.update({arena_enemy_id(i+1, actor_id): spec.enemy for i,spec in enumerate(GLADIATORS)})
+    public_names.update({arena_enemy_id(i+1, actor_id, legacy=legacy): spec.enemy
+                         for legacy in (False, True) for i,spec in enumerate(GLADIATORS)})
     if w.state.combat_attributes_v2:
         public_names.update({enemy_id(s.id, actor_id): profile(w, s).enemy for s in w.geography.sites if profile(w, s)})
     for event in w.events:

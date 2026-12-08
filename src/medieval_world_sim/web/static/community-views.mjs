@@ -70,6 +70,22 @@ export function combatTimeRemaining(deadline, now = Date.now()) {
   const seconds = Math.max(0, Math.ceil((deadline - now)/1000));
   return Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0");
 }
+// The checkpoint is an authoritative run state, so reconnects restore the
+// choice and an unattended/claimed checkpoint automatically removes it.
+export function gauntletDecisionMarkup(state, {esc, money, button, disabled}, pending = false) {
+  const run = state?.arena?.gauntlet?.active;
+  if (!run || run.fighting || !run.cleared || state.duel) return "";
+  const opponent = state.arena.gauntlet.opponents?.find(o => o.stage === run.cleared);
+  return '<div class="travel-confirm-overlay gauntlet-decision" role="presentation">' +
+    '<section class="travel-confirm-card" role="dialog" aria-modal="true" aria-labelledby="gauntlet-decision-title">' +
+    '<h2 id="gauntlet-decision-title">Victory</h2><p>' + esc(opponent?.name || "Opponent") +
+    ' defeated · ' + run.cleared + '/10</p><p><strong>' + esc(money(run.purse)) +
+    '</strong> in winnings.</p><div class="travel-confirm-actions">' +
+    button("Take winnings & leave", 'data-ui="gauntlet-claim"' + disabled(pending), "secondary") +
+    button("Continue", 'data-ui="gauntlet-continue"' + disabled(pending || state.player.stamina < 2), "gold") +
+    '</div></section></div>';
+}
+
 // A single outcome description is shared by the final report and popups.
 export function combatOutcome(state, result = state?.last_duel) {
   if (!result || result.outcome === "ongoing") return null;
@@ -530,7 +546,7 @@ export function createCommunityViews(ctx) {
         result.targets?.find(t => t.id === result.last_target_id) :
         result?.pve ? {id:result.opponent_id,name:result.opponent_name,hp:result.opponent_hp,max_hp:result.opponent_max_hp,mana:result.opponent_mana,max_mana:result.opponent_max_mana} : opponent;
       const checkpoint = result?.arena && state.arena?.gauntlet?.active;
-      const arenaActions = result?.arena ? '<div class="combat-actions">'+(checkpoint ? button("Face next opponent",'data-ui="gauntlet-continue"'+disabled(pending||p.stamina<2),"gold")+button("Claim "+money(checkpoint.purse),'data-ui="gauntlet-claim"'+disabled(pending),"secondary") : button("Arena",'data-tab="track"',"secondary"))+'</div>' : "";
+      const arenaActions = result?.arena && !checkpoint ? '<div class="combat-actions">'+button("Arena",'data-tab="track"',"secondary")+'</div>' : "";
       return heading("", result?.arena ? combatOutcome(state,result)?.title : title, result?.arena ? text : result?.outcome === "won" && !result.war_id ? "" : text) +
         combatPortraits(state, finalTarget, result?.impacts) + arenaActions +
         panel("Battle report", result ? result.rounds + " rounds" + (result.xp ? " · " + result.xp + " combat XP" : "") : "", logs);

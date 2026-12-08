@@ -347,7 +347,7 @@ def validate_world(world: WorldEngine) -> None:
             raise AssertionError("Invalid active Gauntlet")
         duel = world.state.duels.get(aid)
         if duel:
-            if run["break_until"] is not None or duel.defender_id != enemy_id(run["cleared"]+1, aid):
+            if run["break_until"] is not None or duel.defender_id not in (enemy_id(run["cleared"]+1, aid), enemy_id(run["cleared"]+1, aid, legacy=True)):
                 raise AssertionError("Invalid Gauntlet bout")
         elif not run["cleared"] or type(run["break_until"]) is not int or run["break_until"] <= world.minute:
             raise AssertionError("Invalid Gauntlet checkpoint")

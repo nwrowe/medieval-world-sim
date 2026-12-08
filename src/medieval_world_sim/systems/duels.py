@@ -242,7 +242,7 @@ class DuelSystem:
                 if damage and shown_region:
                     description += f" with {spell_weapon} to {_who(defender)} in the {shown_region.replace('_', ' ')}"
             description = f"{_who(attacker)} cast {node_id.split('.')[-1].replace('_', ' ')}: {description} ({stamina_spent} stamina)"
-        if duel.deadline_at is None or (not duel.round and duel.defender_id.startswith("arena:")):
+        if duel.deadline_at is None or (not duel.round and duel.defender_id.startswith("arena:") and w.arena_system.legacy_rules):
             duel.deadline_at = w.combat.deadline(90)
         duel.round += 1
         if move in ("strike", "fists", "dagger") or (move == "cast" and damage > 0):
@@ -313,7 +313,7 @@ class DuelSystem:
         roll = getattr(w, "_flee_success", None)
         if roll is None:
             roll = bool(secrets.randbits(1))
-        if duel.deadline_at is None or (not duel.round and duel.defender_id.startswith("arena:")):
+        if duel.deadline_at is None or (not duel.round and duel.defender_id.startswith("arena:") and w.arena_system.legacy_rules):
             duel.deadline_at = w.combat.deadline(90)
         duel.round += 1
         # Emit before the counterattack, preserving the event-count-seeded

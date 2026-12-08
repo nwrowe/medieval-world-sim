@@ -24,18 +24,21 @@ The old race command remains compatible with saved journals.
 
 Ten increasingly difficult individual opponents, including a Runewarden who
 uses magic. Each bout is ordinary turn-based combat, with first attack controlled
-by the player, 15-round cap, and 90-second timer starting on the first move.
-An unopened bout has a five-minute inactivity timeout to prevent abandoned
-runs from locking player state indefinitely.
+by the player, 15-round cap, and 90-second timer beginning as soon as each
+bout opens. The timer never resets on the first attack.
 
-The city reserves the maximum purse in escrow on entry. A player may claim
-the cumulative purse after a victory or risk it on the next opponent. Losing,
+The first opponent is already a formidable trained fighter, with difficulty
+rising steeply through ten stages; the top stages are intended for highly
+developed characters. The city reserves the maximum purse in escrow on entry.
+A player sees a decision dialog after each victory to take the cumulative
+purse and leave or risk it on the next opponent. Losing,
 fleeing or drawing during a bout forfeits the unclaimed purse. Clearing all ten
 automatically pays 220g. Health, stamina, mana, and gear wear carry over; no
 ordinary regeneration or other active gameplay commands during an unfinished run.
 An abandoned between-fight checkpoint banks its purse after 30 simulation
-minutes and releases the participant. A 60 simulation-minute cooldown follows
-any conclusion. The temporary gladiators are private, not normal attack targets.
+minutes and releases the participant. One entry per realm day, resetting at
+midnight. Attempts consume the daily entry when they begin, regardless of
+their outcome. The temporary gladiators are private, not normal attack targets.
 
 | Opponent | Cumulative purse |
 |---|---:|

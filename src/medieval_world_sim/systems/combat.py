@@ -90,7 +90,7 @@ class CombatSystem:
             if not duel.round:
                 if duel.defender_id.startswith("arena:"):
                     if duel.deadline_at is None:
-                        duel.deadline_at = now + 300_000
+                        duel.deadline_at = now + (300_000 if w.arena_system.legacy_rules else 90_000)
                     elif duel.deadline_at <= now:
                         w.duel_system.draw(duel, "timeout")
                 continue

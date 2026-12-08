@@ -1,6 +1,6 @@
 import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,prewarmCombatPortrait,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
-import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome } from "/community-views.mjs";
+import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome, gauntletDecisionMarkup } from "/community-views.mjs";
 import { isAtCity, mappedLocation, pendingCityArrival, renderCityOverview } from "/city-map.mjs";
 import { createCityViews, trainingFeedback, meadFeedback } from "/city-views.mjs";
 import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey } from "/world-views.mjs";
@@ -461,6 +461,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     // Caravan victory/defeat already has its own persistent dispatch.
     if (result?.caravan || !result?.resolution_id || result.resolution_id === seenCombatResolution) return;
     seenCombatResolution = result.resolution_id;
+    // The checkpoint decision dialog replaces the generic victory notice.
+    if (result.arena && result.gauntlet?.status === "checkpoint") return;
     const outcome = combatOutcome(state, result);
     if (outcome) notify(outcome.message, outcome.tone === "danger", {...outcome, persistent:true});
   }
@@ -769,18 +771,15 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         latestContract = result.result;
       }
       if (body && body.action === "send_chat") chatDraft = "";
-      if (body && body.action === "flee_duel" && result.result &&
-          result.result.outcome === "ongoing") {
-        success = "Escape failed — the opponent counterattacked. Choose your next move.";
-      } else if (body && body.action === "flee_duel") {
+      if (body && body.action === "flee_duel") {
         success = null;
         if (result.result?.outcome === "fled" && state.last_duel?.caravan) {
           const outcome = combatOutcome(state);
           if (outcome) notify(outcome.message, false, {...outcome, persistent:true});
         }
       }
-      if (combatAction && result.result?.outcome && result.result.outcome !== "ongoing")
-        success = null;
+      // Every combat turn is already reported on the combat screen.
+      if (combatAction) success = null;
        if (path === "/api/new") tab = "character";
       if (body && ["race_horse","arena_race","train_horse"].includes(body.action)) { tab = "track"; arenaSection = "racing"; }
       if (body && body.action === "claim_gauntlet") { tab = "track"; arenaSection = "gauntlet"; }
@@ -1328,7 +1327,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const slot = root.querySelector(".city-arrival-slot");
     if (!slot) return;
     const arrival = !pending && !offline && !authNeeded && !state.duel &&
-      !confirmationIntent && !guildLeaveIntent && !levelCelebration ?
+      !confirmationIntent && !guildLeaveIntent && !levelCelebration && !state.arena?.gauntlet?.active ?
       pendingCityArrival(state, cityGateAcknowledged()) : null;
     if (!arrival) {
       if (slot.dataset.arrivalKey) { slot.replaceChildren(); delete slot.dataset.arrivalKey; }
@@ -1988,11 +1987,38 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     } catch { /* The next tick retries once the connection returns. */ }
     finally { combatExpiryRefresh = false; }
   }
+  function refreshGauntletDecision() {
+    const slot = root.querySelector(".gauntlet-decision-slot");
+    if (!slot) return;
+    const markup = !offline && !authNeeded && !pending && !combatPresentation && !levelCelebration ?
+      gauntletDecisionMarkup(state, {esc, money, button, disabled}) : "";
+    if (slot._decisionMarkup !== markup) {
+      slot.innerHTML = markup;
+      slot._decisionMarkup = markup;
+    }
+    const g = state?.arena?.gauntlet;
+    // A checkpoint can auto-bank while a player has the Arena page open.
+    if (!pending && !state?.duel && tab === "track" && arenaSection === "gauntlet" && g &&
+        root.querySelector("[data-gauntlet-active]") && !g.active) {
+      const content = root.querySelector("#main-content");
+      if (content) content.innerHTML = renderTrack();
+    }
+    const entry = root.querySelector("[data-gauntlet-entry]");
+    if (entry && g) {
+      entry.disabled = isBusy() || !g.available || g.cooldown_remaining > 0 || state.player.stamina < 2;
+      const reset = root.querySelector("[data-gauntlet-reset]");
+      if (reset) {
+        reset.hidden = !g.cooldown_remaining;
+        reset.textContent = g.cooldown_remaining ? "Next Gauntlet in " + dur(g.cooldown_remaining) + " (midnight)" : "";
+      }
+    }
+  }
   function refreshLiveSurfaces() {
     if (!state || !state.started) return;
     observeDefensiveHits();
     refreshCaravanNotices();
     refreshCombatOutcome();
+    refreshGauntletDecision();
     refreshCityArrival();
     const strip = document.querySelector(".activity-strip");
     if (strip) refreshActivityStrip(strip);
@@ -2283,7 +2309,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       root.innerHTML = introductionPage();
     else if (state && state.started) root.innerHTML = shell() +
       chatDock() + levelUpOverlay() +
-      guildLeaveConfirmation() + gameConfirmation();
+      guildLeaveConfirmation() + gameConfirmation() + '<div class="gauntlet-decision-slot"></div>';
     else root.innerHTML = '<main class="startup"><div class="loader-ring"></div>' +
       '<p>Opening the city gates…</p></main>';
     restoreCharacterElement(root, priorCharacter);
@@ -2306,6 +2332,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
     refreshCaravanNotices();
     refreshCombatOutcome();
+    refreshGauntletDecision();
     refreshCityArrival();
     updateCombatTimer();
     const map = root.querySelector(".terrain-map-scroll");
@@ -3189,7 +3216,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         const target = duelPreviewTarget;
         if (!target || combatNavigationLocked()) break;
         action("engage_duel", { defender_id: target, move: element.dataset.move },
-          "Attack resolved");
+          null);
         break;
       }
       case "duel-swing":
@@ -3199,25 +3226,25 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           break;
         }
         action("duel_turn", { move: element.dataset.move, node_id: "" },
-          "Attack resolved"); break;
+          null); break;
       case "duel-strike":
-        action("duel_turn", { move: "strike", node_id: "" }, "Strike resolved"); break;
+        action("duel_turn", { move: "strike", node_id: "" }, null); break;
       case "duel-guard":
         if (state.duel?.caravan) {
           const target_id = document.getElementById("caravan-raid-target")?.value;
           if (target_id) action("caravan_raid_turn", {target_id, move:"guard", node_id:""}, null);
           break;
         }
-        action("duel_turn", { move: "guard", node_id: "" }, "Guard resolved"); break;
+        action("duel_turn", { move: "guard", node_id: "" }, null); break;
       case "duel-cast":
         if (state.duel?.caravan) {
           const target_id = document.getElementById("caravan-raid-target")?.value;
           if (target_id) action("caravan_raid_turn", {target_id, move:"cast", node_id:node}, null);
           break;
         }
-        action("duel_turn", { move: "cast", node_id: node }, "Spell cast"); break;
+        action("duel_turn", { move: "cast", node_id: node }, null); break;
       case "duel-flee":
-        action("flee_duel", {}, "You escaped the duel"); break;
+        action("flee_duel", {}, null); break;
       case "field-cast":
         action("cast_spell", { node_id: node }, "Spell cast"); break;
       case "study-restoration":
