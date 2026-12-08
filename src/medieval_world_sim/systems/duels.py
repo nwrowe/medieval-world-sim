@@ -49,6 +49,9 @@ class DuelSystem:
         if attacker_id == defender_id:
             raise ActionError("Cannot attack yourself")
         attacker, defender = w._actor(attacker_id), w._actor(defender_id)
+        if (attacker_id in w.state.gauntlets or defender_id in w.state.gauntlets
+                or defender_id.startswith("arena:")):
+            raise ActionError("Arena competitors cannot be attacked outside their bout")
         if w._at_city(attacker) != w._at_city(defender):
             raise ActionError("Target must be in your city")
         war_id = w.war_system.duel_context(attacker_id, defender_id)
@@ -73,7 +76,18 @@ class DuelSystem:
         war_honor_attacker = 0
         war_honor_defender = 0
         pve = duel.defender_id.startswith("pve:")
-        if pve:
+        arena = duel.defender_id.startswith("arena:")
+        arena_result = None
+        if arena:
+            if outcome in ("won", "lost"):
+                loser.hp = 0
+                if outcome == "lost":
+                    loser.defeated_until = w.minute + DEFEAT_RECOVERY_MINUTES
+                w._emit("duel_finished", winner.id, loser.id, 0,
+                        DEFEAT_RECOVERY_MINUTES if outcome == "lost" else 0)
+            arena_result = w.arena_system.finish_bout(duel, outcome)
+            gold = arena_result["gold"]
+        elif pve:
             if outcome in ("won", "lost"):
                 loser.hp = 0
                 if outcome == "lost":
@@ -122,12 +136,14 @@ class DuelSystem:
                   "gold": gold, "xp": xp, "rounds": duel.round, "log": list(duel.log),
                   "role": "attacker", "war_id": duel.war_id,
                   "war_honor": war_honor_attacker}
-        if pve:
+        if pve or arena:
             enemy = w.actors[duel.defender_id]
             spec = w.encounters.spec_for_enemy(enemy.id)
             result.update(pve=True, opponent_name=spec.enemy, opponent_hp=enemy.hp,
                           opponent_max_hp=enemy.max_hp, opponent_mana=enemy.magic.mana if spec.archetype == "mage" else 0,
                           opponent_max_mana=enemy.magic.max_mana if spec.archetype == "mage" else 0)
+        if arena:
+            result.update(arena=True, gauntlet=arena_result)
         if draw_reason:
             result["draw_reason"] = draw_reason
         # Keep historical command receipts unchanged; the report also records
@@ -146,7 +162,7 @@ class DuelSystem:
                 **({"draw_reason": draw_reason} if draw_reason else {}),
             }
         del w.state.duels[duel.attacker_id]
-        if pve:
+        if pve or arena:
             del w.actors[duel.defender_id]
         return result
 
@@ -226,7 +242,7 @@ class DuelSystem:
                 if damage and shown_region:
                     description += f" with {spell_weapon} to {_who(defender)} in the {shown_region.replace('_', ' ')}"
             description = f"{_who(attacker)} cast {node_id.split('.')[-1].replace('_', ' ')}: {description} ({stamina_spent} stamina)"
-        if duel.deadline_at is None:
+        if duel.deadline_at is None or (not duel.round and duel.defender_id.startswith("arena:")):
             duel.deadline_at = w.combat.deadline(90)
         duel.round += 1
         if move in ("strike", "fists", "dagger") or (move == "cast" and damage > 0):
@@ -297,7 +313,7 @@ class DuelSystem:
         roll = getattr(w, "_flee_success", None)
         if roll is None:
             roll = bool(secrets.randbits(1))
-        if duel.deadline_at is None:
+        if duel.deadline_at is None or (not duel.round and duel.defender_id.startswith("arena:")):
             duel.deadline_at = w.combat.deadline(90)
         duel.round += 1
         # Emit before the counterattack, preserving the event-count-seeded

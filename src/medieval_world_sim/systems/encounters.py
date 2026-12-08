@@ -22,6 +22,10 @@ class EncounterSystem:
         return site
 
     def spec_for_enemy(self, identifier):
+        from .arena import enemy_spec
+        arena = enemy_spec(identifier)
+        if arena:
+            return arena
         site_id = enemy_site(identifier)
         return profile(self.world, self.site(site_id)) if site_id else None
 

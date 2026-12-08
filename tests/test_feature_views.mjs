@@ -22,6 +22,7 @@ let state = {
   },
   merits: { balance: 0, total_earned: 0, achievements: [], upgrades: [] },
   church: { price: 20, available: false }, track: { horses: [], race_cost: 15, entry_fee: 10 },
+  arena: { horses: [], riding_level: 1, riding_xp: 0, race_cost: 15, entry_fee: 10, train_cost: 5, cooldown_remaining: 0, courses: [], attributes: [], gauntlet: { opponents: [], active: null, available: true } },
   training_hall: { active: null, schools: [] },
   player: {
     city: "crownreach", gold: 200, hp: 24, max_hp: 24, stamina: 100,

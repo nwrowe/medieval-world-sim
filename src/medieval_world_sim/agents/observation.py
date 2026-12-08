@@ -131,7 +131,7 @@ def observe(world, actor_id: str, *, include_progression: bool = False) -> NPCVi
     combat_targets = tuple(sorted((
         CombatTarget(a.id, a.hp, a.max_hp, a.level, bool(a.equipped.get("weapon")))
         for a in world.actors.values()
-        if a.id != actor.id and a.kind == "npc" and a.city == actor.city
+        if a.id != actor.id and a.kind == "npc" and not a.id.startswith("arena:") and a.city == actor.city
         and a.destination is None and a.hp > 0 and a.defeated_until is None
     ), key=lambda a: a.id))
     contracts: tuple[str, ...] = ()

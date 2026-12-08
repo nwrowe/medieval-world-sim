@@ -81,6 +81,12 @@ export function combatOutcome(state, result = state?.last_duel) {
   const ownToken = "[[" + ownId + "]]";
   const foeToken = result.caravan || !foeId ? opponent : "[[" + foeId + "]]";
   const make = (title,tone,message,report = message) => ({title,tone,message,report});
+  if (result.arena) {
+    const g = result.gauntlet;
+    if (g?.status === "completed") return make("Run the Gauntlet","success","All ten opponents defeated · "+g.gold+"g earned.");
+    if (result.outcome === "won") return make("Gauntlet victory","success",opponent+" defeated · "+g.cleared+"/10 · Purse "+g.purse+"g.");
+    return make("Gauntlet ended",result.outcome==="lost"?"danger":"neutral",g.cleared+"/10 defeated · Purse forfeited.");
+  }
   if (result.outcome === "won") {
     const rewards = [];
     if (result.gold) rewards.push(result.gold + " gold");
@@ -497,7 +503,7 @@ export function createCommunityViews(ctx) {
         result.outcome === "opponent_fled" ? "Opponent retreated" : "Retreated"
       ) : "No active duel";
       const opponent = result && (state.users || []).find(u => u.id === result.opponent_id);
-      const text = result?.pve ? (result.outcome === "won" ? result.opponent_name + " defeated" + (result.gold ? " · Bounty earned: " + money(result.gold) : "") : result.outcome === "draw" ? (result.draw_reason === "timeout" ? "Time expired." : "Fifteen rounds completed.") : result.outcome === "lost" ? "You were incapacitated." : "You withdrew.") : result?.caravan ? (result.outcome === "won" ?
+      const text = result?.arena ? combatOutcome(state,result)?.message : result?.pve ? (result.outcome === "won" ? result.opponent_name + " defeated" + (result.gold ? " · Bounty earned: " + money(result.gold) : "") : result.outcome === "draw" ? (result.draw_reason === "timeout" ? "Time expired." : "Fifteen rounds completed.") : result.outcome === "lost" ? "You were incapacitated." : "You withdrew.") : result?.caravan ? (result.outcome === "won" ?
         "Caravan defeated · " + money(result.gold) + " earned" :
         result.outcome === "draw" ? (result.draw_reason === "timeout" ? "Time expired." : "Round limit reached.") + " The caravan continues. No spoils." :
         result.outcome === "fled" ? "You withdrew from the raid." : "The caravan held the field.") :
@@ -523,8 +529,10 @@ export function createCommunityViews(ctx) {
       const finalTarget = result?.caravan ?
         result.targets?.find(t => t.id === result.last_target_id) :
         result?.pve ? {id:result.opponent_id,name:result.opponent_name,hp:result.opponent_hp,max_hp:result.opponent_max_hp,mana:result.opponent_mana,max_mana:result.opponent_max_mana} : opponent;
-      return heading("", title, result?.outcome === "won" && !result.war_id ? "" : text) +
-        combatPortraits(state, finalTarget, result?.impacts) +
+      const checkpoint = result?.arena && state.arena?.gauntlet?.active;
+      const arenaActions = result?.arena ? '<div class="combat-actions">'+(checkpoint ? button("Face next opponent",'data-ui="gauntlet-continue"'+disabled(pending||p.stamina<2),"gold")+button("Claim "+money(checkpoint.purse),'data-ui="gauntlet-claim"'+disabled(pending),"secondary") : button("Arena",'data-tab="track"',"secondary"))+'</div>' : "";
+      return heading("", result?.arena ? combatOutcome(state,result)?.title : title, result?.arena ? text : result?.outcome === "won" && !result.war_id ? "" : text) +
+        combatPortraits(state, finalTarget, result?.impacts) + arenaActions +
         panel("Battle report", result ? result.rounds + " rounds" + (result.xp ? " · " + result.xp + " combat XP" : "") : "", logs);
     }
     const defending = duel.role === "defender";
@@ -580,7 +588,7 @@ export function createCommunityViews(ctx) {
     const logs = duel.log.length ?
       combatLog(duel, state) :
       '<p class="small">No combat rounds recorded yet.</p>';
-    return heading("", "Combat · " + duel.opponent_name,
+    return heading("", (duel.arena ? "Gauntlet · "+duel.stage+"/10 · " : "Combat · ") + duel.opponent_name,
       (defending ? "Defending automatically · " : "Choose your move · ") +
       "Round " + (duel.round + 1) +
       (duel.max_rounds ? " of " + duel.max_rounds : "") +

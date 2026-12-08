@@ -32,6 +32,11 @@ class WorldState:
     riding_xp: dict[str, int] = field(default_factory=dict)
     last_race_minute: dict[str, int] = field(default_factory=dict)
     race_results: dict[str, dict] = field(default_factory=dict)
+    horse_training: dict[tuple[str, str], dict[str, int]] = field(default_factory=dict)
+    horse_xp: dict[tuple[str, str], int] = field(default_factory=dict)
+    gauntlets: dict[str, dict] = field(default_factory=dict)
+    gauntlet_cooldowns: dict[str, int] = field(default_factory=dict)
+    gauntlet_results: dict[str, dict] = field(default_factory=dict)
     guilds: dict[str, Guild] = field(default_factory=dict)
     next_guild_id: int = 1
     wars: dict[str, WarRecord] = field(default_factory=dict)

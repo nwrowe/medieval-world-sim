@@ -493,7 +493,7 @@ class MultiplayerGame:
                 if name == "flee_duel":
                     flee_success = secrets.randbits(1)
                     self.world._flee_success = bool(flee_success)
-                if name in ("practice_magic", "race_horse", "investigate_site"):
+                if name in ("practice_magic", "race_horse", "arena_race", "investigate_site"):
                     self.world._private_rng_key = self._rng_key
                 try:
                     outcome = self.world.execute(actor_id, name, params,
@@ -508,7 +508,7 @@ class MultiplayerGame:
                 # An attacker must not freeze the entire shared-world clock by
                 # opening a PvP duel and going offline. NPC turn-based fights
                 # retain their historical time-advance restriction.
-                if any(self.world.actors[duel.defender_id].kind == "npc"
+                if any(self.world.actors[duel.defender_id].kind == "npc" and not duel.defender_id.startswith("arena:")
                        for duel in self.world.state.duels.values()):
                     raise ActionError("Finish active NPC combat before advancing world time")
                 self.world.advance(params["minutes"])

@@ -239,6 +239,8 @@ class TravelSystem:
         return self.plan_hex_journey(actor, target)[0]
 
     def ensure_available(self, actor, *, allow_travel=False):
+        if actor.id in self.world.state.gauntlets:
+            raise ActionError("Finish your Gauntlet before traveling")
         if self.world.caravans.battle_for(actor.id) or ((contract := self.world.state.caravan_escorts.get(actor.id)) and contract.phase == "fighting"):
             raise ActionError("Finish the caravan battle before traveling")
         if actor.destination is not None and not allow_travel:
@@ -379,6 +381,8 @@ class TravelSystem:
                           if start_minute < record[2] <= end)
         boundaries.update(record[3] for record in self.world.state.bounties.values()
                           if start_minute < record[3] <= end)
+        boundaries.update(run["break_until"] for run in self.world.state.gauntlets.values()
+                          if run["break_until"] is not None and start_minute < run["break_until"] <= end)
         for moment in sorted(boundaries):
             self.world.minute = moment
             if moment % 1440 == 0:
@@ -392,6 +396,10 @@ class TravelSystem:
                         self.world.deposits[city][item] = min(DEPOSIT_CAP, self.world.deposits[city][item] + rate)
             self.world.city_contracts.settle(moment)
             self.world.encounters.settle()
+            if any(run["break_until"] is not None and run["break_until"] <= moment for run in self.world.state.gauntlets.values()):
+                self._regenerate(regen_start, moment)
+                regen_start = moment
+                self.world.arena_system.settle()
             for a in self.world.actors.values():
                 if a.destination is not None:
                     reveal_travel_progress(self.world, a)
@@ -454,7 +462,7 @@ class TravelSystem:
         interval = HEALTH_REGEN_MINUTES
         health_ticks = end // interval - start_minute // interval
         for actor in self.world.actors.values():
-            if actor.id.startswith("pve:") or self.world.caravans.battle_for(actor.id):
+            if actor.id.startswith(("pve:", "arena:")) or actor.id in self.world.state.gauntlets or self.world.caravans.battle_for(actor.id):
                 continue
             until = self.world.state.tavern_room_until.get(actor.id, 0)
             extra_stamina = bonus_ticks(start_minute, end, until, STAMINA_REGEN_MINUTES)

@@ -133,9 +133,9 @@ def validate_world(world: WorldEngine) -> None:
                     account.work.endurance >= 0 and account.work.shifts >= 0 and
                     all(isinstance(v, int) and 0 <= v <= 100
                         for v in account.work.experience.values()) and
-                    account.max_hp == 24 + 4 * (account.level - 1) + (
+                    (account.id.startswith("arena:") or account.max_hp == 24 + 4 * (account.level - 1) + (
                         5 if "school:physical" in world.state.merit_claims.get(account.id, set())
-                        else 0) and
+                        else 0)) and
                     account.max_stamina == MAX_STAMINA and
                     (all(type(getattr(account.progression, k)) is int and getattr(account.progression, k) >= 1 for k in ATTRIBUTES)
                      and type(account.progression.combat_allocated) is bool
@@ -318,9 +318,42 @@ def validate_world(world: WorldEngine) -> None:
         if aid not in world.actors or site_id not in site_ids or type(until) is not int or until < 0:
             raise AssertionError("Invalid encounter cooldown")
     for aid, actor in world.actors.items():
-        if aid.startswith("pve:") and (actor.kind != "npc" or actor.gold or actor.gear_ids or actor.inventory
+        if aid.startswith(("pve:", "arena:")) and (actor.kind != "npc" or actor.gold or actor.gear_ids or actor.inventory
                 or not any(d.defender_id == aid for d in world.state.duels.values())):
             raise AssertionError("Orphaned encounter enemy")
+    from ..systems.arena import GAUNTLET_PURSE, GLADIATORS, enemy_id, enemy_spec
+    from ..systems.track import BREED_ATTRIBUTES, HORSE_ATTRIBUTES
+    for aid, actor in world.actors.items():
+        if aid.startswith("arena:"):
+            spec = enemy_spec(aid)
+            owner = aid.split(":", 2)[-1]
+            if not spec or actor.max_hp != spec.hp or owner not in world.state.gauntlets:
+                raise AssertionError("Invalid Arena opponent")
+    for (aid, breed), trained in world.state.horse_training.items():
+        if breed not in world.state.horses.get(aid, []) or not isinstance(trained, dict):
+            raise AssertionError("Invalid horse training owner")
+        bases = dict(zip(HORSE_ATTRIBUTES, BREED_ATTRIBUTES[breed]))
+        if any(k not in bases or type(v) is not int or not 0 <= v <= 100-bases[k] for k,v in trained.items()):
+            raise AssertionError("Invalid horse attribute progression")
+    for (aid, breed), xp in world.state.horse_xp.items():
+        if breed not in world.state.horses.get(aid, []) or type(xp) is not int or xp < 0:
+            raise AssertionError("Invalid horse XP")
+    for aid, run in world.state.gauntlets.items():
+        actor = world.actors.get(aid)
+        if (not actor or actor.kind != "human" or actor.city != run["city"] or actor.destination
+                or actor.wilderness_hex is not None or actor.hp <= 0 or actor.defeated_until is not None
+                or type(run["cleared"]) is not int or not 0 <= run["cleared"] < len(GLADIATORS)
+                or run["escrow"] != GAUNTLET_PURSE):
+            raise AssertionError("Invalid active Gauntlet")
+        duel = world.state.duels.get(aid)
+        if duel:
+            if run["break_until"] is not None or duel.defender_id != enemy_id(run["cleared"]+1, aid):
+                raise AssertionError("Invalid Gauntlet bout")
+        elif not run["cleared"] or type(run["break_until"]) is not int or run["break_until"] <= world.minute:
+            raise AssertionError("Invalid Gauntlet checkpoint")
+    for aid, until in world.state.gauntlet_cooldowns.items():
+        if aid not in world.actors or type(until) is not int or until < 0:
+            raise AssertionError("Invalid Gauntlet cooldown")
     for actor_id, attempts in world.state.site_attempts.items():
         if actor_id not in world.actors or type(attempts) is not dict:
             raise AssertionError("Invalid wilderness actor record")

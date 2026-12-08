@@ -59,7 +59,7 @@ def create_schema(game: MultiplayerGame) -> None:
 def _profiles(game: MultiplayerGame) -> tuple[NPCProfile, ...]:
     profiles = []
     for actor_id, actor in sorted(game.world.actors.items()):
-        if actor.kind != "npc" or actor_id.startswith("pve:"):
+        if actor.kind != "npc" or actor_id.startswith(("pve:", "arena:")):
             continue
         # Permanent home and role come from the seeded actor's stable ID,
         # not its current destination; a traveler stays a hauler on restart.

@@ -1854,3 +1854,18 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
 .city-oblique {min-width:840px;}
 .city-oblique .city-marker-tip text {font-size:12px;}
 .city-oblique .city-marker[role="button"]:is(:hover,:focus-visible) .city-service-hit {fill:#ffe5a2;fill-opacity:1;stroke:#9b641e;stroke-width:3;}
+
+/* Arena: compact stable cards, purse ladder, server-timed replay. */
+.arena-stat { display:grid; grid-template-columns: 105px 1fr 30px; align-items:center; gap:8px; font-size:.85rem; margin:4px 0; }
+.arena-stat meter { width:100%; height:12px; accent-color:#c6a66a; }
+.arena-stat b { text-align:right; }
+.arena-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:end; margin-top:10px; }
+.arena-controls label { display:grid; gap:3px; font-size:.8rem; }
+.arena-controls select { max-width:100%; color:var(--ink); background:var(--paper); border:1px solid var(--line); padding:6px; }
+.arena-stage { display:flex; justify-content:space-between; gap:12px; padding:7px 9px; border-bottom:1px solid rgba(170,147,107,.22); }
+.arena-cleared { color:var(--moss); font-weight:600; }
+:root[data-theme="dark"] .arena-cleared { color:#83bf85; }
+.chronicle-tag[data-category="Arena"] {--tag-bg:#f5d8bd;--tag-fg:#994822;}
+.arena-race-svg { display:block; width:100%; max-width:680px; margin:8px auto; }
+.arena-race-legend { display:flex; flex-wrap:wrap; gap:6px 16px; margin:8px 0; font-size:.8rem; }
+.arena-race-legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }

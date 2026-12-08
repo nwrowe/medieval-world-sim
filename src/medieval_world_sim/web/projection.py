@@ -117,6 +117,8 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
     hex_departures = {}
     public_names = {**npc_names, **human_names, actor_id: name}
     from ..content.encounters import enemy_id, profile
+    from ..systems.arena import enemy_id as arena_enemy_id, GLADIATORS
+    public_names.update({arena_enemy_id(i+1, actor_id): spec.enemy for i,spec in enumerate(GLADIATORS)})
     if w.state.combat_attributes_v2:
         public_names.update({enemy_id(s.id, actor_id): profile(w, s).enemy for s in w.geography.sites if profile(w, s)})
     for event in w.events:
@@ -251,6 +253,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
         spec = w.encounters.spec_for_enemy(foe.id)
         active_duel = {
             **({"pve": True} if spec else {}),
+            **({"arena": True, "stage": w.state.gauntlets[actor_id]["cleared"]+1} if foe.id.startswith("arena:") else {}),
             "opponent_id": foe.id,
             "opponent_name": public_names.get(foe.id, foe.id),
             "opponent_hp": foe.hp, "opponent_max_hp": foe.max_hp,
@@ -293,7 +296,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                 and npc.wilderness_hex is None and npc.destination is None
                 and npc.hp > 0 and npc.defeated_until is None
                 and actor.hp > 0 and actor.defeated_until is None and not is_traveling
-                and active_duel is None and not any(
+                and active_duel is None and actor_id not in w.state.gauntlets and not any(
                     npc.id in (d.attacker_id, d.defender_id)
                     for d in w.state.duels.values())
             ),
@@ -315,7 +318,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                     and other.wilderness_hex is None and other.destination is None
                     and other.hp > 0 and other.defeated_until is None
                 and actor.hp > 0 and actor.defeated_until is None and not is_traveling
-                    and active_duel is None and not any(
+                    and active_duel is None and actor_id not in w.state.gauntlets and other.id not in w.state.gauntlets and not any(
                         other.id in (d.attacker_id, d.defender_id)
                         for d in w.state.duels.values())
                 ),
@@ -567,6 +570,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
             "used_today": w.state.church_healed_day.get(actor_id) == now // 1440},
         "tavern": w.tavern_system.view(actor_id),
         "bounties": w.encounters.view(actor_id),
+        "arena": w.arena_system.view(actor_id),
         "track": {"horses": [
             {"id": breed, "name": spec["name"], "price": spec["price"],
              "speed": spec["speed"], "stamina": spec["stamina"],

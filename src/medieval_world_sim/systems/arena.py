@@ -1,0 +1,194 @@
+"""Private ten-bout Arena Gauntlet. Ordinary turn-based combat, one escrowed purse."""
+from dataclasses import dataclass
+from ..core.entities import Actor, DuelState
+from ..core.exploration import reveal
+from ..content.combat_attributes import ATTRIBUTES, set_attributes
+from ..errors import ActionError
+from .magic import grow_mana_capacity
+
+@dataclass(frozen=True)
+class Gladiator:
+    enemy: str
+    value: int
+    hp: int
+    attack: int
+    weapon: str
+    reward: int
+    archetype: str = "fighter"
+
+# Each reward is the cumulative purse available at that checkpoint.
+GLADIATORS = (
+    Gladiator("Arena Recruit", 6, 12, 2, "fists", 5),
+    Gladiator("Pit Brawler", 10, 15, 3, "fists", 10),
+    Gladiator("Bronze Swordsman", 17, 19, 4, "sword", 18),
+    Gladiator("Shieldbearer", 28, 24, 5, "mace", 30),
+    Gladiator("Iron Duelist", 45, 29, 6, "sword", 45),
+    Gladiator("Ashen Blade", 72, 34, 7, "axe", 65),
+    Gladiator("Runewarden", 115, 39, 8, "arcane bolt", 90, "mage"),
+    Gladiator("Veteran Gladiator", 180, 44, 9, "sword", 120),
+    Gladiator("The Iron Sentinel", 280, 50, 11, "greatsword", 160),
+    Gladiator("Arena Champion", 450, 60, 13, "greatsword", 220),
+)
+GAUNTLET_PURSE = GLADIATORS[-1].reward
+GAUNTLET_COOLDOWN = 60
+# Inactivity between fights can release the prize reserve and allow recovery.
+GAUNTLET_BREAK_MINUTES = 30
+
+
+def enemy_id(stage, actor_id):
+    return f"arena:{stage}:{actor_id}"
+
+
+def enemy_spec(identifier):
+    if not isinstance(identifier, str) or not identifier.startswith("arena:"):
+        return None
+    parts = identifier.split(":", 2)
+    if len(parts) != 3 or not parts[1].isdigit():
+        return None
+    stage = int(parts[1])
+    return GLADIATORS[stage-1] if 1 <= stage <= len(GLADIATORS) else None
+
+
+class ArenaSystem:
+    def __init__(self, world):
+        self.world = world
+
+    def local(self, actor, *, continuing=False):
+        w = self.world
+        w._at_city(actor)
+        if actor.kind != "human":
+            raise ActionError("Only adventurers may enter the Arena")
+        if actor.id in w.state.caravan_escorts or actor.id in w.state.caravan_raid_orders:
+            raise ActionError("Finish your caravan assignment first")
+        if w.caravans.battle_for(actor.id) or any(actor.id in (d.attacker_id, d.defender_id, *d.assistants) for d in w.state.duels.values()):
+            raise ActionError("Finish your current combat first")
+        if not continuing and actor.id in w.state.gauntlets:
+            raise ActionError("Finish or claim your Gauntlet first")
+
+    def start(self, actor_id):
+        w = self.world
+        actor = w._actor(actor_id)
+        self.local(actor)
+        if not w.state.combat_attributes_v2 or not actor.progression.combat_allocated:
+            raise ActionError("Allocate your combat attributes first")
+        if actor.stamina < 2:
+            raise ActionError("Not enough stamina")
+        if w.state.gauntlet_cooldowns.get(actor_id, 0) > w.minute:
+            raise ActionError("The Gauntlet is recovering")
+        city = w.cities[actor.city]
+        if city.gold < GAUNTLET_PURSE:
+            raise ActionError("The city cannot fund the Gauntlet purse")
+        city.gold -= GAUNTLET_PURSE
+        w.state.gauntlets[actor_id] = {"city": actor.city, "cleared": 0, "escrow": GAUNTLET_PURSE,
+                                        "break_until": None}
+        w._emit("gauntlet_started", actor_id, actor.city)
+        return self._bout(actor, 1)
+
+    def _bout(self, actor, stage):
+        w = self.world
+        spec = GLADIATORS[stage-1]
+        foe = Actor(enemy_id(stage, actor.id), "npc", city=actor.city, gold=0)
+        foe.discovered_cities.add(actor.city)
+        point = w.geography_settlements[actor.city]
+        reveal(w, foe, (point.x, point.y))
+        foe.level = stage
+        foe.hp = foe.max_hp = spec.hp
+        grow_mana_capacity(foe)
+        stats = dict.fromkeys(ATTRIBUTES, spec.value)
+        if spec.archetype == "mage":
+            stats.update(focus=spec.value*2, resolve=spec.value*2, strength=spec.value//2, defense=spec.value//2)
+        set_attributes(foe, stats)
+        foe.progression.combat_allocated = True
+        w.actors[foe.id] = foe
+        ward = actor.magic.ward_charge
+        actor.magic.ward_charge = 0
+        w.state.last_duels.pop(actor.id, None)
+        w.state.gauntlets[actor.id]["break_until"] = None
+        w.state.duels[actor.id] = DuelState(actor.id, foe.id, pending_ward=ward, deadline_at=w.combat.deadline(300))
+        w._emit("duel_started", actor.id, foe.id, 0)
+        return {"opponent_id": foe.id, "stage": stage}
+
+    def continue_run(self, actor_id):
+        w = self.world
+        actor = w._actor(actor_id)
+        self.local(actor, continuing=True)
+        run = w.state.gauntlets.get(actor_id)
+        if not run or run["city"] != actor.city or not 1 <= run["cleared"] < len(GLADIATORS):
+            raise ActionError("No Gauntlet checkpoint available")
+        if actor.stamina < 2:
+            raise ActionError("Not enough stamina; claim your purse")
+        return self._bout(actor, run["cleared"]+1)
+
+    def claim(self, actor_id):
+        w = self.world
+        self.local(w._actor(actor_id), continuing=True)
+        run = w.state.gauntlets.get(actor_id)
+        if not run or not run["cleared"]:
+            raise ActionError("No purse to claim")
+        return self._close(actor_id, "claimed", GLADIATORS[run["cleared"]-1].reward)
+
+    def finish_bout(self, duel, outcome):
+        w = self.world
+        actor_id = duel.attacker_id
+        run = w.state.gauntlets[actor_id]
+        if outcome == "won":
+            run["cleared"] += 1
+            stage = run["cleared"]
+            w._emit("gauntlet_bout_won", actor_id, stage, GLADIATORS[stage-1].enemy)
+            if stage == len(GLADIATORS):
+                return self._close(actor_id, "completed", GAUNTLET_PURSE)
+            run["break_until"] = w.minute + GAUNTLET_BREAK_MINUTES
+            return {"status": "checkpoint", "cleared": stage, "purse": GLADIATORS[stage-1].reward, "gold": 0}
+        # A loss, draw, or withdrawal during a bout forfeits the purse. The
+        # player retains their true combat HP, stamina, mana and XP.
+        return self._close(actor_id, outcome, 0)
+
+    def _close(self, actor_id, status, prize):
+        w = self.world
+        run = w.state.gauntlets.pop(actor_id)
+        w.cities[run["city"]].gold += run["escrow"] - prize
+        w.actors[actor_id].gold += prize
+        w.state.gauntlet_cooldowns[actor_id] = w.minute + GAUNTLET_COOLDOWN
+        result = {"status": status, "cleared": run["cleared"], "gold": prize, "city": run["city"]}
+        w.state.gauntlet_results[actor_id] = result
+        w._emit("gauntlet_finished", actor_id, run["city"], status, run["cleared"], prize)
+        return result
+
+    def settle(self):
+        for aid, run in list(self.world.state.gauntlets.items()):
+            if run["break_until"] is not None and run["break_until"] <= self.world.minute:
+                # An unattended checkpoint retires safely, not a failed fight.
+                self._close(aid, "claimed", GLADIATORS[run["cleared"]-1].reward)
+
+    def view(self, actor_id):
+        from .track import (HORSES, HORSE_ATTRIBUTES, COURSES, horse_attributes, riding_level,
+                            RACE_STAMINA_COST, RACE_ENTRY, RACE_COOLDOWN, RACE_PURSES, TRAIN_COST)
+        w = self.world
+        actor = w._actor(actor_id)
+        active = w.state.gauntlets.get(actor_id)
+        run = None
+        if active:
+            run = {"city": active["city"], "cleared": active["cleared"],
+                   "purse": GLADIATORS[active["cleared"]-1].reward if active["cleared"] else 0,
+                   "fighting": actor_id in w.state.duels, "break_until": active["break_until"]}
+        xp = w.state.riding_xp.get(actor_id, 0)
+        return {"horses": [{"id": breed, "name": spec["name"], "price": spec["price"],
+                            "owned": breed in w.state.horses.get(actor_id, []),
+                            "attributes": horse_attributes(w, actor_id, breed),
+                            "xp": w.state.horse_xp.get((actor_id, breed), 0)} for breed, spec in HORSES.items()],
+                "attributes": list(HORSE_ATTRIBUTES), "courses": [{"id": key, **{k:v for k,v in spec.items() if k != "weights"}}
+                                                                   for key,spec in COURSES.items()],
+                "riding_xp": xp, "riding_level": riding_level(xp), "race_cost": RACE_STAMINA_COST,
+                "entry_fee": RACE_ENTRY, "train_cost": TRAIN_COST, "purses": list(RACE_PURSES[:3]),
+                "cooldown_remaining": max(0, w.state.last_race_minute.get(actor_id, -RACE_COOLDOWN)+RACE_COOLDOWN-w.minute),
+                "last_result": w.state.race_results.get(actor_id),
+                "gauntlet": {"opponents": [{"stage": i+1, "name": spec.enemy, "purse": spec.reward}
+                                           for i,spec in enumerate(GLADIATORS)],
+                             "active": run, "last_result": w.state.gauntlet_results.get(actor_id),
+                             "cooldown_remaining": max(0, w.state.gauntlet_cooldowns.get(actor_id, 0)-w.minute),
+                             "available": (w.state.combat_attributes_v2 and actor.progression.combat_allocated
+                                           and not actor.destination and actor.wilderness_hex is None
+                                           and actor.hp>0 and actor.defeated_until is None and not active
+                                           and actor_id not in w.state.caravan_escorts and actor_id not in w.state.caravan_raid_orders
+                                           and not any(actor_id in (d.attacker_id,d.defender_id,*d.assistants) for d in w.state.duels.values())
+                                           and w.cities[actor.city].gold >= GAUNTLET_PURSE)}}

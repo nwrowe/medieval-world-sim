@@ -38,7 +38,8 @@ from ..systems.combat import CombatSystem, CombatOutcome
 from ..systems.duels import DuelSystem
 from ..systems.encounters import EncounterSystem
 from ..systems.spells import SpellSystem
-from ..systems.track import TrackSystem
+from ..systems.track import TrackSystem, arena_race, train_horse
+from ..systems.arena import ArenaSystem
 from ..systems.guilds import GuildSystem, ROLES, MAX_GUILD_MEMBERS
 from ..systems.warfare import WarSystem
 from ..systems.merits import MeritSystem, ACHIEVEMENTS, MERIT_UPGRADES
@@ -122,6 +123,7 @@ class WorldEngine:
         self.encounters = EncounterSystem(self)
         self.spell_system = SpellSystem(self)
         self.track_system = TrackSystem(self)
+        self.arena_system = ArenaSystem(self)
         self.guild_system = GuildSystem(self)
         self.war_system = WarSystem(self)
         self.chat_system = ChatSystem(self)
@@ -213,6 +215,7 @@ class WorldEngine:
     def total_gold(self) -> int:
         return (self.crown_gold + self.state.contract_escrow_gold
                 + sum(c[2] for c in self.state.bounties.values())
+                + sum(run["escrow"] for run in self.state.gauntlets.values())
                 + sum(c.reward for c in self.state.caravan_escorts.values())
                 + sum(c.stake for c in self.state.caravan_raid_orders.values())
                 + sum(a.gold for a in self.actors.values())
@@ -816,6 +819,26 @@ class WorldEngine:
         return self.track_system.race(actor_id, breed)
 
     @atomic_action
+    def arena_race(self, actor_id: str, breed: str, course: str) -> dict:
+        return arena_race(self, actor_id, breed, course)
+
+    @atomic_action
+    def train_horse(self, actor_id: str, breed: str, attribute: str, stamina: int) -> dict:
+        return train_horse(self, actor_id, breed, attribute, stamina)
+
+    @atomic_action
+    def start_gauntlet(self, actor_id: str) -> dict:
+        return self.arena_system.start(actor_id)
+
+    @atomic_action
+    def continue_gauntlet(self, actor_id: str) -> dict:
+        return self.arena_system.continue_run(actor_id)
+
+    @atomic_action
+    def claim_gauntlet(self, actor_id: str) -> dict:
+        return self.arena_system.claim(actor_id)
+
+    @atomic_action
     def found_guild(self, actor_id: str, name: str) -> dict:
         return self.guild_system.found(actor_id, name)
 
@@ -926,6 +949,10 @@ class WorldEngine:
                     and action not in ("duel_turn", "flee_duel",
                                        "send_chat", "create_chat_room")):
                 raise ActionError("Finish your current duel first")
+            if principal_id in self.state.gauntlets and action not in (
+                    "duel_turn", "flee_duel", "continue_gauntlet", "claim_gauntlet",
+                    "send_chat", "create_chat_room"):
+                raise ActionError("Claim your Gauntlet purse or continue the competition first")
             escort = self.state.caravan_escorts.get(principal_id)
             if ((self.caravans.battle_for(principal_id) or (escort and escort.phase == "fighting")) and
                     action not in ("caravan_raid_turn", "flee_duel", "send_chat", "create_chat_room")):

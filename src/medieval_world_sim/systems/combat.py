@@ -78,7 +78,7 @@ class CombatSystem:
     def next_deadline(self):
         if self.legacy_combat_limits:
             return None
-        deadlines = [d.deadline_at for d in self.world.state.duels.values() if d.round]
+        deadlines = [d.deadline_at for d in self.world.state.duels.values() if d.round or d.defender_id.startswith("arena:")]
         deadlines += [b.get("deadline_at") for b in self.world.state.caravan_battles.values()]
         return min((d if d is not None else 0 for d in deadlines), default=None)
 
@@ -88,6 +88,11 @@ class CombatSystem:
         w = self.world
         for duel in list(w.state.duels.values()):
             if not duel.round:
+                if duel.defender_id.startswith("arena:"):
+                    if duel.deadline_at is None:
+                        duel.deadline_at = now + 300_000
+                    elif duel.deadline_at <= now:
+                        w.duel_system.draw(duel, "timeout")
                 continue
             if duel.deadline_at is None:
                 duel.deadline_at = now + 90_000
@@ -214,7 +219,7 @@ class CombatSystem:
         weapon_id = attacker.equipped.get(weapon_slot)
         # Fists are always available; even an unarmed defender counterattacks.
         base_attack = effective_attack(self.world.gear[weapon_id]) if weapon_id is not None else 3
-        if attacker.id.startswith("pve:"):
+        if attacker.id.startswith(("pve:", "arena:")):
             base_attack = self.world.encounters.spec_for_enemy(attacker.id).attack
         slots = ARMOR_SLOTS if self.legacy_global_armor or region is None else REGION_ARMOR[region] + ("offhand",)
         armor_ids = [defender.equipped.get(slot) for slot in slots]
@@ -288,6 +293,9 @@ class CombatSystem:
     def attack(self, attacker_id: str, defender_id: str) -> CombatOutcome:
         attacker = self.world._actor(attacker_id)
         defender = self.world._actor(defender_id)
+        if (attacker_id in self.world.state.gauntlets or defender_id in self.world.state.gauntlets
+                or defender_id.startswith("arena:")):
+            raise ActionError("Arena competitors cannot be attacked outside their bout")
         if attacker_id == defender_id:
             raise ActionError("Cannot attack yourself")
         if self.world._at_city(attacker) != self.world._at_city(defender):

@@ -216,6 +216,11 @@ EVENT_FIELDS = {
     "church_healed": ["actor_id", "gold", "health_restored"],
     "horse_purchased": ["actor_id", "breed", "gold"],
     "horse_raced": ["actor_id", "breed", "placing", "xp", "prize"],
+    "horse_trained": ["actor_id", "breed", "attribute", "stamina", "gain"],
+    "arena_race_completed": ["actor_id", "breed", "course", "placing", "xp", "prize"],
+    "gauntlet_started": ["actor_id", "city"],
+    "gauntlet_bout_won": ["actor_id", "stage", "name"],
+    "gauntlet_finished": ["actor_id", "city", "status", "cleared", "prize"],
     "combat": [
         "attacker_id",
         "defender_id",

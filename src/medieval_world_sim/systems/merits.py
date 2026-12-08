@@ -43,8 +43,17 @@ ACHIEVEMENTS = {
     "roadfarer": Achievement("Roadfarer", "Complete a journey"),
     "spellbound": Achievement("Spellbound", "Unlock your first spell"),
     "challenger": Achievement("Challenger", "Win a turn-based duel"),
-    "stablehand": Achievement("Stablehand", "Own a racehorse"),
-    "rider": Achievement("Rider", "Complete your first race"),
+    "stablehand": Achievement("Stablehand", "Own a racehorse", category="Arena"),
+    "rider": Achievement("Rider", "Complete your first race", category="Arena"),
+    "run_the_gauntlet": Achievement("Run the Gauntlet", "Defeat all ten Gauntlet opponents in one run", category="Arena"),
+    "gauntlet_contender": Achievement("Arena Contender", "Defeat five opponents in a single Gauntlet", category="Arena"),
+    "horse_trainer": Achievement("Horse Trainer", "Train a racehorse", category="Arena"),
+    **{f"arena_races_{n}": Achievement(f"Race Veteran {CARAVAN_RANKS[i]}", f"Finish {n} races", category="Arena")
+       for i,n in enumerate((10, 50, 100, 500))},
+    **{f"arena_wins_{n}": Achievement(f"Race Champion {CARAVAN_RANKS[i]}", f"Win {n} race" + ("s" if n!=1 else ""), category="Arena")
+       for i,n in enumerate((1, 10, 50, 100, 500))},
+    **{f"arena_gauntlets_{n}": Achievement(f"Gladiator {CARAVAN_RANKS[i]}", f"Complete {n} full Gauntlets", category="Arena")
+       for i,n in enumerate((5, 25, 100))},
     "guild_founder": Achievement("Banner Bearer", "Found a guild"),
     "explore_25": Achievement("Cartographer I", "Explore 25% of the world"),
     "explore_50": Achievement("Cartographer II", "Explore 50% of the world"),
@@ -156,6 +165,19 @@ class MeritSystem:
             progress = pve_counts if pve_counts is not None else pve_progress(self.world, actor_id)
             count = progress[metric]
             return int(threshold) in count if metric == "tier" else count >= int(threshold)
+        if key == "run_the_gauntlet" or key.startswith("arena_gauntlets_"):
+            count = sum(e.kind == "gauntlet_finished" and e.data.get("actor_id") == actor_id
+                        and e.data.get("status") == "completed" and e.data.get("cleared") == 10 for e in events)
+            return count >= (1 if key == "run_the_gauntlet" else int(key.rsplit("_",1)[1]))
+        if key == "gauntlet_contender":
+            return any(e.kind == "gauntlet_bout_won" and e.data.get("actor_id") == actor_id
+                       and e.data.get("stage") >= 5 for e in events)
+        if key == "horse_trainer":
+            return bool(any(aid == actor_id for aid,_ in self.world.state.horse_training))
+        if key.startswith(("arena_races_", "arena_wins_")):
+            wins = key.startswith("arena_wins_")
+            return sum(e.kind in ("horse_raced","arena_race_completed") and e.data.get("actor_id") == actor_id
+                       and (not wins or e.data.get("placing") == 1) for e in events) >= int(key.rsplit("_",1)[1])
         if key.startswith("wealth_"):
             if net_worth is None:
                 net_worth = net_worth_estimate(self.world, actor)
@@ -230,7 +252,7 @@ class MeritSystem:
                     ],
                 "upgrades": [
                     {"id": track, "name": name, "level": level,
-                     **({"category": "Training"} if track in ATTRIBUTES else {}),
+                     **({"category": "Training"} if track in ATTRIBUTES else {"category": "Arena"} if track == "horsemanship" else {}),
                      "max_level": MAX_PERK_LEVEL,
                      "description": describe(level),
                      "next_description": describe(level + 1) if level < MAX_PERK_LEVEL else None,
