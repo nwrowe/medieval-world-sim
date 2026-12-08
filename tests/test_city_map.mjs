@@ -19,7 +19,9 @@ const render = (cityServices,locked=false)=>renderCityOverview({state,cityServic
   heading:(_,name)=>"<h2>"+name+"</h2>",panel:(name,_,body)=>"<section>"+name+body+"</section>",
   navGlyph:()=>"",locked});
 const all = render(services);
-assert.match(all,/CITY GATES/);
+assert.match(all,/High Gate/);
+assert.match(all,/WESTERN SEA/);
+assert.match(all,/city-oblique/);
 for(const entry of services) {
   assert.ok(all.includes('data-city-service="'+entry.id+'"'),entry.id+" should have a clickable map building");
   assert.ok(all.includes('class="city-service-link" data-tab="'+entry.id+'"'));

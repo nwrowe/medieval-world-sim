@@ -1,3 +1,5 @@
+import {CITY_LAYOUTS} from "./city-layouts.mjs";
+import {renderCitySvg} from "./city-renderer.mjs";
 /* Editable vector city plan. Coordinates and building types are independent
  * of the drawing primitives. Existing service IDs remain the navigation API. */
 export const CITY_BUILDINGS = {
@@ -131,6 +133,18 @@ function cityMap(services, esc, locked, cityName) {
     lots+'<g transform="translate(916 39)" aria-hidden="true"><path d="M0 -18L7 7 0 3 -7 7Z" fill="#796141" stroke="#4d432e"/><text y="-22" text-anchor="middle" class="city-map-gate">N</text></g></svg></div>';
 }
 
+// Authored cities use the oblique renderer; the original plan remains a
+// placeholder for cities awaiting their own geography and layout.
+const authoredMaps = new Map();
+function authoredCityMap(layout, services, locked) {
+  const key=JSON.stringify([layout.id,locked,services.map(s=>[s.id,s.title])]);
+  if(!authoredMaps.has(key)){
+    if(authoredMaps.size>=12)authoredMaps.delete(authoredMaps.keys().next().value);
+    authoredMaps.set(key,renderCitySvg(layout,{services,locked}));
+  }
+  return '<div class="city-map-scroll">'+authoredMaps.get(key)+'</div>';
+}
+
 export function renderCityOverview({state, cityServices, personalServices, esc, heading, panel, navGlyph, locked}) {
   if (!isAtCity(state)) return heading("", "City overview", "") + panel("Outside the city","","");
   const city = (state.cities || []).find(c=>c.id===state.player.city);
@@ -138,8 +152,10 @@ export function renderCityOverview({state, cityServices, personalServices, esc, 
   const list = links => '<div class="city-service-grid">'+links.map(entry=>
     '<button type="button" class="city-service-link" data-tab="'+esc(entry.id)+'"'+(locked?' disabled':'')+'>'+
     '<span class="city-service-icon" aria-hidden="true">'+navGlyph(entry)+'</span><span>'+esc(entry.title)+'</span></button>').join("")+'</div>';
+  const layout= CITY_LAYOUTS[state.player.city];
+  const illustration=layout?authoredCityMap(layout,cityServices,locked):cityMap(cityServices,esc,locked,name);
   return heading("",name,"")+
-    '<section class="panel city-plan-panel">'+cityMap(cityServices,esc,locked,name)+'</section>'+
+    '<section class="panel city-plan-panel">'+illustration+'</section>'+
     panel("City Services","",list(cityServices))+
     panel("Adventurer Services","",list(personalServices));
 }
