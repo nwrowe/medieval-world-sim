@@ -1,4 +1,4 @@
-import {CROWNREACH,CITY_SERVICE_NAMES} from "../src/medieval_world_sim/web/static/city-layouts.mjs";
+import {CROWNREACH,CITY_LAYOUTS,MAP_SERVICE_NAMES} from "../src/medieval_world_sim/web/static/city-layouts.mjs";
 import {renderCitySvg,projection,elevationAt,generateDistricts} from "../src/medieval_world_sim/web/static/city-renderer.mjs";
 import {History,parseLayout,clone,ARRAY_LAYERS,WALL_MATERIALS,ROOF_MATERIALS} from "./city-builder-model.mjs";
 const el=id=>document.getElementById(id);
@@ -6,11 +6,11 @@ const ns="http://www.w3.org/2000/svg";
 const STORAGE="oathmere.city-builder.v1";
 let initial=CROWNREACH;
 try{const draft=localStorage.getItem(STORAGE);if(draft)initial=parseLayout(draft)}catch{}
-const history=new History(initial);
+const history=new History(parseLayout(JSON.stringify(initial)));
 let layout=history.value,layer="landmarks",index=0,vertex=0,place=false,drag=null;
 const isArray=()=>ARRAY_LAYERS.includes(layer);
 const feature=()=>isArray()?layout[layer][index]:layout[layer];
-const outlineKey=()=>layer==="roads"||layer==="walls"?"points":layer==="districts"||layer==="scenery"?"polygon":null;
+const outlineKey=()=>layer==="roads"||layer==="rivers"||layer==="walls"?"points":layer==="districts"||layer==="scenery"?"polygon":null;
 const vertices=()=>layer==="land"?layout.land:feature()?.[outlineKey()];
 const selectedProps=()=>feature()&&typeof feature()==="object"&&!Array.isArray(feature())?feature():{};
 function status(message,error=false){el("status").textContent=message;el("status").classList.toggle("error",error);}
@@ -69,7 +69,7 @@ function sync(){
   // A service selector makes the important routing assignment discoverable.
   if(layer==="landmarks"&&feature()){
     const label=document.createElement("label"),select=document.createElement("select");
-    label.textContent="Service";for(const [k,v] of Object.entries(CITY_SERVICE_NAMES))select.add(new Option(v,k));
+    label.textContent="Service";for(const [k,v] of Object.entries(MAP_SERVICE_NAMES))select.add(new Option(v,k));
     select.value=feature().service;select.addEventListener("change",()=>attempt(()=>{const next=clone(layout);next.landmarks[index].service=select.value;commit(next);}));
     label.append(select);nums.append(label);
   }
@@ -173,9 +173,9 @@ const nextId=layer=>{let i=1;while(layout[layer].some(f=>f.id==="new-"+layer+"-"
 el("add").addEventListener("click",()=>attempt(()=>{
   const next=clone(layout),id=nextId(layer),center={id,x:600,y:600};
   const newFeature={
-    hills:{...center,r:120,height:20},roads:{id,width:12,points:[[600,600],[660,650]]},
+    hills:{...center,r:120,height:20},roads:{id,width:12,points:[[600,600],[660,650]]},rivers:{id,width:45,points:[[400,600],[800,650]]},
     walls:{id,height:24,width:13,points:[[600,600],[660,650]]},gates:{...center,angle:0,name:"New Gate"},
-    landmarks:{...center,kind:"house",service:Object.keys(CITY_SERVICE_NAMES).find(k=>!layout.landmarks.some(b=>b.service===k)),w:34,d:23,h:22,angle:0,roof:"#9a6d51",name:"New Landmark"},
+    landmarks:{...center,kind:"house",service:Object.keys(MAP_SERVICE_NAMES).find(k=>!layout.landmarks.some(b=>b.service===k)),w:34,d:23,h:22,angle:0,roof:"#9a6d51",name:"New Landmark"},
     districts:{id,polygon:[[550,550],[650,550],[650,650],[550,650]],count:20,min:10,max:20},
     scenery:{id,kind:"forest",polygon:[[550,550],[650,550],[650,650],[550,650]],count:20},
     extras:{...center,kind:"house",w:24,d:18,h:20,angle:0,roof:"#9a6d51"},
@@ -192,7 +192,9 @@ el("download").addEventListener("click",()=>download(layout.id+".json",JSON.stri
 el("svg").addEventListener("click",()=>download(layout.id+".svg",renderCitySvg(layout,{markers:el("pins").checked,editor:true}),"image/svg+xml"));
 el("import").addEventListener("click",()=>el("layout-file").click());
 el("layout-file").addEventListener("change",async()=>{try{const file=el("layout-file").files[0];if(file){if(file.size>1e6)throw new Error("Layout JSON exceeds 1 MB.");commit(parseLayout(await file.text()),"Layout imported.");}}catch(e){status(e.message,true);}finally{el("layout-file").value="";}});
-el("reset").addEventListener("click",()=>{if(confirm("Restore the original Crownreach layout? You can undo this."))commit(CROWNREACH,"Original restored.");});
+el("settlement").replaceChildren(...Object.values(CITY_LAYOUTS).map(d=>new Option(d.name,d.id)));
+el("settlement").value=layout.id;
+el("reset").addEventListener("click",()=>{const original=CITY_LAYOUTS[el("settlement").value];if(original&&confirm("Load the original "+original.name+" layout? You can undo this."))commit(parseLayout(JSON.stringify(original)),"Original restored.");});
 el("pins").addEventListener("change",render);el("handles").addEventListener("change",drawOverlay);
 el("zoom").addEventListener("input",()=>{el("preview").style.width=el("zoom").value+"%";});
 sync();render();status("Ready · select a layer or click a building.");

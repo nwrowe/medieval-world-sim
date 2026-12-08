@@ -21,7 +21,7 @@ section{border-bottom:1px solid var(--border);padding:0 0 13px;margin:0 0 13px}.
 <header><h1>Oathmere · City Map Builder</h1>
 <button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button>
 <button id="save">Save draft</button><button id="import">Import JSON</button><input type="file" id="layout-file" accept=".json,application/json">
-<button id="download">Export layout JSON</button><button id="svg">Export SVG</button><button id="reset">Reset to Crownreach</button>
+<button id="download">Export layout JSON</button><button id="svg">Export SVG</button><label>Settlement <select id="settlement"></select></label><button id="reset">Load original plan</button>
 </header>
 <main>
 <aside>
@@ -39,7 +39,7 @@ section{border-bottom:1px solid var(--border);padding:0 0 13px;margin:0 0 13px}.
 <button id="apply-camera" style="margin-top:8px">Apply city &amp; camera</button>
 </section>
 <section><h2>Design layers</h2>
-<label>Layer<select id="layer"><option value="land">Coastline / land</option><option value="hills">Elevation hills</option><option value="roads">Roads</option><option value="walls">Walls &amp; towers</option><option value="gates">Gates</option><option value="landmarks">Service landmarks</option><option value="districts">Residential districts</option><option value="scenery">Forests &amp; fields</option><option value="extras">Ships &amp; other buildings</option><option value="labels">Map labels</option><option value="palette">Materials &amp; roof colors</option></select></label>
+<label>Layer<select id="layer"><option value="land">Coastline / land</option><option value="hills">Elevation hills</option><option value="roads">Roads</option><option value="rivers">Rivers</option><option value="walls">Walls &amp; towers</option><option value="gates">Gates</option><option value="landmarks">Service landmarks</option><option value="districts">Residential districts</option><option value="scenery">Forests &amp; fields</option><option value="extras">Ships &amp; other buildings</option><option value="labels">Map labels</option><option value="palette">Materials &amp; roof colors</option></select></label>
 <div id="feature-control" class="field"><label>Feature<select id="feature"></select></label><div class="row"><button id="add">Add feature</button><button id="remove">Delete feature</button></div></div>
 <div id="numbers" class="grid"></div>
 <div id="points-control" class="field" hidden>

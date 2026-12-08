@@ -126,3 +126,20 @@ the existing Track service ID, page and gameplay remain unchanged.
 
 Crownreach's view box is shorter, the title has no subtitle, and the sea
 label is set away from the vessels.
+
+## Regional settlement atlas
+
+The settlement picker loads any of the twelve cities or Alderwick. Each plan
+has the same independent editable data format, and exporting/importing a
+specific settlement preserves the others. The River layer accepts a series
+of world-space centerline points and a width. Bridges, mountains and herb
+gardens are ordinary editable features with their own drawing primitives.
+Cities with local coastal access may have a shore gate distinct from the
+world-road gates; local footpaths do not create routes on the world map.
+Alderwick is a village, not a city: its location overview appears only while
+stationary at the village, with only existing gathering and training services.
+
+The authored coordinates are local artistic interpretations of the world
+hexes. The world geography test checks every settlement ID, hex, biome,
+nearby sea and road approach direction against the generated world catalog.
+Mistridge is on a river and has three stone bridges connecting two banks.

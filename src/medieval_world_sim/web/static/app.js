@@ -1,7 +1,7 @@
 import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,prewarmCombatPortrait,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome } from "/community-views.mjs";
-import { isAtCity, pendingCityArrival, renderCityOverview } from "/city-map.mjs";
+import { isAtCity, mappedLocation, pendingCityArrival, renderCityOverview } from "/city-map.mjs";
 import { createCityViews, trainingFeedback, meadFeedback } from "/city-views.mjs";
 import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey } from "/world-views.mjs";
 import { installMapDrag } from "/map-interactions.mjs";
@@ -1282,9 +1282,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const p = state.player;
     const remoteLinks = new Set(["inventory","equipment","magic","guilds","merits"]);
     return [...cityLinks.filter(t =>
+      t.id === "city" ? Boolean(isAtCity(state) || mappedLocation(state)) :
       t.id === "training-yard" ? Boolean(p.combat_training_location) :
       (!t.onlyCity || t.onlyCity === p.city) &&
-      (isAtCity(state) || remoteLinks.has(t.id))), ...wildernessServiceLinks(state)];
+      (isAtCity(state) || remoteLinks.has(t.id))).map(t => t.id === "city" && !isAtCity(state) ? {...t,title:"Village Overview"} : t), ...wildernessServiceLinks(state)];
   }
   function currentCityOverview() {
     const links = availableServiceLinks();
@@ -2226,7 +2227,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   registerCharacterElement();
   function render() {
-    if (tab === "city" && !isAtCity(state)) tab = "world";
+    if (tab === "city" && !isAtCity(state) && !mappedLocation(state)) tab = "world";
     if (!state?.duel) combatProfileId = null;
     if (["gathering","investigation"].includes(tab) && !wildernessServiceLinks(state).some(link => link.id === tab)) tab = "world";
     // Appearance saves update only the preview and existing controls. Avoid
