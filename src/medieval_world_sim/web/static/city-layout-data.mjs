@@ -2,7 +2,7 @@
  * the exported JSON using tools/install-city-layout.mjs. */
 const crownreach = {
   id:"crownreach", name:"Crownreach", subtitle:"", seed:2715,
-  camera:{angle:12,elevation:45,scale:1.09,origin:[155,-4],view:[0,0,1200,750]},
+  camera:{angle:12,elevation:45,scale:1.09,origin:[155,-4],view:[60,97.5,1140,652.5]},
   palette:{sea:"#779391",shallow:"#a0aea0",land:"#c2b78a",grass:"#8b9067",road:"#d9c49d",
     stone:"#b6a487",ink:"#554b3c",roof:["#a56b4e","#89614c","#926e53","#687774","#b08055","#796751"],
     thatch:["#b49159","#a58a55","#b39a65","#9c8555","#c0a16b"],
@@ -85,7 +85,7 @@ const crownreach = {
     {id:"ship-one",kind:"ship",x:132,y:410,w:66,d:18,h:42,angle:75,rig:"square"},
     {id:"ship-two",kind:"ship",x:207,y:327,w:58,d:17,h:38,angle:55,rig:"square"},
     {id:"ship-three",kind:"ship",x:120,y:560,w:54,d:15,h:33,angle:-25,rig:"lateen"},
-    {id:"ship-four",kind:"ship",x:58,y:259,w:56,d:15,h:34,angle:36,rig:"square"},
+    {id:"ship-four",kind:"ship",x:75,y:306,w:56,d:15,h:34,angle:36,rig:"square"},
     {id:"harbor-watch",kind:"tower",x:264,y:373,w:21,d:21,h:35,angle:0,roof:"#777c65"},
     {id:"north-chapel",kind:"house",x:559,y:297,w:20,d:18,h:19,angle:15,roof:"#6e7d76"},
     {id:"watch-house",kind:"house",x:315,y:609,w:24,d:19,h:22,angle:34,roof:"#8f6550"},
@@ -93,7 +93,7 @@ const crownreach = {
     {id:"road-inn",kind:"house",x:962,y:372,w:34,d:23,h:21,angle:43,roof:"#a86e51"},
   ],
   labels:[
-    {id:"western-sea",text:"WESTERN SEA",x:105,y:125,kind:"water"},
+    {id:"western-sea",text:"WESTERN SEA",x:340,y:135,kind:"water"},
     {id:"old-quarter",text:"OLD TOWN",x:455,y:711,kind:"district"},
     {id:"crown-hill",text:"CROWN HILL",x:610,y:227,kind:"district"},
   ]
