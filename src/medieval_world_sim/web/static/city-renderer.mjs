@@ -1,6 +1,6 @@
 /* A deterministic 2.5D SVG renderer. All art is constructed in city coordinates;
  * no external images, canvas, WebGL or runtime game APIs are needed. */
-import {CITY_SERVICE_NAMES} from "./city-layouts.mjs";
+import {MAP_SERVICE_NAMES} from "./city-layouts.mjs";
 export const escapeXml = value => String(value ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]));
 const f = n => Number(n.toFixed(2));
 const rad = d => d*Math.PI/180;
@@ -52,6 +52,11 @@ function nearestSegment(lines,p){
   return {distance:Math.sqrt(distance),angle:best?.angle||0,width:best?.width||0};
 }
 export function nearestRoad(layout,p){return nearestSegment(segments(layout.roads),p);}
+// River width is measured in local world units, so wet terrain stays clear
+// of houses, trees and field plots regardless of the viewing angle.
+export function riverClearance(layout,p){
+  return Math.min(Infinity,...segments(layout.rivers||[]).map(s=>Math.sqrt(segmentDistanceSquared(p,s))-s.width/2));
+}
 const footprintRadius = b => Math.hypot(b.w,b.d)/2;
 const hash = value => [...String(value)].reduce((n,c)=>Math.imul(n^c.charCodeAt(0),16777619)>>>0,2166136261);
 const STONE_KINDS=new Set(["castle","cathedral","academy","hall","forge","barracks","tower"]);
@@ -70,7 +75,7 @@ export function generateDistricts(layout) {
       const x=lx+rng()*(hx-lx),y=ly+rng()*(hy-ly), p=[x,y];
       const w=district.min+rng()*(district.max-district.min),d=w*(.60+rng()*.35);
       const radius=Math.hypot(w,d)/2;
-      if(!inPolygon(p,district.polygon)||!inPolygon(p,layout.land)||gardens.some(g=>inPolygon(p,g.polygon))||gardenEdges.some(s=>segmentDistanceSquared(p,s)<(radius+1)**2))continue;
+      if(!inPolygon(p,district.polygon)||!inPolygon(p,layout.land)||riverClearance(layout,p)<radius+4||gardens.some(g=>inPolygon(p,g.polygon))||gardenEdges.some(s=>segmentDistanceSquared(p,s)<(radius+1)**2))continue;
       const road=nearestSegment(roads,p);
       if(roads.some(s=>segmentDistanceSquared(p,s)<(s.width/2+radius+2)**2)||walls.some(s=>segmentDistanceSquared(p,s)<(radius+10)**2)||
          occupied.some((o,i)=>(x-o.x)**2+(y-o.y)**2<(radius+radii[i]+1.3)**2))continue;
@@ -85,6 +90,10 @@ export function generateDistricts(layout) {
       house.roof=colors[Math.floor(decoration()*colors.length)];
       house.material=decoration()<.12?"stone":house.timber?"timber":"plaster";
       if(house.material==="stone")house.wall="#b2a68c";
+      if(layout.geography?.biome==="desert"){
+        house.flat=decoration()<.73;house.material="plaster";house.wall=decoration()<.5?"#d0ae81":"#c2a37a";
+        house.roofMaterial="clay";house.roof="#a87951";
+      }
       occupied.push(house);radii.push(footprintRadius(house));result.push(house);placed++;
     }
   }
@@ -103,6 +112,8 @@ const ICONS={
   "training-yard":"M-8 7L7-8M3-8H7V-4M-7-1L1 7M-8 7L-4 3M-4 7L0 3",
   "caravan-contracts":"M-9 3V-5H6L9 3ZM-6 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6M5 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6",
   track:"M-7 8H7M-6 5L-2-1-5-3-1-8 6-4 4 2 7 5Z",
+  gathering:"M0 8V-6M0 2Q-9 1-8-6Q-1-6 0 2M0 0Q9-1 8-8Q2-7 0 0",
+  investigation:"M-7 0a7 7 0 1 0 14 0a7 7 0 1 0-14 0M-3 0H3M0-3V3",
   harbor:"M0-6V8M-4-1H4M-8 2V5Q0 12 8 5V2M0-6a2 2 0 1 0 0-4a2 2 0 1 0 0 4"
 };
 
@@ -609,6 +620,88 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
   function landmark(b){
     const t=local(b),w=b.w,d=b.d,h=b.h;
     switch(b.kind){
+      case "bridge": {
+        // Multi-arched masonry viaduct with visible voussoirs, stone deck,
+        // parapets and tapered ramps meeting the approach roads at ground.
+        const z=b.h, half=w/2, arches=3, step=w/arches, span=step*.76;
+        const q=local(b,0), stone=p.stone;
+        let out="";
+        for(const y of [-d/2,d/2]){
+          const c=shade(stone,y<0?.93:.80);
+          for(let i=0;i<arches;i++){
+            const cx=-half+step*(i+.5),r=span/2, rise=z*.70;
+            for(let k=0;k<14;k++){
+              const a=k*Math.PI/14,A=(k+1)*Math.PI/14;
+              const x1=cx-r*Math.cos(a),x2=cx-r*Math.cos(A),h1=rise*Math.sin(a),h2=rise*Math.sin(A);
+              out+=poly([q(x1,y,h1),q(x2,y,h2),q(x2,y,z),q(x1,y,z)],c,shade(c,.87),.32);
+              out+=poly([q(x1,y,h1),q(x2,y,h2),q(cx-(r+1.8)*Math.cos(A),y,(rise+1.8)*Math.sin(A)),q(cx-(r+1.8)*Math.cos(a),y,(rise+1.8)*Math.sin(a))],shade(c,1.14),shade(c,.65),.35);
+            }
+            for(const [a,A] of [[cx-step/2,cx-r],[cx+r,cx+step/2]]){
+              const v=q(a,y,0),u=q(A,y,0),V=q(a,y,z),U=q(A,y,z);
+              out+=poly([v,u,U,V],c,ink,.4)+masonry(v,u,V,U,c,{rowHeight:4,block:6});
+            }
+          }
+        }
+        out+=poly(rect(b,w,d,z).map(v=>q(...v)),"#c0b39a",ink,.6);
+        for(const sign of [-1,1]){
+          const end=half*sign,outer=end+sign*18;
+          out+=poly([q(end,-d/2,z),q(outer,-d/2,0),q(outer,d/2,0),q(end,d/2,z)],"#c0b39a",ink,.6);
+        }
+        for(let x=-half+3;x<half;x+=6)out+=line([q(x,-d/2,z),q(x,d/2,z)],"#938169",.45);
+        for(const sign of [-1,1]){
+          const a=q(-half,sign*d/2,z),A=q(half,sign*d/2,z),B=q(half,sign*(d/2-2.5),z),b0=q(-half,sign*(d/2-2.5),z);
+          out+=parapet([a,A,B,b0],stone,3);
+        }
+        return '<g data-landmark-detail="stone-bridge">'+out+'</g>';
+      }
+      case "mountain":{
+        // Rugged heightfield rather than single triangular peaks. Adjacent
+        // ridges shade into their foothills and contain fine rock strata.
+        const q=local(b,0),rng=random(hash(b.id)),n=15,seed=rng()*30;
+        const elevations=(x,y)=>{
+          const edge=Math.max(0,1-Math.hypot(x,y));
+          const ridge=Math.max(0,1-Math.abs(x+.12*Math.sin(y*9+seed))*1.85);
+          const broken=.65+.17*Math.cos(y*11+seed)+.10*Math.sin(x*16+y*20+seed);
+          return h*Math.pow(edge,.75)*(.48+.52*ridge)*broken;
+        };
+        const vertices=Array.from({length:n+1},(_,j)=>Array.from({length:n+1},(_,i)=>{
+          const x=2*i/n-1,y=2*j/n-1;
+          return q(x*w/2,y*d/2,elevations(x,y));
+        }));
+        const faces=[];
+        for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+          const x=(2*i+1)/n-1,y=(2*j+1)/n-1;
+          if(Math.hypot(x,y)>.99)continue;
+          for(const tri of [[vertices[j][i],vertices[j][i+1],vertices[j+1][i]],[vertices[j][i+1],vertices[j+1][i+1],vertices[j+1][i]]]){
+            const dx=tri[1].map((v,k)=>v-tri[0][k]),dy=tri[2].map((v,k)=>v-tri[0][k]);
+            const normal=[dx[1]*dy[2]-dx[2]*dy[1],dx[2]*dy[0]-dx[0]*dy[2],dx[0]*dy[1]-dx[1]*dy[0]];
+            const light=(normal[0]*-.42+normal[1]*-.48+normal[2]*.77)/(Math.hypot(...normal)||1);
+            const z=tri.reduce((a,b)=>a+b[2],0)/3,rock=shade("#8d8878",.77+light*.32+rng()*.10);
+            const mix=(a,b,t)=>{
+              const an=parseInt(a.slice(1),16),bn=parseInt(b.slice(1),16);
+              return "#"+[16,8,0].map(s=>Math.round(((an>>s)&255)*(1-t)+((bn>>s)&255)*t).toString(16).padStart(2,"0")).join("");
+            };
+            const t=Math.max(0,Math.min(1,z/(h*.23))),color=mix(p.land,rock,t*t*(3-2*t));
+            faces.push({depth:tri.reduce((a,v)=>a+project(v)[1],0)/3,markup:poly(tri,color,t>.70?shade(color,.96):color,.35)});
+          }
+        }
+        faces.sort((a,b)=>a.depth-b.depth);
+        return '<g data-landscape="mountain">'+faces.map(f=>f.markup).join("")+'</g>';
+      }
+      case "herb-garden":{
+        const q=local(b),out=[];
+        out.push(poly(rect(b).map(v=>q(...v)),"#b1aa77","#726b4e",.9));
+        for(let i=-2;i<=2;i++){
+          const x=i*w*.17;
+          out.push(poly([q(x-3,-d*.36),q(x+3,-d*.36),q(x+3,d*.35),q(x-3,d*.35)],"#8b7952","#736442",.6));
+          for(let y=-d*.3;y<d*.34;y+=4.5){
+            const [a,c]=project(q(x,y,1.3));
+            out.push(circle(a,c,1.7,["#788d53","#9da26b","#687c4b"][Math.abs(i)%3],"#566b42",'stroke-width=".25"'));
+          }
+        }
+        out.push(house(component(b,-w*.39,-d*.35,11,10,8,"house",{material:"timber",roofMaterial:"thatch"})));
+        return '<g data-landmark-detail="herb-garden">'+out.join("")+'</g>';
+      }
       case "castle":{
         const keep=component(b,0,0,w*.69,d*.67,h,"house",{roof:"#677270",flat:true,battlement:true});
         const towers=[[-.38,-.38],[.38,-.38],[-.38,.38],[.38,.38]].map(([x,y])=>component(b,w*x,d*y,20,20,h*.76,"tower",{roofed:false}));
@@ -718,7 +811,20 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
         }
         return out+ordered([component(b,0,d*.34,w*.65,12,12)]);
       }
-      case "track":
+      case "track":{
+        // A modest rural arena: packed earth, inner grass and timber rails,
+        // distinct from the capital's monumental masonry amphitheater.
+        const q=local(b),oval=(rx,ry,z=0)=>Array.from({length:48},(_,i)=>q(Math.cos(i*Math.PI/24)*rx,Math.sin(i*Math.PI/24)*ry,z));
+        let out=poly(oval(w*.51,d*.51),"#a48e67",ink,.8)+poly(oval(w*.48,d*.46),"#c7a77a","#9c805e",.7)+poly(oval(w*.32,d*.28),p.grass,"#877c56",.7);
+        out+=line([...oval(w*.40,d*.37,.15),q(w*.40,0,.15)],"#e2c69a",.7,'opacity=".85"');
+        for(let i=0;i<20;i++){
+          const a=i*Math.PI/10,x=Math.cos(a)*w*.49,y=Math.sin(a)*d*.49;
+          out+=line([q(x,y,0),q(x,y,6)],"#765d40",1.3);
+        }
+        const rail=oval(w*.49,d*.49,4);out+=line([...rail,rail[0]],"#876d49",1.35);
+        out+=ordered([component(b,0,-d*.43,w*.32,10,9,"house",{material:"timber",roofMaterial:"thatch"})]);
+        return '<g data-landmark-detail="rural-arena">'+out+'</g>';
+      }
       case "amphitheater":return amphitheater(b);
       case "harbor":return ordered([component(b,0,d*.25,w*.64,d*.32,h),component(b,0,-d*.25,w*.64,d*.32,h*.9)]);
       case "barracks":return court(b)+ordered([component(b,0,-d*.30,w*.85,d*.34,h*.82),component(b,0,d*.3,w*.85,d*.25,h*.82)]);
@@ -730,7 +836,7 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
       case "pier":return pier(b);
       case "ship":return ship(b);
       case "tower":return tower(b);
-      default:return house(b);
+      default:return house(b,{flat:!!b.flat});
     }
   }
   // Geography. Water is the background, then the shoreline, elevated
@@ -776,11 +882,12 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
     const [px,py]=point(x,y,ground(x,y));
     terrain+='<path d="M'+px+' '+py+'l'+f(1+rng()*3)+' -1" stroke="#777658" opacity=".28" stroke-width=".65"/>';
   }
+  for(const feature of layout.extras.filter(b=>b.kind==="mountain"))terrain+=landmark(feature);
   // All road strips are joined in two compound paths: the edge underlay and
   // the road surface. Nonzero winding makes intersections share a clean
   // surface instead of outlining each overlapping road independently.
   const roadSegments=segments(layout.roads),cityBoundary=layout.walls.flatMap(w=>w.points);
-  const isCity=v=>cityBoundary.length>2&&inPolygon(v,cityBoundary);
+  const isCity=v=>layout.urban ? layout.urban.some(poly=>inPolygon(v,poly)) : cityBoundary.length>2&&inPolygon(v,cityBoundary);
   const pathFor=arr=>projectedPath(plane(arr));
   function projectedPath(arr){return arr.map((v,i)=>(i?"L":"M")+project(v).join(" ")).join("")+"Z";}
   function roadSurface(extra,cityOnly=false){
@@ -829,6 +936,30 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
     }
   }
   roads+=stones.map((tiles,i)=>'<path d="'+tiles.join("")+'" fill="'+["#c8bda3","#b0a58c","#c3b79e","#a89e87"][i]+'" stroke="#8f826b" stroke-width=".28" opacity=".88"/>').join("")+strokes(gravel,"#a99470",.52,.50);
+  // Render actual river channels above the ground/roads and beneath the
+  // bridges. Widened, rounded compound paths are built in world space.
+  let waterways="";
+  for(const river of layout.rivers||[]){
+    const strip=(extra)=>{
+      let path="";
+      for(const s of segments([river])){
+        const len=Math.sqrt(s.len),r=river.width/2+extra,nx=-s.dy/len*r,ny=s.dx/len*r;
+        path+=projectedPath([[s.x+nx,s.y+ny,0],[s.x+s.dx+nx,s.y+s.dy+ny,0],[s.x+s.dx-nx,s.y+s.dy-ny,0],[s.x-nx,s.y-ny,0]]);
+      }
+      for(const v of river.points)path+=projectedPath(Array.from({length:24},(_,i)=>[v[0]+Math.cos(-i*Math.PI/12)*(river.width/2+extra),v[1]+Math.sin(-i*Math.PI/12)*(river.width/2+extra),0]));
+      return path;
+    };
+    waterways+='<g data-waterway="'+escapeXml(river.id)+'"><path d="'+strip(6)+'" fill="#ad9f7e"/><path d="'+strip(2)+'" fill="'+p.shallow+'"/><path d="'+strip(-1)+'" fill="'+p.sea+'"/>';
+    const rnd=random(hash(river.id)+layout.seed);
+    for(const s of segments([river])){
+      const len=Math.sqrt(s.len);
+      for(let i=0;i<len/13;i++){
+        const t=rnd(),offset=(rnd()-.5)*river.width*.76,x=s.x+s.dx*t-s.dy/len*offset,y=s.y+s.dy*t+s.dx/len*offset;
+        waterways+=line([[x-3,y,0],[x+7,y,0]],"#d3d9c3",.72,'opacity=".45"');
+      }
+    }
+    waterways+="</g>";
+  }
   // Outer farmland, scattered trees, and the individual residential lots.
   const trees=[], wallSegments=segments(layout.walls), residences=generateDistricts(layout), solidLots=[...residences,...layout.landmarks,...layout.extras];
   for(const feature of layout.scenery){
@@ -837,7 +968,7 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
     if(feature.kind==="fields"){
       for(let k=0;k<feature.count;k++){
         const x=lx+24+rng()*(hx-lx-48),y=ly+20+rng()*(hy-ly-40);
-        if(!inPolygon([x,y],feature.polygon))continue;
+        if(!inPolygon([x,y],feature.polygon)||riverClearance(layout,[x,y])<35)continue;
         const b={x,y,w:46+rng()*23,d:29+rng()*15,angle:18};
         const t=local(b); terrain+=poly(rect(b).map(v=>t(...v)),k%2?"#c3b47e":"#a3a06f","#8b825d",.7);
         for(let j=-b.w/2+3;j<b.w/2;j+=5)terrain+=line([t(j,-b.d/2),t(j,b.d/2)],"#89825c",.55);
@@ -846,7 +977,7 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
     }
     for(let attempt=0,placed=0;attempt<feature.count*15&&placed<feature.count;attempt++){
       const urban=feature.kind==="garden",x=lx+rng()*(hx-lx),y=ly+rng()*(hy-ly),r=urban?5+rng()*4:5+rng()*8;
-      if(!inPolygon([x,y],feature.polygon)||!inPolygon([x,y],layout.land)||(urban?roadSegments.some(s=>segmentDistanceSquared([x,y],s)<(s.width/2+r+2)**2):nearestRoad(layout,[x,y]).distance<18+r)||
+      if(!inPolygon([x,y],feature.polygon)||!inPolygon([x,y],layout.land)||riverClearance(layout,[x,y])<r+4||(urban?roadSegments.some(s=>segmentDistanceSquared([x,y],s)<(s.width/2+r+2)**2):nearestRoad(layout,[x,y]).distance<18+r)||
         wallSegments.some(s=>segmentDistanceSquared([x,y],s)<(r+10)**2)||
         trees.some(t=>dist([x,y],t)<r+5)||solidLots.some(b=>dist([x,y],[b.x,b.y])<footprintRadius(b)+r+2))continue;
       trees.push([x,y]);placed++;
@@ -862,7 +993,8 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
     }
   }
   for(const b of [...residences,...layout.extras,...layout.landmarks]){
-    if(!["pier","ship","track","amphitheater","market","yard","harbor"].includes(b.kind))shadow(b);
+    if(b.kind==="mountain")continue;
+    if(!["pier","ship","track","amphitheater","market","yard","harbor","bridge","mountain","herb-garden"].includes(b.kind))shadow(b);
     add(b.id,b.x,b.y,landmark(b),b.d*.22);
   }
   // Fortifications use a continuous wall walk, outer crenellated parapet,
@@ -1017,7 +1149,7 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
     labels+='<text x="'+x+'" y="'+f(y-7)+'" text-anchor="middle" font-family="Georgia,serif" font-size="10" font-weight="600" fill="#5b4730" paint-order="stroke" stroke="#e1d1a8" stroke-width="3">'+escapeXml(gate.name||"Gate")+'</text>';
   }
   let pins="";
-  const available=new Map((services??Object.entries(CITY_SERVICE_NAMES).map(([id,title])=>({id,title}))).map(s=>[s.id,s]));
+  const available=new Map((services??Object.entries(MAP_SERVICE_NAMES).map(([id,title])=>({id,title}))).map(s=>[s.id,s]));
   const used=[];
   if(markers)for(const b of layout.landmarks){
     const service=available.get(b.service);if(!service)continue;
@@ -1040,5 +1172,5 @@ export function renderCitySvg(layout,{services=null,locked=false,markers=true,ed
     '<g transform="translate('+(vx+vw-44)+' '+(vy+48)+')"><circle r="27" fill="#d8c69b" stroke="#7a6849" opacity=".87"/><g transform="rotate('+f(northAngle)+')"><path d="M0-24 6 0 0 20-6 0Z" fill="#7c6342" stroke="#534631"/><path d="M0-24V20L-6 0Z" fill="#c3ab77"/><text y="-31" text-anchor="middle" font-size="12" font-family="Georgia,serif" fill="#51432d">N</text></g></g>';
   return '<svg xmlns="http://www.w3.org/2000/svg" class="city-plan city-oblique" viewBox="'+layout.camera.view.join(" ")+'" role="group" aria-label="Interactive map of '+title+'"><title>'+title+'</title>'+
     '<style>.city-marker-tip{opacity:0}.city-marker:hover .city-marker-tip,.city-marker:focus-visible .city-marker-tip{opacity:1}.city-marker[role=button]{cursor:pointer;outline:none}.city-marker[role=button]:is(:hover,:focus-visible) .city-service-hit{fill:#ffe5a2;stroke:#9b641e;stroke-width:3}</style>'+
-    '<g data-layer="terrain">'+terrain+'</g><g data-layer="roads">'+roads+'</g><g data-layer="shadows">'+shadows.join("")+'</g><g data-layer="structures">'+objects+'</g><g data-layer="labels">'+labels+'</g>'+cartouche+'<g data-layer="services">'+pins+'</g></svg>';
+    '<g data-layer="terrain">'+terrain+'</g><g data-layer="roads">'+roads+'</g>'+(waterways?'<g data-layer="waterways">'+waterways+'</g>':'')+'<g data-layer="shadows">'+shadows.join("")+'</g><g data-layer="structures">'+objects+'</g><g data-layer="labels">'+labels+'</g>'+cartouche+'<g data-layer="services">'+pins+'</g></svg>';
 }

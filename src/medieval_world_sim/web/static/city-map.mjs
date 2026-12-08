@@ -30,6 +30,14 @@ export function isAtCity(state) {
   return state.wilderness !== undefined ? !state.wilderness : !state.world_map?.in_wilderness;
 }
 
+export function mappedLocation(state) {
+  if (isAtCity(state)) return CITY_LAYOUTS[state.player.city] || null;
+  if (!state?.started || state.player?.destination) return null;
+  const village=state.wilderness?.village;
+  const layout=village && CITY_LAYOUTS[village.id];
+  return layout?.kind==="village" ? layout : null;
+}
+
 // Arrival events are server-tagged and scoped to the current adventurer. A
 // wilderness arrival or departure cannot reuse an unrelated previous gate.
 export function pendingCityArrival(state, acknowledged) {
@@ -139,23 +147,24 @@ const authoredMaps = new Map();
 function authoredCityMap(layout, services, locked) {
   const key=JSON.stringify([layout.id,locked,services.map(s=>[s.id,s.title])]);
   if(!authoredMaps.has(key)){
-    if(authoredMaps.size>=12)authoredMaps.delete(authoredMaps.keys().next().value);
+    if(authoredMaps.size>=16)authoredMaps.delete(authoredMaps.keys().next().value);
     authoredMaps.set(key,renderCitySvg(layout,{services,locked}));
   }
   return '<div class="city-map-scroll">'+authoredMaps.get(key)+'</div>';
 }
 
 export function renderCityOverview({state, cityServices, personalServices, esc, heading, panel, navGlyph, locked}) {
-  if (!isAtCity(state)) return heading("", "City overview", "") + panel("Outside the city","","");
+  const layout=mappedLocation(state);
+  const cityHere=isAtCity(state);
+  if (!cityHere && !layout) return heading("", "Location overview", "") + panel("Outside the city","","");
   const city = (state.cities || []).find(c=>c.id===state.player.city);
-  const name = city?.name || state.player.city;
+  const name = layout?.name || city?.name || state.player.city;
   const list = links => '<div class="city-service-grid">'+links.map(entry=>
     '<button type="button" class="city-service-link" data-tab="'+esc(entry.id)+'"'+(locked?' disabled':'')+'>'+
     '<span class="city-service-icon" aria-hidden="true">'+navGlyph(entry)+'</span><span>'+esc(entry.title)+'</span></button>').join("")+'</div>';
-  const layout= CITY_LAYOUTS[state.player.city];
   const illustration=layout?authoredCityMap(layout,cityServices,locked):cityMap(cityServices,esc,locked,name);
   return heading("",name,"")+
     '<section class="panel city-plan-panel">'+illustration+'</section>'+
-    panel("City Services","",list(cityServices))+
+    panel(cityHere?"City Services":"Location Services","",list(cityServices))+
     panel("Adventurer Services","",list(personalServices));
 }
