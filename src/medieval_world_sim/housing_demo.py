@@ -9,8 +9,11 @@ from .catalog import CAPITAL, CITIES
 
 def main() -> None:
     w = WorldEngine([Actor("resident", "human", city=CAPITAL, gold=8000)])
+    # Compare travel modes on already explored routes, not initial discovery.
+    w.actors["resident"].explored_hexes.update(range(len(w.geography.tiles)))
     destination = min((c for c in CITIES if c != CAPITAL),
                       key=lambda c: w.travel_minutes(CAPITAL, c))
+    walking_minutes = w.estimated_travel_minutes("resident", destination)
     before = w.total_gold
     print("Home price progression:")
     print("  Room -> Cottage -> Townhouse -> Estate -> Manor")
@@ -23,7 +26,7 @@ def main() -> None:
     print(f"  Owned: {view.tier} in {view.city}; training bonus {view.training_bonus_pct}%")
     print(f"  Selected: {view.active_vehicle}; cargo limit {view.travel_cargo_limit}")
     print(f"  Crownreach -> {CITIES[destination].name}: "
-          f"{w.travel_minutes(CAPITAL, destination)} minutes on foot")
+          f"{walking_minutes} minutes on foot")
     print(f"  Crownreach -> {CITIES[destination].name}: "
           f"{w.estimated_travel_minutes('resident', destination)} minutes by carriage")
     trip = w.start_travel("resident", destination)

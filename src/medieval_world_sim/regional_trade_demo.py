@@ -9,6 +9,8 @@ def main() -> None:
                  for city, spec in CITIES.items()
                  if city != CAPITAL and spec.deposits.get("iron_ore", 0) > 0)[1]
     world = WorldEngine([Actor("merchant", "human", city=source, gold=100)])
+    # This scenario models an experienced merchant with known trade routes.
+    world.actors["merchant"].explored_hexes.update(range(len(world.geography.tiles)))
     first_gold = world.actors["merchant"].gold
     beginning = world.total_gold
     local = world.regional_quote(source, "iron_ore")
