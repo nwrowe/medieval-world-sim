@@ -189,7 +189,7 @@ class BannerClashTests(unittest.TestCase):
         world.start_duel("a0", "b0")
         stamina = world.actors["a1"].stamina
         world.assist_war_attack("a1", "a0")
-        self.assertEqual(world.actors["a1"].stamina, stamina - 3)
+        self.assertEqual(world.actors["a1"].stamina, stamina - 20)
         with self.assertRaises(ActionError):
             world.assist_war_attack("a1", "a0")
         world.assert_invariants()

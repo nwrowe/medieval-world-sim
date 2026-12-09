@@ -257,7 +257,7 @@ class DuelSystem:
         if duel.deadline_at is None or (not duel.round and duel.defender_id.startswith("arena:") and w.arena_system.legacy_rules):
             duel.deadline_at = w.combat.deadline(90)
         duel.round += 1
-        if not w.combat.legacy_swing_stamina or move in ("strike", "fists", "dagger") or (move == "cast" and damage > 0):
+        if move in ("strike", "fists", "dagger") or (move == "cast" and damage > 0):
             duel.first_attack = True
         duel.xp_earned += max(1, damage // 4) if damage else 0
         retaliation = 0
