@@ -1,5 +1,6 @@
 """Horse ownership and transparent seeded horse races; no wagering."""
 from hashlib import sha256
+from math import ceil, sqrt
 import hmac
 from ..errors import ActionError
 from ..core.transactions import transfer_gold
@@ -17,6 +18,7 @@ RACE_COOLDOWN = 60
 class TrackSystem:
     def __init__(self, world):
         self.world = world
+        self.legacy_rules = False
 
     def buy(self, actor_id: str, breed: str) -> dict:
         actor = self.world._actor(actor_id)
@@ -34,6 +36,8 @@ class TrackSystem:
         return {"breed": breed, "gold_spent": price}
 
     def race(self, actor_id: str, breed: str) -> dict:
+        if not self.legacy_rules:
+            return arena_race(self.world, actor_id, breed, "meadowring")
         actor = self.world._actor(actor_id)
         self.world._at_city(actor)
         if actor_id in self.world.state.gauntlets:
@@ -81,29 +85,76 @@ class TrackSystem:
         return result
 
 # Existing breed IDs and the original race command remain replayable.
-# Arena races use five independently trainable attributes on a 1–100 scale.
+# Breed attributes are immutable. Experience improves race execution.
 HORSE_ATTRIBUTES = ("speed", "acceleration", "endurance", "agility", "temperament")
 BREED_ATTRIBUTES = {
     "moor_pony": (46, 62, 84, 78, 74),
     "valley_runner": (66, 80, 65, 70, 64),
     "royal_courser": (89, 78, 52, 56, 56),
 }
-COURSES = {
+LEGACY_COURSES = {
     "sprint": {"name": "Sprint", "laps": 1, "weights": (42, 35, 5, 10, 8)},
     "circuit": {"name": "Circuit", "laps": 2, "weights": (25, 18, 20, 27, 10)},
     "endurance": {"name": "Endurance", "laps": 3, "weights": (11, 7, 55, 12, 15)},
 }
+# Race distances differ from the physical oval at Churchill and Pimlico.
+# Straight_fraction is the fraction of centreline circumference in the two straights.
+# Geometry is a scaled stadium oval, not an exact survey. Values are game balance tuning.
+COURSES = {
+    "meadowring": {"name": "Meadowring", "furlongs": 9, "oval_furlongs": 9,
+                    "straight_fraction": .49, "stretch_m": 348.7, "weights": (35, 21, 20, 14, 10), "surface": 0.0},
+    "crownfield": {"name": "Crownfield", "furlongs": 10, "oval_furlongs": 8,
+                   "straight_fraction": .53, "stretch_m": 376.4, "weights": (30, 17, 29, 14, 10), "surface": -.15},
+    "flintcourse": {"name": "Flintcourse", "furlongs": 9.5, "oval_furlongs": 8,
+                     "straight_fraction": .46, "stretch_m": 351.1, "weights": (34, 19, 16, 22, 9), "surface": .45},
+    "longreach": {"name": "Longreach", "furlongs": 12, "oval_furlongs": 12,
+                  "straight_fraction": .47, "stretch_m": 334.4, "weights": (19, 8, 53, 10, 10), "surface": -.35},
+}
+CONDITIONS = ("Fast", "Good", "Sloppy", "Muddy")
+
+def race_condition(world, city, course_id):
+    # Shared, stable and visible before entering; refreshing cannot change going.
+    token = sha256(f"going:{world.seed}:{city}:{course_id}:{world.minute//1440}".encode()).digest()[0]
+    return CONDITIONS[0 if token < 120 else 1 if token < 190 else 2 if token < 224 else 3]
+
+def horse_attributes(world, actor_id, breed):
+    training = world.state.horse_training.get((actor_id, breed), {}) if world.track_system.legacy_rules else {}
+    return {key: min(100, base + training.get(key, 0))
+            for key, base in zip(HORSE_ATTRIBUTES, BREED_ATTRIBUTES[breed])}
+
+def pace_splits(stats, course, condition, riding_xp, horse_xp, merit, seed, private, index):
+    # Approximately 25–30 mph for ordinary mounts, 36–38 mph for elite
+    # thoroughbreds. Inexperienced mounts lose pace on longer races.
+    speed, acceleration, endurance, agility, temperament = stats
+    score = sum(v*w for v,w in zip(stats, course["weights"]))/100
+    experience = min(4.0, .13*sqrt(riding_xp) + .16*sqrt(horse_xp))
+    base = 21 + .155*speed + .09*(score-65) + experience + min(1.2, merit*.10) + course["surface"]
+    wet = {"Fast": 0, "Good": .5, "Sloppy": 1.8, "Muddy": 2.8}[condition]
+    base -= wet*(1.35 - .006*agility - .003*temperament)
+    # A race-day form roll persists through the race, rather than averaging out.
+    form_key = seed + bytes([index, 255])
+    form = hmac.digest(private, form_key, "sha256") if private is not None else sha256(form_key).digest()
+    base += (int.from_bytes(form[:4], "big")/(2**32-1)*2-1)*(3.1-temperament*.018)
+    n = ceil(course["furlongs"])
+    miles = course["furlongs"]/8/n
+    splits = []
+    for i in range(n):
+        key = seed + bytes([index, i])
+        digest = hmac.digest(private, key, "sha256") if private is not None else sha256(key).digest()
+        roll = int.from_bytes(digest[:4], "big") / (2**32-1)
+        fraction = (i+.5)/n
+        fatigue = max(0, fraction-.25) * (100-endurance)*.13 * (course["furlongs"]/9)**2
+        launch = (100-acceleration)*.035 if i == 0 else 0
+        noise = (roll*2-1)*(2.6-temperament*.018)
+        mph = max(18, min(42, base-fatigue-launch+noise))
+        splits.append(round(miles/mph*3_600_000))
+    return splits
+
 TRAIN_COST = 5
 RACE_PURSES = (30, 16, 10, 0, 0, 0)
 RIVAL_NAMES = ("Blackthorn", "Silver Mane", "Emberhoof", "Windchaser", "Bramble")
 RIVAL_STATS = ((71,67,52,63,67), (58,61,73,79,62), (77,73,47,55,59),
                (63,69,65,68,72), (52,59,80,64,76))
-
-
-def horse_attributes(world, actor_id, breed):
-    training = world.state.horse_training.get((actor_id, breed), {})
-    return {key: min(100, base + training.get(key, 0))
-            for key, base in zip(HORSE_ATTRIBUTES, BREED_ATTRIBUTES[breed])}
 
 
 def riding_level(xp):
@@ -122,7 +173,8 @@ def arena_race(world, actor_id, breed, course_id):
     world.arena_system.local(actor)
     if type(breed) is not str or breed not in world.state.horses.get(actor_id, []):
         raise ActionError("You do not own that racehorse")
-    if type(course_id) is not str or course_id not in COURSES:
+    courses = LEGACY_COURSES if world.track_system.legacy_rules else COURSES
+    if type(course_id) is not str or course_id not in courses:
         raise ActionError("Unknown course")
     if world.minute - world.state.last_race_minute.get(actor_id, -RACE_COOLDOWN) < RACE_COOLDOWN:
         raise ActionError("You must rest between races")
@@ -133,16 +185,25 @@ def arena_race(world, actor_id, breed, course_id):
     transfer_gold(world, actor, None, RACE_ENTRY)
     actor.stamina -= RACE_STAMINA_COST
     xp = world.state.riding_xp.get(actor_id, 0)
-    course = COURSES[course_id]
+    course = courses[course_id]
+    legacy = world.track_system.legacy_rules
+    condition = None if legacy else race_condition(world, actor.city, course_id)
     seed = f"arena:{world.seed}:{actor_id}:{breed}:{course_id}:{world.minute}:{xp}".encode()
     private = getattr(world, "_private_rng_key", None)
     from .merits import perk_level
     merit = 2 * perk_level(world.state.merit_upgrades.get(actor_id, set()), "horsemanship")
     entries = [("player", HORSES[breed]["name"], tuple(horse_attributes(world, actor_id, breed).values()), riding_level(xp), merit)]
-    entries += [(f"rival-{i}", name, stats, 1, 0) for i, (name, stats) in enumerate(zip(RIVAL_NAMES, RIVAL_STATS))]
+    rival_stats = RIVAL_STATS if legacy else ((71,67,52,63,67), (52,61,73,79,62), (77,73,47,55,59), (48,69,65,68,72), (43,59,80,64,76))
+    entries += [(f"rival-{i}", name, stats, 1, 0) for i, (name, stats) in enumerate(zip(RIVAL_NAMES, rival_stats))]
     standings = []
     for index, (identifier, name, stats, skill, bonus) in enumerate(entries):
-        # Each lap gets its own reproducible pace jitter, dampened by temperament.
+        if not legacy:
+            splits = pace_splits(stats, course, condition, xp if identifier == "player" else 0,
+                                  world.state.horse_xp.get((actor_id, breed), 0) if identifier == "player" else 0,
+                                  bonus, seed, private, index)
+            standings.append({"id": identifier, "name": name, "splits_ms": splits, "time_ms": sum(splits)})
+            continue
+        # Historical per-lap calculation for journal replay.
         base = race_score(stats, course, skill, bonus)
         splits = []
         for lap in range(course["laps"]):
@@ -162,16 +223,21 @@ def arena_race(world, actor_id, breed, course_id):
     horse_key = (actor_id, breed)
     world.state.horse_xp[horse_key] = world.state.horse_xp.get(horse_key, 0) + earned
     world.state.last_race_minute[actor_id] = world.minute
-    result = {"breed": breed, "course": course_id, "laps": course["laps"], "placing": place,
+    result = {"breed": breed, "course": course_id, "laps": course.get("laps", 1), "placing": place,
               "xp": earned, "prize": prize, "riding_xp": xp+earned,
               "horse_xp": world.state.horse_xp[horse_key], "standings": standings,
               "race_id": len(world.events)+1}
+    if not legacy:
+        result.update({k: course[k] for k in ("name", "furlongs", "oval_furlongs", "straight_fraction", "stretch_m")})
+        result["condition"] = condition
     world.state.race_results[actor_id] = result
     world._emit("arena_race_completed", actor_id, breed, course_id, place, earned, prize)
     return result
 
 
 def train_horse(world, actor_id, breed, attribute, stamina):
+    if not world.track_system.legacy_rules:
+        raise ActionError("Horses improve through racing experience")
     actor = world._actor(actor_id)
     world.arena_system.local(actor)
     if type(breed) is not str or breed not in world.state.horses.get(actor_id, []):

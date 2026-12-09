@@ -2,9 +2,8 @@
  * Renders read-only server projections; commands remain with app.js handlers.
  */
 export function trainingFeedback(result) {
-  const attribute = result.attribute.charAt(0).toUpperCase() + result.attribute.slice(1);
-  return "Used " + result.stamina.toLocaleString() + " stamina · Gained " +
-    result.gain.toLocaleString() + " " + attribute + " point" + (result.gain === 1 ? "" : "s") + ".";
+  return "You trained " + result.stamina.toLocaleString() + " stamina and gained " +
+    result.gain.toLocaleString() + " " + result.attribute + ".";
 }
 
 export function meadFeedback(result) {
@@ -24,75 +23,6 @@ export function createCityViews(ctx) {
       'contracts, or equipment.</p>' + button(label, 'data-tab="' + esc(next) + '"',
         "secondary") + '</section>';
   }
-  const contractScenes = {
-    warrior_patrol: "You take your position along the weathered city wall. By the end of your patrol, the guard captain signs your report and orders your wage paid from the city treasury.",
-    mage_copywork: "Beneath the guild's high windows, you copy protective sigils until your fingertips ache. The archivist checks your script, then pays you from the guild's civic stipend.",
-    church_supplies: "You bring a bundle of herbs to the infirmary. The sisters inventory it for their patients and offer a modest payment from the city's charitable allowance.",
-    labor_shift: "You join the porters hauling grain and supplies through the market yard. After the last cart is loaded, the foreman counts out your wages.",
-  };
-  function contractBoard(venue, title = "Available Work") {
-    const state = ctx.getState();
-    const latestContract = ctx.getLatestContract();
-    const p = state.player;
-    const offers = (state.contracts || []).filter(contract => contract.venue === venue);
-    const items = offers.map(contract => {
-      const can = !isBusy() && !state.active_contract &&
-        contract.cooldown_available && contract.can_pay &&
-        contract.has_material &&
-        p.stamina >= contract.stamina && p.mana >= contract.mana;
-      const costs = [contract.stamina ? contract.stamina + ' stamina' : null,
-        contract.mana ? contract.mana + ' mana' : null].filter(Boolean);
-      const itemRequired = contract.material === "herbs" ? "1 bunch of herbs" :
-        "1 " + pretty(contract.material);
-      const explanation = !contract.can_pay ?
-        'The city cannot currently fund this offer.' :
-        state.active_contract ? 'Finish your current assignment first.' :
-        contract.cooldown_remaining ?
-          'Available in ' + dur(contract.cooldown_remaining) + '.' :
-        !contract.has_material ?
-          'You need ' + itemRequired + ' to initiate this contract (consumed upon start).' :
-        p.mana < contract.mana ?
-          'You need ' + contract.mana + ' mana to initiate this contract.' :
-        p.stamina < contract.stamina ?
-          'You need ' + contract.stamina + ' stamina to initiate this contract (you have ' +
-          p.stamina + ').' : '';
-      return '<div class="contract-card"><div><h3>' + esc(contract.title) + '</h3>' +
-        '<p>' + esc(contract.description) + '</p>' +
-        '<div class="contract-terms"><span>+' + contract.reward + ' gold</span>' +
-        (costs.length ? '<span>Start: ' + esc(costs.join(' · ')) + '</span>' : '') +
-        '<span>' + esc(dur(contract.duration_minutes)) + ' shift</span></div>' +
-        (explanation ? '<p class="small">' + esc(explanation) + '</p>' : '') +
-        (contract.material && contract.has_material && !explanation ?
-          '<p class="small">' + esc(itemRequired) +
-          ' will be consumed upon start.</p>' : '') +
-        '</div>' +
-        button("Start shift", 'data-ui="contract" data-contract="' +
-          esc(contract.id) + '"' + disabled(!can), "secondary") + '</div>';
-    }).join("");
-    let report = "";
-    if (latestContract && state.active_contract &&
-        latestContract.contract_id === state.active_contract.contract_id &&
-        offers.some(c => c.id === latestContract.contract_id)) {
-      report = '<div class="practice-report" role="status"><h3>Job initiated</h3>' +
-        '<p>' + esc(latestContract.title) + ' · Payment and XP awarded at shift completion.</p></div>';
-    }
-    return report + panel(title, "",
-      items || '<p class="empty">No contracts are posted here.</p>');
-  }
-  function renderMercenaryJobs() {
-    const active = ctx.getState().active_contract;
-    const activePanel = active ? panel("Current assignment", "",
-      '<p><strong>' + esc(active.title) + '</strong> · ' +
-      esc(dur(active.remaining_minutes)) +
-      ' remaining. Wages and XP are awarded on completion.</p>') : "";
-    return heading("", "Mercenary Jobs", "") +
-      '<div class="stack">' + activePanel +
-      contractBoard("warriors", "Warrior contracts") +
-      contractBoard("mageguild", "Mage contracts") +
-      contractBoard("church", "Church contracts") +
-      contractBoard("job", "Merchant contracts") +
-      '</div>';
-  }
   function renderChurch() {
     const state = ctx.getState();
     const service = state.church || {};
@@ -106,30 +36,86 @@ export function createCityViews(ctx) {
         state.player.gold < service.price || isBusy()), "gold") +
       '</section>';
   }
-  // A replay visualizes the server's immutable per-lap splits; it never decides a winner.
+  // The server supplies equal-distance splits and immutable standings.
+  // The oval is drawn to scale, with the same finish for every lane.
+  // An outer lane starts further ahead; the distance travelled is identical.
   function raceReplay(last, actorId) {
-    if (!last?.standings?.length) return "";
+    if (!last?.standings?.length || !last.furlongs) return "";
     const colors = ["#f3c35c","#9ec8de","#b8a4db","#cf8b77","#a2bd83","#ddd4bf"];
     const field = [...last.standings].sort((a,b) => a.id === "player" ? -1 : b.id === "player" ? 1 : a.id.localeCompare(b.id));
-    const longest = Math.max(...field.map(e => e.time_ms));
-    const marks = field.map((e,i) => {
-      const rx = 210 + 8*i, ry = 48 + 8*i, top = 110-ry;
-      const loop = " A"+rx+" "+ry+" 0 0 1 "+(300+rx)+" 110 A"+rx+" "+ry+" 0 0 1 300 "+(110+ry)+
-        " A"+rx+" "+ry+" 0 0 1 "+(300-rx)+" 110 A"+rx+" "+ry+" 0 0 1 300 "+top;
-      let elapsed = 0;
-      const times = [0,...e.splits_ms.map(ms => (elapsed+=ms)/e.time_ms)];
-      const path = "M300 "+top + loop.repeat(last.laps);
-      return '<circle cx="0" cy="0" r="5" fill="'+colors[i]+'" stroke="#292319" stroke-width="1.5">' +
-        '<title>'+esc(e.name)+'</title><animateMotion data-race-motion path="'+path+'" begin="indefinite" dur="'+(12*e.time_ms/longest)+'s" fill="freeze" calcMode="linear" keyTimes="'+times.join(";")+'" keyPoints="'+times.map((_,j)=>j/last.laps).join(";")+'"/></circle>' +
-        '<circle cx="300" cy="'+top+'" r="2" fill="'+colors[i]+'"/>';
+    const circumference=last.oval_furlongs*201.168, distance=last.furlongs*201.168;
+    const straight=circumference*last.straight_fraction/2, radius=(circumference-2*straight)/(2*Math.PI);
+    const laneWidth=3, outer=radius+laneWidth*6.5, scale=540/(straight+2*outer);
+    const width=600, height=2*outer*scale+48, cx=width/2, cy=height/2;
+    const left=cx-straight*scale/2,right=cx+straight*scale/2;
+    const finish=Math.min(straight, last.stretch_m || straight*.75);
+    function point(d,r) {
+      const turn=Math.PI*r, len=2*straight+2*turn;
+      d=((d%len)+len)%len;
+      if(d<straight) return [right-d*scale,cy+r*scale];
+      d-=straight;
+      if(d<turn) {const t=d/r;return [left-r*scale*Math.sin(t),cy+r*scale*Math.cos(t)];}
+      d-=turn;
+      if(d<straight) return [left+d*scale,cy-r*scale];
+      const t=(d-straight)/r;return [right+r*scale*Math.sin(t),cy-r*scale*Math.cos(t)];
+    }
+    function loopPath(r) {
+      const y=r*scale;
+      return "M"+right+" "+(cy+y)+" H"+left+" A"+y+" "+y+" 0 0 1 "+left+" "+(cy-y)+
+        " H"+right+" A"+y+" "+y+" 0 0 1 "+right+" "+(cy+y)+" Z";
+    }
+    const marks=field.map((e,i)=>{
+      const r=radius+i*laneWidth,start=finish-distance;
+      const startPoint=point(start,r);
+      const length=2*straight+2*Math.PI*r, turn=Math.PI*r;
+      const boundaries=[straight,straight+turn,2*straight+turn,length];
+      // Exact line/arc segments, with the physical race distance measured
+      // along this lane (rather than a shared angular progress percentage).
+      let d=((start%length)+length)%length, remaining=distance;
+      let path="M"+startPoint.join(" ");
+      while(remaining>1e-7) {
+        const section=boundaries.findIndex(v=>v>d+1e-7);
+        if(section<0){d=0;continue;}
+        const step=Math.min(remaining,boundaries[section]-d);
+        d+=step;remaining-=step;
+        const end=point(d,r);
+        path+=(section%2 ? " A"+r*scale+" "+r*scale+" 0 0 1 " : " L")+end.join(" ");
+        if(d>=length-1e-7)d=0;
+      }
+      let elapsed=0;
+      const times=[0,...e.splits_ms.map(ms=>(elapsed+=ms)/e.time_ms)];
+      return '<circle data-race-start r="3.3" cx="'+startPoint[0]+'" cy="'+startPoint[1]+'" fill="'+colors[i]+'" stroke="#292319" stroke-width="1">'+
+        '<title>'+esc(e.name)+'</title></circle>'+
+        '<circle data-race-runner visibility="hidden" r="3.3" fill="'+colors[i]+'" stroke="#292319" stroke-width="1"><title>'+esc(e.name)+'</title>'+
+        '<animateMotion data-race-motion path="'+path+'" begin="indefinite" dur="'+e.time_ms/1000+'s" fill="freeze" calcMode="linear" keyTimes="'+times.join(";")+'" keyPoints="'+times.map((_,j)=>j/e.splits_ms.length).join(";")+'"/></circle>';
     }).join("");
-    return '<svg class="arena-race-svg" data-race-replay-svg="'+esc(actorId+":"+last.race_id)+'" viewBox="0 0 600 220" aria-label="Race replay">'+
-      '<ellipse cx="300" cy="110" rx="263" ry="102" fill="#886b42" stroke="#c5ae79" stroke-width="2"/>'+
-      '<ellipse cx="300" cy="110" rx="201" ry="39" fill="#35452c" stroke="#c5ae79" stroke-width="2"/>'+
-      Array.from({length:5},(_,i)=>'<ellipse cx="300" cy="110" rx="'+(214+i*8)+'" ry="'+(52+i*8)+'" fill="none" stroke="#bca477" stroke-width=".6" stroke-dasharray="3 5"/>').join("")+
-      '<path d="M300 8V71" stroke="#f5e7c7" stroke-width="2" stroke-dasharray="4 3"/><text x="300" y="114" fill="#e9dcc0" text-anchor="middle" font-size="15">'+esc(pretty(last.course))+'</text>'+marks+'</svg>'+
+    const finishX=right-finish*scale;
+    return '<svg class="arena-race-svg" data-race-replay-svg="'+esc(actorId+":"+last.race_id)+'" viewBox="0 0 '+width+' '+height+'" aria-label="Race replay">'+
+      '<path d="'+loopPath(outer)+'" fill="#92744d" stroke="#c5ae79" stroke-width="1.5"/>'+
+      '<path d="'+loopPath(radius-laneWidth*.6)+'" fill="#35452c" stroke="#c5ae79" stroke-width="1.5"/>'+
+      Array.from({length:5},(_,i)=>'<path d="'+loopPath(radius+(i+.5)*laneWidth)+'" fill="none" stroke="#d2bd93" stroke-width=".45" stroke-dasharray="3 5"/>').join("")+
+      '<path d="M'+finishX+' '+(cy+(radius-laneWidth*.6)*scale)+' V'+(cy+outer*scale)+'" stroke="#f5e7c7" stroke-width="2" stroke-dasharray="3 2"/>'+
+      '<text x="'+cx+'" y="'+cy+'" fill="#e9dcc0" text-anchor="middle" font-size="16">'+esc(last.name)+' · '+last.furlongs+'f</text>'+marks+'</svg>'+
       '<div class="arena-race-legend">'+field.map((e,i)=>'<span><i style="background:'+colors[i]+'"></i>'+esc(e.name)+'</span>').join("")+'</div>'+
       button("Replay race", 'data-ui="race-replay"', "secondary");
+  }
+  function horseStats(arena,h) {
+    return arena.attributes.map(a=>'<div class="arena-stat"><span>'+esc(pretty(a))+'</span><meter min="0" max="100" value="'+h.attributes[a]+'"></meter><b>'+h.attributes[a]+'</b></div>').join("");
+  }
+  function renderStables() {
+    const state=ctx.getState(), arena=state.arena, p=state.player;
+    if(!arena) return heading("", "Stables", "");
+    const horses=arena.horses.map(h=>'<div class="mini-card arena-horse"><div class="mini-card-title">♞ '+esc(h.name)+'</div>'+
+      '<div class="mini-card-sub">'+(h.owned?'Owned · '+h.xp+' horse XP':money(h.price))+'</div>'+horseStats(arena,h)+
+      (h.owned?"":button("Buy · "+money(h.price),'data-ui="horse-buy" data-breed="'+esc(h.id)+'"'+disabled(isBusy()||Boolean(arena.gauntlet.active)||p.gold<h.price),"secondary"))+'</div>').join("");
+    return heading("","Stables","")+panel("Horses","",'<div class="card-grid">'+horses+'</div>');
+  }
+  function gauntletRecord(label, record) {
+    if(!record) return panel(label,"",'<p>No results yet.</p>');
+    const ms=record.elapsed_ms;
+    const time=Number.isFinite(ms)?Math.floor(ms/60000)+":"+String(Math.floor(ms/1000)%60).padStart(2,"0")+"."+String(Math.floor(ms%1000/100)):"Not recorded";
+    const date=record.date?new Date(record.date).toLocaleDateString():record.completed_minute!=null?"Day "+(Math.floor(record.completed_minute/1440)+1):"Not recorded";
+    return panel(label,"",'<p>'+record.cleared+'/10 defeated · '+esc(pretty(record.status))+' · '+money(record.gold)+'</p><p>Time: '+esc(time)+' · '+esc(date)+'</p>');
   }
 
   function renderTrack() {
@@ -146,28 +132,21 @@ export function createCityViews(ctx) {
         (run.fighting ? button("Return to combat",'data-tab="duel"',"gold") : "")) :
         '<p data-gauntlet-reset'+(g.cooldown_remaining?'':' hidden')+'>'+(g.cooldown_remaining?'Next Gauntlet in '+dur(g.cooldown_remaining)+' (midnight)':'')+'</p>'+
         button("Enter Gauntlet",'data-ui="gauntlet-start" data-gauntlet-entry'+disabled(isBusy()||!g.available||g.cooldown_remaining>0),"gold");
-      return heading("", "Arena", "")+tabs+panel("The Gauntlet","Ten opponents. One entry per day, resetting at midnight. No stamina cost.",
+      return heading("", "Arena", "")+tabs+panel("The Gauntlet","",
         controls+'<div class="arena-stages">'+rows+'</div>')+
-        (last ? panel("Last Gauntlet","",'<p>'+esc(pretty(last.status))+' · '+last.cleared+'/10 defeated · '+money(last.gold)+'</p>'):"");
+        gauntletRecord("Your best result:",g.best_result)+gauntletRecord("Your last result:",last);
     }
-    const horses = arena.horses.map(h => {
-      const stats = arena.attributes.map(a=>'<div class="arena-stat"><span>'+esc(pretty(a))+'</span><meter min="0" max="100" value="'+h.attributes[a]+'"></meter><b>'+h.attributes[a]+'</b></div>').join("");
-      const amounts = Array.from({length:Math.max(1,Math.floor(p.stamina/arena.train_cost))},(_,i)=>(i+1)*arena.train_cost);
-      const opts = arena.attributes.filter(a=>h.attributes[a]<100).map(a=>'<option value="'+esc(a)+'">'+esc(pretty(a))+'</option>').join("");
-      return '<div class="mini-card arena-horse" data-arena-horse="'+esc(h.id)+'"><div class="mini-card-title">♞ '+esc(h.name)+'</div><div class="mini-card-sub">'+(h.owned?'Horse XP '+h.xp:money(h.price))+'</div>'+stats+
-        (h.owned ? '<div class="arena-controls"><label>Course <select data-race-course>'+arena.courses.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+c.laps+' lap'+(c.laps>1?'s':'')+'</option>').join("")+'</select></label>'+
-          button("Race",'data-ui="horse-race" data-breed="'+esc(h.id)+'"'+disabled(busy||arena.cooldown_remaining>0||p.stamina<arena.race_cost||p.gold<arena.entry_fee),"gold")+'</div>'+
-          (opts?'<div class="arena-controls"><label>Train <select data-horse-stat>'+opts+'</select></label><label>Stamina <select data-horse-stamina>'+amounts.map(n=>'<option value="'+n+'">'+n+'</option>').join("")+'</select></label>'+
-          button("Train",'data-ui="horse-train" data-breed="'+esc(h.id)+'"'+disabled(busy||p.stamina<arena.train_cost),"secondary")+'</div>':"") :
-          button("Buy · "+money(h.price),'data-ui="horse-buy" data-breed="'+esc(h.id)+'"'+disabled(busy||p.gold<h.price),"secondary"))+'</div>';
-    }).join("");
+    const horses = arena.horses.filter(h=>h.owned).map(h =>
+      '<div class="mini-card arena-horse" data-arena-horse="'+esc(h.id)+'"><div class="mini-card-title">♞ '+esc(h.name)+'</div><div class="mini-card-sub">Horse XP '+h.xp+'</div>'+
+      horseStats(arena,h)+'<div class="arena-controls"><label>Course <select data-race-course>'+arena.courses.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+c.furlongs+'f · '+esc(c.condition)+'</option>').join("")+'</select></label>'+
+      button("Race",'data-ui="horse-race" data-breed="'+esc(h.id)+'"'+disabled(busy||arena.cooldown_remaining>0||p.stamina<arena.race_cost||p.gold<arena.entry_fee),"gold")+'</div></div>').join("");
     const last = arena.last_result;
     const results = last?.standings ? raceReplay(last,state.actor_id||"hero")+'<div class="arena-stages">'+last.standings.map((e,i)=>'<div class="arena-stage'+(e.id==="player"?" arena-cleared":"")+'"><span>'+(i+1)+'. '+esc(e.name)+(e.id==="player"?" (you)":"")+'</span><strong>'+(e.time_ms/1000).toFixed(2)+'s</strong></div>').join("")+'</div>' : "";
     return heading("", "Arena", "")+tabs+panel("Horse racing","",
       '<p>Riding level '+arena.riding_level+' · '+arena.riding_xp+' XP · Entry '+money(arena.entry_fee)+' / '+arena.race_cost+' stamina</p>'+
-      (arena.cooldown_remaining?'<p>Next race in '+dur(arena.cooldown_remaining)+'</p>':""))+
-      (last?panel("Latest race","",' <p><strong>'+esc(pretty(last.breed))+' · #'+last.placing+'</strong> · '+money(last.prize)+' · +'+last.xp+' riding XP</p>'+results):"")+
-      panel("Stable & horse market","",'<div class="card-grid">'+horses+'</div>');
+      '<p data-race-cooldown'+(arena.cooldown_remaining?"":" hidden")+'>'+(arena.cooldown_remaining?"Next race in "+dur(arena.cooldown_remaining):"")+'</p>')+
+      (last?panel("Latest race","",' <p><strong>'+esc(pretty(last.breed))+' · #'+last.placing+'</strong> · '+money(last.prize)+' · +'+last.xp+' riding XP · +'+last.xp+' horse XP'+(last.condition?' · '+esc(last.condition):"")+'</p>'+results):"")+
+      panel("Your horses","",horses?'<div class="card-grid">'+horses+'</div>':button("Visit Stables",'data-tab="stables"',"secondary"));
   }
   function renderGuilds() {
     const state = ctx.getState();
@@ -604,6 +583,6 @@ export function createCityViews(ctx) {
     }
   }
 
-  return { renderMercenaryJobs, renderChurch, renderTrack, renderHarbor,
+  return { renderStables, renderChurch, renderTrack, renderHarbor,
     renderGuilds, renderMerits, renderCityHall, renderJob, renderTraining, renderTavern, refreshTavern };
 }

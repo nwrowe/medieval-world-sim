@@ -87,7 +87,7 @@ COMMAND_SPECS: Final[Mapping[str, CommandSpec]] = MappingProxyType({
     "close_trade": CommandSpec("close_trade", ("trade_id",), _MULTI),
     # Old instant contracts are retained only for historical action journal replay.
     "complete_city_contract": CommandSpec("complete_city_contract", ("contract_id",)),
-    "start_city_contract": CommandSpec("start_city_contract", ("contract_id",), _BOTH),
+    "start_city_contract": CommandSpec("start_city_contract", ("contract_id",)),
     "buy_starter_gear": CommandSpec("buy_starter_gear", ("kind",), _BOTH),
     "equip": CommandSpec("equip", ("gear_id",), _BOTH),
     "unequip": CommandSpec("unequip", ("slot",), _BOTH),
@@ -106,7 +106,7 @@ COMMAND_SPECS: Final[Mapping[str, CommandSpec]] = MappingProxyType({
     "buy_racehorse": CommandSpec("buy_racehorse", ("breed",), _BOTH),
     "race_horse": CommandSpec("race_horse", ("breed",), _BOTH),
     "arena_race": CommandSpec("arena_race", ("breed", "course"), _BOTH),
-    "train_horse": CommandSpec("train_horse", ("breed", "attribute", "stamina"), _BOTH),
+    "train_horse": CommandSpec("train_horse", ("breed", "attribute", "stamina")),
     "start_gauntlet": CommandSpec("start_gauntlet", (), _BOTH),
     "continue_gauntlet": CommandSpec("continue_gauntlet", (), _BOTH),
     "claim_gauntlet": CommandSpec("claim_gauntlet", (), _BOTH),

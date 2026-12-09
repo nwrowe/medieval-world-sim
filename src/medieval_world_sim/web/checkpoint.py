@@ -116,7 +116,7 @@ def _decode(value, depth=0):
             value = {**value, "values": {**value["values"], "stamina_paid": bool(paid)}}
             present = expected
         if cls is WorldState and expected - present <= {"bounties", "pve_cooldowns", "caravan_escorts", "caravan_raid_results", "caravan_raid_orders",
-                "caravan_player_raid_results", "caravan_sides", "caravan_raid_cooldowns", "caravan_pvp_pairs", "caravan_battles", "caravan_delays", "horse_training", "horse_xp", "gauntlets", "gauntlet_cooldowns", "gauntlet_results"} and present <= expected:
+                "caravan_player_raid_results", "caravan_sides", "caravan_raid_cooldowns", "caravan_pvp_pairs", "caravan_battles", "caravan_delays", "horse_training", "horse_xp", "gauntlets", "gauntlet_cooldowns", "gauntlet_results", "gauntlet_best_results"} and present <= expected:
             # Additive caravan schema migrations; no change to prior assets.
             value = {**value, "values": {**value["values"], **{
                 name: {"tag": "dict", "items": []} for name in expected - present}}}

@@ -298,7 +298,7 @@ state = beforeCombat;
 query = "nonexistent";
 assert.doesNotMatch(community.renderPeople(), /profile-open.*Bob/);
 const cityNames = [
-  "renderMercenaryJobs", "renderChurch", "renderTrack",
+  "renderStables", "renderChurch", "renderTrack",
   "renderGuilds", "renderMerits", "renderCityHall", "renderJob",
   "renderTraining", "renderTavern", "renderHarbor"
 ];
@@ -427,9 +427,9 @@ assert.doesNotMatch(createCityViews({...helpers, getState: () => state,
 assert.match(city.renderTavern(), /Buy mead/);
 assert.match(city.renderTavern(), /data-tavern-status="room" hidden/);
 assert.equal(trainingFeedback({attribute:"strength", stamina:25, gain:6}),
-  "Used 25 stamina · Gained 6 Strength points.");
+  "You trained 25 stamina and gained 6 strength.");
 assert.equal(trainingFeedback({attribute:"resolve", stamina:5, gain:1}),
-  "Used 5 stamina · Gained 1 Resolve point.");
+  "You trained 5 stamina and gained 1 resolve.");
 assert.equal(meadFeedback({stamina_gained:4, health_lost:2}),
   "You downed a glass of mead. +4 Stamina · −2 Life.");
 assert.equal(meadFeedback({stamina_gained:0, health_lost:2}),
@@ -444,34 +444,45 @@ state = {...state,tavern:{...state.tavern,mead_available:false,mead_remaining:0}
 assert.match(city.renderTavern(), /Cut off until noon/);
 state = {...state,tavern:{...state.tavern,mead_available:true,mead_remaining:6}};
 assert.doesNotMatch(city.renderJob(), /Available Work|Complete contract/);
-state = { ...state, contracts: ["warriors", "mageguild", "job"].map((venue, i) => ({
-  id: "test" + i, title: "Contract " + venue, description: "Help the city",
-  venue, reward: 10, cooldown_minutes: 60, stamina: 0, mana: 0,
-  cooldown_available: true, can_pay: true, has_material: true
-})) };
-const hired = city.renderMercenaryJobs();
-for (const name of ["Warrior contracts", "Mage contracts", "Merchant contracts",
-  "Contract warriors", "Contract mageguild", "Contract job"]) {
-  assert.match(hired, new RegExp(name));
+state = {...state, arena: {...state.arena, attributes: ["speed"], horses:[
+  {id:"moor_pony", name:"Moor Pony", price:45, owned:false, xp:0, attributes:{speed:46}},
+  {id:"valley_runner",name:"Valley Runner",price:90,owned:true,xp:12,attributes:{speed:66}}
+], courses:[{id:"meadowring",name:"Meadowring",furlongs:9,condition:"Fast"}]}};
+assert.match(city.renderStables(), /Moor Pony/);
+assert.match(city.renderStables(), /data-ui="horse-buy"/);
+assert.doesNotMatch(city.renderTrack(), /data-ui="horse-buy"|horse-train|Moor Pony/);
+assert.match(city.renderTrack(), /Valley Runner/);
+assert.match(city.renderTrack(), /Meadowring · 9f · Fast/);
+// Each track's SVG path has the same measured length for every lane,
+// distinct staggered starts, a shared finish line, and real-time duration.
+for (const [id, furlongs, oval_furlongs, straight_fraction, stretch_m] of [
+  ["meadowring",9,9,.49,348.7], ["crownfield",10,8,.53,376.4],
+  ["flintcourse",9.5,8,.46,351.1], ["longreach",12,12,.47,334.4]
+]) {
+  const standings = Array.from({length:6},(_,i)=>({id:i?"rival-"+i:"player",name:"Horse "+i,time_ms:120000+i*1000,splits_ms:[60000+i*500,60000+i*500]}));
+  state={...state,arena:{...state.arena,last_result:{name:id,course:id,furlongs,oval_furlongs,straight_fraction,stretch_m,standings,breed:"moor_pony",race_id:1,placing:1,prize:30,xp:5,condition:"Fast"}}};
+  const markup=city.renderTrack();
+  const paths=[...markup.matchAll(/<animateMotion[^>]* path="([^"]+)"[^>]* dur="([^"]+)"/g)];
+  assert.equal(paths.length,6);
+  const measurements=paths.map(([,path,duration],i)=>{
+    const segments=[...path.matchAll(/([MLA])([^MLA]+)/g)];
+    let prior, length=0, start;
+    for(const [,cmd,params] of segments){
+      const a=params.trim().split(/\s+/).map(Number), next=a.slice(-2);
+      if(cmd==="M") start=next;
+      else {
+        const chord=Math.hypot(next[0]-prior[0],next[1]-prior[1]);
+        length+=cmd==="L"?chord:2*a[0]*Math.asin(Math.min(1,chord/(2*a[0])));
+      }
+      prior=next;
+    }
+    assert.equal(duration,(120+i)+"s");
+    return {length,start,end:prior};
+  });
+  assert.ok(Math.max(...measurements.map(p=>p.length))-Math.min(...measurements.map(p=>p.length))<.001);
+  assert.ok(Math.max(...measurements.map(p=>p.end[0]))-Math.min(...measurements.map(p=>p.end[0]))<.001);
+  assert.equal(new Set(measurements.map(p=>p.start[0])).size,6);
 }
-state = { ...state, player: { ...state.player, mana: 10 },
-  contracts: [{
-    id: "mage_copywork", title: "Copy warding sigils", venue: "mageguild",
-    description: "Copy glyphs", reward: 8, stamina: 0, mana: 12,
-    duration_minutes: 240, cooldown_remaining: 0,
-    cooldown_available: true, can_pay: true, has_material: true
-  }, {
-    id: "church_supplies", title: "Deliver herbs", venue: "church",
-    description: "Help healers", reward: 11, stamina: 10, mana: 0,
-    material: "herbs", duration_minutes: 120, cooldown_remaining: 0,
-    cooldown_available: true, can_pay: true, has_material: false
-  }] };
-const jobs = city.renderMercenaryJobs();
-assert.match(jobs, /You need 12 mana to initiate this contract\./);
-assert.doesNotMatch(jobs, /\(you have 10\)/);
-assert.match(jobs, /consumed upon start/);
-assert.match(jobs, /You need 1 bunch of herbs to initiate this contract/);
-assert.doesNotMatch(jobs, /24h repeat cooldown|No item cost/);
 // Character pages include inventory, public character attributes, and gear UI.
 // They must use fresh state projections instead of caching player inventories.
 state = { ...state, name: "Alice", net_worth_estimate: 200,

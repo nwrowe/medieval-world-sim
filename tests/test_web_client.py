@@ -96,7 +96,13 @@ class BrowserEntrypointTests(unittest.TestCase):
         self.assertIn('data-ui="page-back"', source)
         self.assertIn('tab = pageHistory.pop();', source)
         self.assertIn('title: "Occupation"', source)
-        self.assertIn('title: "Mercenary Jobs"', source)
+        self.assertNotIn('title: "Mercenary Jobs"', source)
+        self.assertIn('title: "Stables"', source)
+        self.assertNotIn('"Signed in"', source)
+        self.assertNotIn(' : "Notice"', source)
+        self.assertIn('markup===priorAuthMarkup', source)
+        self.assertIn('name="username" class="field"', source)
+
         self.assertNotIn('title: "Warriors Guild"', source)
         self.assertNotIn('title: "Mage Guild"', source)
 

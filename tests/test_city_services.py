@@ -20,6 +20,7 @@ class CityContractTests(unittest.TestCase):
 
     def test_four_jobs_use_real_city_funds_and_resource_costs(self):
         w = self.world(goods={"herbs": 1})
+        w.city_contracts.legacy_rules = True
         starting_gold = w.initial_gold
         city = w.cities[GOLDMEADOW]
         before = city.gold
@@ -124,30 +125,14 @@ class SaveCompatibilityTests(unittest.TestCase):
             game.action("gather", {"item": "grain", "quantity": 2}, "gather")
             game.action("store_goods", {"item": "grain", "quantity": 2}, "store")
             self.assertEqual(game.snapshot()["player"]["stored_here"]["grain"], 2)
-            # Civic shifts reserve wages and pay only at the end.
-            game.advance(60)
+            # Mercenary jobs no longer accept new assignments.
             initial_gold = game.snapshot()["player"]["gold"]
-            result = game.action("start_city_contract",
-                {"contract_id": "labor_shift"}, "job")
-            self.assertEqual(game.snapshot()["player"]["work"]["shifts"], 0)
+            with self.assertRaises(ActionError):
+                game.action("start_city_contract", {"contract_id": "labor_shift"}, "job")
             self.assertEqual(game.snapshot()["player"]["gold"], initial_gold)
-            self.assertEqual(game.snapshot()["active_contract"]["contract_id"], "labor_shift")
+            self.assertEqual(game.snapshot()["contracts"], [])
             self.assertEqual(GameSession(path).snapshot(), game.snapshot())
-            count = len(game.records)
-            self.assertEqual(game.action("start_city_contract",
-                {"contract_id": "labor_shift"}, "job"), result)
-            self.assertEqual(len(game.records), count)
-            with self.assertRaises(ActionError):
-                game.action("start_city_contract",
-                    {"contract_id": "warrior_patrol"}, "other-job")
-            game.advance(180)
-            self.assertEqual(game.snapshot()["player"]["work"]["shifts"], 1)
-            self.assertEqual(game.snapshot()["player"]["gold"], initial_gold + 9)
-            self.assertIsNone(game.snapshot()["active_contract"])
-            with self.assertRaises(ActionError):
-                game.action("start_city_contract",
-                    {"contract_id": "labor_shift"}, "repeat-job")
-            self.assertEqual(GameSession(path).snapshot(), game.snapshot())
+
 
 
 if __name__ == "__main__":

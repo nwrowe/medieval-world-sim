@@ -19,6 +19,7 @@ class CooldownTests(unittest.TestCase):
         # to isolate the job queue rather than hitting a source-town stock cap.
         w = WorldEngine([Actor("hero", "human", city=CAPITAL,
                                inventory={"herbs": 26})])
+        w.city_contracts.legacy_rules = True
         # Isolate the cooldown ceiling from the finite city stock ceiling:
         # this fixture starts with an empty herb merchant bin.
         w.cities[CAPITAL].merchant_stock["herbs"] = 0

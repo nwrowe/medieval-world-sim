@@ -10,6 +10,7 @@ from medieval_world_sim.errors import ActionError
 class TimedCivicJobsTests(unittest.TestCase):
     def test_pay_and_xp_only_at_completion_with_independent_daily_cooldown(self):
         w = WorldEngine([Actor("worker", "human", city=CAPITAL, gold=40)])
+        w.city_contracts.legacy_rules = True
         before, total = w.actors["worker"].gold, w.total_gold
         started = w.start_city_contract("worker", "warrior_patrol")
         self.assertEqual(started["duration_minutes"], 180)
@@ -35,6 +36,7 @@ class TimedCivicJobsTests(unittest.TestCase):
         world = WorldEngine([
             Actor("courier", "human", city=CAPITAL, inventory={"herbs": 1})
         ])
+        world.city_contracts.legacy_rules = True
         courier = world.actors["courier"]
         starting_stamina, starting_gold = courier.stamina, courier.gold
         started = world.start_city_contract("courier", "church_supplies")

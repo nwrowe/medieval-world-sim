@@ -3,22 +3,42 @@
 The former Track service is now the Arena, retaining the same settlement map
 marker and service identifier for compatibility.
 
-## Horse racing
+## Horse racing and Stables
 
-The three existing horse breeds and player ownership/riding experience carry
-forward. Every horse has speed, acceleration, endurance, agility and temperament
-on a 1–100 scale. Train a chosen stat for five stamina per point. Breed profiles
-favor different distances: Sprint (one lap), Circuit (two), Endurance (three).
-Riding XP accumulates onto riding levels; each horse also keeps its lifetime XP.
+Buy horses at the city Stables. The Arena offers races and the Gauntlet, not
+horse sales or stamina-funded horse training. The three breeds retain fixed
+speed, acceleration, endurance, agility, and temperament attributes. Lifetime
+horse XP and rider XP improve execution (bounded), while race-day form and
+per-segment RNG prevent outcomes from being certain.
 
-Each race has the player and five NPC horses. The server computes the per-lap
-splits with course-specific weights, riding skill, the Horsemanship renown
-upgrade, and bounded randomness moderated by temperament. The client replays
-those committed splits and cannot influence a result.
+| Course | Race distance | Oval circumference | Inspiration |
+|---|---:|---:|---|
+| Meadowring | 9f | 9f | Saratoga main dirt oval |
+| Crownfield | 10f | 8f | Churchill Downs / Derby |
+| Flintcourse | 9.5f | 8f | Pimlico / Preakness |
+| Longreach | 12f | 12f | Historic Belmont Park |
 
-Initial settings: 10g and 15 stamina per race; 30g/16g/10g purses for first,
-second and third; 60 simulation-minute cooldown shared with legacy races.
-The old race command remains compatible with saved journals.
+Sources: [NYRA media guide](https://assetsv2.nyra.com/filer_public/a4/3c/a43c3ce4-9409-43f1-8cb0-dcaa90f40643/mediaguide2025_web.pdf),
+[Churchill Downs media guide](https://www.kentuckyderby.com/wp-content/uploads/sites/2/2025/04/MKTG-1851_2025-Media-Guide_Phase-1_v1.2_pages_compressed_compressed-1.pdf),
+[Pimlico media guide](https://www.pimlico.com/wp-content/uploads/2024/02/2024-MJC-Media-Guide_Section_1_WEB.pdf),
+[Jockey Club track specifications](https://www.thejockeyclub.com/factbook/Chronicle/2022_Chronicle.pdf).
+The oval designs are scaled approximations, not surveyed plans. Home-stretch
+lengths inform the finish location; straight-to-turn ratios and gameplay surface
+advantages are design choices. Longer courses reward endurance and fatigue
+resistance, while the compact Flintcourse favors acceleration and agility.
+Fast, Good, Sloppy and Muddy going is set per city, course and realm day; wet
+ground penalizes horses differently according to agility and temperament.
+
+The player and five NPC horses race over the same physical distance. Every
+lane starts its race distance before a common finish, compensating for the
+larger radius of outer lanes. Server-generated equal-distance splits determine
+finish times; the SVG replays them at real simulated speed, not a fixed 12-second
+animation. The server owns all results and private multiplayer RNG.
+
+Entry remains 10g and 15 stamina with 30g/16g/10g purses for the top three and
+a 60 simulation-minute cooldown. Legacy courses and training are replay-only;
+the historic race command now selects Meadowring for new races. Retired civic
+jobs cannot be started; existing escrowed shifts finish normally.
 
 ## The Gauntlet
 
@@ -39,7 +59,10 @@ active gameplay commands during an unfinished run.
 An abandoned between-fight checkpoint banks its purse after 30 simulation
 minutes and releases the participant. One entry per realm day, resetting at
 midnight. Attempts consume the daily entry when they begin, regardless of
-their outcome. The temporary gladiators are private, not normal attack targets.
+their outcome. The temporary gladiators are private, not normal attack targets. Results retain
+completion date and elapsed wall-clock time from entry through the last bout
+or claim, including time spent between bouts. Best results prioritize opponents
+defeated, then a full completion, then fastest elapsed time.
 
 | Opponent | Cumulative purse |
 |---|---:|
@@ -56,7 +79,7 @@ their outcome. The temporary gladiators are private, not normal attack targets.
 
 ## Renown
 
-Arena category: Stablehand, Rider, Horse Trainer, Race Veteran I–IV, Race
+Arena category: Stablehand, Rider, Seasoned Mount (50 horse XP), Race Veteran I–IV, Race
 Champion I–V, Arena Contender (five bouts), Run the Gauntlet (ten bouts in one
 run), Gladiator I–III (5/25/100 full runs), and the existing Horsemanship upgrade.
 

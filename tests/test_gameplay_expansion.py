@@ -54,7 +54,10 @@ class GameplayExpansionTests(unittest.TestCase):
         foe = next(user["id"] for user in self.game.snapshot()["users"]
                    if user["can_attack"])
         self.act("start_duel", {"defender_id": foe}, "start-fight")
-        self.act("duel_turn", {"move": "strike", "node_id": ""}, "hit")
+        for i in range(6):
+            self.act("duel_turn", {"move": "strike", "node_id": ""}, f"hit-{i}")
+            if self.game.snapshot()["player"]["hp"] < 24:
+                break
         with patch("medieval_world_sim.web.session.secrets.randbits", return_value=1):
             self.act("flee_duel", {}, "escape")
         missing = 24 - self.game.snapshot()["player"]["hp"]
@@ -80,7 +83,7 @@ class GameplayExpansionTests(unittest.TestCase):
         before = self.game.world.total_gold
         self.assertEqual(self.game.snapshot()["player"]["gold"], 195)
         result = self.act("race_horse", {"breed": "moor_pony"}, "race1")
-        self.assertIn(result["placing"], (1, 2, 3))
+        self.assertIn(result["placing"], range(1, 7))
         self.assertEqual(result["riding_xp"], result["xp"])
         self.assertEqual(self.game.world.total_gold, before)
         self.assertEqual(GameSession(self.path).snapshot(), self.game.snapshot())

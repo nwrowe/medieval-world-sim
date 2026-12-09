@@ -12,7 +12,7 @@ export const CITY_BUILDINGS = {
   bounties:             {x:564,y:280,kind:"board"},
   job:                  {x:782,y:280,kind:"workshop"},
   armory:               {x:156,y:408,kind:"forge"},
-  mercenary:            {x:356,y:408,kind:"barracks"},
+  stables:            {x:356,y:408,kind:"stable"},
   "training-yard":      {x:564,y:408,kind:"yard"},
   track:                {x:782,y:408,kind:"track"},
   "caravan-contracts":  {x:356,y:530,kind:"stable"},

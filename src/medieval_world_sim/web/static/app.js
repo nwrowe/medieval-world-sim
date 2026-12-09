@@ -37,7 +37,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     market: '<path d="M12 3v18M5 21h14M4 7h16M4 7l-3 7h6L4 7Zm16 0-3 7h6l-3-7Z"/>',
     companies: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12h18m-11 0v2h4v-2"/>',
     job: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 9h6m-6 4h6m-6 4h4"/>',
-    mercenary: '<path d="m4 3 6 6m4 4 7 7M20 3 3 20M15 3h5v5M3 15v5h5M8 3H3v5m13 8 4 4"/>',
+    stables: '<path d="M4 21h16l-2-4v-5l-5-7V2l-4 4-5 5 2 4 5-2 1 4-8 4Z"/><circle cx="10" cy="8" r=".8" fill="currentColor"/>',
     church: '<path d="M12 3v18M5 9h14"/>',
     armory: '<path d="M12 3 20 6v6c0 4-4 7-8 9-4-2-8-5-8-9V6l8-3Z"/>',
     harbor: '<circle cx="12" cy="5" r="2"/><path d="M12 7v14M8 10h8M3 14v2a9 5 0 0 0 18 0v-2M3 14l3 3m15-3-3 3"/>',
@@ -65,7 +65,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     { id: "market", icon: "⚖", title: "Market" },
     { id: "companies", icon: "⚒", title: "Companies", onlyCity: "crownreach" },
     { id: "job", icon: "▣", title: "Occupation" },
-    { id: "mercenary", icon: "⚔", title: "Mercenary Jobs" },
+    { id: "stables", icon: "♞", title: "Stables" },
     { id: "training-yard", icon: "⚔", title: "Training Yard" },
     { id: "bounties", icon: "▤", title: "Bounty Board" },
     { id: "caravan-contracts", icon: "♞", title: "Caravan Contracts" },
@@ -140,7 +140,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   let school = "restoration";
   let latestPractice = null;
-  let latestContract = null;
   let introActor = null;
   let travelIntent = null;
   let hexIntent = null;
@@ -148,20 +147,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let confirmationIntent = null;
   let companySection = "overview";
   let arenaSection = "racing";
-  function playArenaReplay() { root.querySelectorAll("[data-race-motion]").forEach(el => el.beginElement?.()); }
-  function updateHorseTrainingAmount(horse) {
-    const stat = horse.querySelector("[data-horse-stat]");
-    const amount = horse.querySelector("[data-horse-stamina]");
-    if (!stat || !amount) return;
-    const a = state?.arena, h = a?.horses.find(h => h.id === horse.dataset.arenaHorse);
-    if (!h) return;
-    const cap = Math.min(state.player.stamina,(100-h.attributes[stat.value])*a.train_cost);
-    const before = amount.value;
-    amount.replaceChildren(...Array.from({length:Math.max(1,Math.floor(cap/a.train_cost))},(_,i)=> {
-      const n=(i+1)*a.train_cost; return new Option(String(n),String(n));
-    }));
-    if ([...amount.options].some(o=>o.value===before)) amount.value=before;
-  }
+  function playArenaReplay() { root.querySelectorAll("[data-race-start]").forEach(el=>el.setAttribute("visibility","hidden")); root.querySelectorAll("[data-race-runner]").forEach(el=>el.setAttribute("visibility","visible")); root.querySelectorAll("[data-race-motion]").forEach(el => el.beginElement?.()); }
   function requestConfirmation({title, description, button, command, params, success}) {
     confirmationIntent = {title, description, button, command, params, success};
     render();
@@ -209,6 +195,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let inviteRequired = false;
   let emailAuth = false;
   let authMode = "login";
+  let priorAuthMarkup = null;
   let authDraft = {};
   let authMessage = "";
   let appearanceDone = false;
@@ -369,11 +356,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       if (readout) readout.textContent = remaining;
       if (readout && ["university", "hospital", "caravan-contract"].includes(item.dataset.activityKey))
         readout.textContent = compactWallTime(displaySeconds);
-      if (seconds <= 0 && item.dataset.activityKey === "civic-shift") {
-        item.remove();
-        if (state) state.active_contract = null;
-        continue;
-      }
       if (item.hasAttribute("data-university-countdown")) {
         item.textContent = remaining + " remaining";
         if (Number(item.dataset.timerEnd) > 0 && state) {
@@ -431,9 +413,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const notice = document.createElement("aside");
     notice.className = "game-notice " + (persistent ? "combat-outcome-notice" : "action-toast") +
       " " + (tone || (error ? "danger" : "neutral"));
-    const label = document.createElement("strong");
-    label.textContent = title || (error ? "Action unavailable" : "Notice");
-    notice.append(label);
+    if (title || error) {
+      const label = document.createElement("strong");
+      label.textContent = title || "Action unavailable";
+      notice.append(label);
+    }
     const body = document.createElement("p");
     body.setAttribute("role", error ? "alert" : "status");
     body.textContent = message;
@@ -767,9 +751,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         latestPractice = { ...result.result, nodeId: body.params.node_id };
         tab = "magic";
       }
-      if (body && body.action === "start_city_contract" && result.result) {
-        latestContract = result.result;
-      }
       if (body && body.action === "send_chat") chatDraft = "";
       if (body && body.action === "flee_duel") {
         success = null;
@@ -781,7 +762,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       // Every combat turn is already reported on the combat screen.
       if (combatAction) success = null;
        if (path === "/api/new") tab = "character";
-      if (body && ["race_horse","arena_race","train_horse"].includes(body.action)) { tab = "track"; arenaSection = "racing"; }
+      if (body && ["race_horse","arena_race"].includes(body.action)) { tab = "track"; arenaSection = "racing"; }
       if (body && body.action === "claim_gauntlet") { tab = "track"; arenaSection = "gauntlet"; }
       if (body && ["start_gauntlet","continue_gauntlet"].includes(body.action)) arenaSection = "gauntlet";
       if (typeof success === "function") notify(success(result.result));
@@ -913,7 +894,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const p = state.player;
     if (!p.combat_training_location) return heading("", "Training Yard", "") +
       '<p class="empty">Visit a city or Alderwick to train.</p>';
-    return heading("", "Training Yard", "") + panel("Combat Attributes", "Training gains scale with your attributes",
+    return heading("", "Training Yard", "") + panel("Combat Attributes", "",
       combatAttributes.map(([key, title, desc]) =>
         '<form class="combat-training-row" data-combat-training="' + key + '">' +
         '<div><strong>' + title + ' · ' + p[key] + '</strong><small>' + desc + '</small></div>' +
@@ -972,11 +953,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       (expanded ? '<button class="auth-switch" type="button" data-ui="auth-mode" data-mode="login">▸ Sign in</button>' :
       '<form id="accountLoginForm" class="stack">' +
       '<label for="loginUsername">Email Address</label>' +
-      '<input id="loginUsername" class="field" type="text" inputmode="email" autocomplete="username" ' +
+      '<input id="loginUsername" name="username" class="field" type="text" inputmode="email" autocomplete="username" ' +
       'maxlength="254" required' + val("loginUsername") + '>' +
       '<label for="loginPassword">Password</label>' +
       '<div class="password-input-wrap">' +
-      '<input id="loginPassword" class="field" type="password" autocomplete="current-password" required>' +
+      '<input id="loginPassword" name="password" class="field" type="password" autocomplete="current-password" required>' +
       passwordToggle("loginPassword") + '</div>' +
       '<button class="button full gold" type="submit">Sign in</button></form>' +
       (emailAuth ? '<button type="button" class="auth-link" data-ui="auth-mode" data-mode="forgot">Forgot password?</button>' : "")) +
@@ -1059,7 +1040,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       offline = false;
       tab = "character";
       syncAttunements();
-      notify(url.endsWith("register") ? "Character created" : "Signed in");
+      if (url.endsWith("register")) notify("Character created");
     } catch (error) {
       authMessage = error.message;
       authNeeded = true;
@@ -1261,13 +1242,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       ' aria-label="Double recovery active"><span aria-hidden="true">♜</span>' +
       '<strong data-timer-display>' +
       fullCountdown(timerSeconds(roomRemaining * 60)) + '</strong></button>' : "";
-    const activeShift = state.active_contract;
-    const shift = activeShift ? '<button class="cooldown-chip activity-clickable" ' +
-      'type="button" data-activity-key="civic-shift" data-ui="activity-mercenary"' +
-      timerAttrs("Mercenary job · ", activeShift.remaining_minutes * 60) +
-      '><span aria-hidden="true">▣</span><strong data-timer-display>' +
-      fullCountdown(timerSeconds(activeShift.remaining_minutes * 60)) +
-      '</strong></button>' : "";
     const guildWar = state.guilds?.war;
     const warActivity = guildWar && ['live', 'notice'].includes(guildWar.status) ?
       '<button class="cooldown-chip activity-clickable" type="button" ' +
@@ -1279,7 +1253,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<span aria-hidden="true">⚑</span><strong>' +
       (guildWar.status === "live" ? 'War live' : 'War scheduled') +
       '</strong></button>' : "";
-    return items + room + shift + meritAlert + warActivity + letters + trade + travel + university + hospital + caravanContract + defenderAlert;
+    return items + room + meritAlert + warActivity + letters + trade + travel + university + hospital + caravanContract + defenderAlert;
   }
   function navButton(entry, className = "") {
     const locked = combatNavigationLocked();
@@ -1362,7 +1336,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       companies: renderCompanies, job: renderEmployment, letters: renderLetters,
       inventory: renderInventory, training: renderTraining,
       character: renderCharacter, equipment: renderEquipment,
-      chronicle: renderChronicle, mercenary: renderMercenaryJobs,
+      chronicle: renderChronicle, stables: renderStables,
       tavern: renderTavern,
       cityhall: renderCityHall, harbor: renderHarbor,
       church: renderChurch, people: renderPeople, armory: renderArmory,
@@ -1655,11 +1629,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     return '<div class="character-row"><span>' + esc(label) +
       '</span><strong>' + esc(value) + '</strong></div>';
   }
-  const { renderMercenaryJobs, renderChurch, renderTrack, renderHarbor,
+  const { renderStables, renderChurch, renderTrack, renderHarbor,
     renderGuilds, renderMerits, renderCityHall, renderJob, renderTraining, renderTavern, refreshTavern } =
     createCityViews({
       getState: () => state,
-      getLatestContract: () => latestContract,
       getArenaSection: () => arenaSection,
       getExpandedUniversitySchool: () => expandedUniversitySchool,
       getPending: () => pending,
@@ -1804,7 +1777,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       if ("trades" in update) state.trades = update.trades;
       if (Array.isArray(update.employment_offers) && state.economy)
         state.economy.job_offers = update.employment_offers;
-      if ("active_contract" in update) state.active_contract = update.active_contract;
       if ("tavern" in update) state.tavern = update.tavern;
       if ("arena" in update) state.arena = update.arena;
       if ("bounties" in update) state.bounties = update.bounties;
@@ -2019,6 +1991,22 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     refreshCaravanNotices();
     refreshCombatOutcome();
     refreshGauntletDecision();
+    if (tab === "track" && arenaSection === "racing" && state.arena) {
+      const a=state.arena, p=state.player;
+      const cooldown=root.querySelector("[data-race-cooldown]");
+      if (cooldown) {
+        cooldown.hidden=!a.cooldown_remaining;
+        cooldown.textContent=a.cooldown_remaining?"Next race in "+dur(a.cooldown_remaining):"";
+      }
+      for (const select of root.querySelectorAll("[data-race-course]")) {
+        for (const option of select.options) {
+          const c=a.courses.find(c=>c.id===option.value);
+          if(c) option.textContent=c.name+" · "+c.furlongs+"f · "+c.condition;
+        }
+      }
+      for (const race of root.querySelectorAll('[data-ui="horse-race"]'))
+        race.disabled=Boolean(isBusy()||a.gauntlet.active||a.cooldown_remaining>0||p.stamina<a.race_cost||p.gold<a.entry_fee);
+    }
     refreshCityArrival();
     const strip = document.querySelector(".activity-strip");
     if (strip) refreshActivityStrip(strip);
@@ -2296,8 +2284,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     rememberChronicleExpansion(root);
     const previous = root.querySelector(".terrain-map-scroll");
     const oldScroll = previous ? [previous.scrollLeft, previous.scrollTop] : null;
+    if (!authNeeded || offline) priorAuthMarkup = null;
     if (offline) root.innerHTML = offlinePage();
-    else if (authNeeded) root.innerHTML = authPage();
+    else if (authNeeded) { const markup=authPage(); if (markup===priorAuthMarkup && root.querySelector(".auth-entry")) return; priorAuthMarkup=markup; root.innerHTML=markup; }
     else if (state && !state.started) root.innerHTML = newCharacterPage();
     else if (state && state.started && !state.player.lineage_selected)
       root.innerHTML = lineagePromptPage();
@@ -2316,7 +2305,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const nextRace = root.querySelector("[data-race-replay-svg]");
     if (priorRace && nextRace && priorRace.dataset.raceReplaySvg === nextRace.dataset.raceReplaySvg) nextRace.replaceWith(priorRace);
     for (const [breed,values] of horseSelections) { const h = root.querySelector('[data-arena-horse="'+breed+'"]'); h?.querySelectorAll("select").forEach((el,i) => { if ([...el.options].some(o=>o.value===values[i])) el.value=values[i]; }); }
-    root.querySelectorAll("[data-arena-horse]").forEach(updateHorseTrainingAmount);
     combatMarkup = null;
     observeImmersiveHeader();
     if (defensivePlayback.current) {
@@ -2559,7 +2547,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   });
 
   root.addEventListener("change", event => {
-    if (event.target.matches("[data-horse-stat]")) { updateHorseTrainingAmount(event.target.closest("[data-arena-horse]")); return; }
     const appearance = event.target.closest("#characterAppearanceForm");
     if (appearance && event.target.matches("select")) {
       const values = Object.fromEntries(new FormData(appearance));
@@ -2672,8 +2659,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
       case "activity-tavern":
         navigateTo("tavern"); render(); break;
-      case "activity-mercenary":
-        navigateTo("mercenary"); render(); break;
       case "company-section":
         companySection = element.dataset.section || "overview";
         render(); break;
@@ -2974,8 +2959,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       case "horse-buy":
         action("buy_racehorse", { breed: element.dataset.breed }, "Racehorse purchased"); break;
       case "horse-race":
-        action("arena_race", { breed: element.dataset.breed, course: element.closest(".arena-horse")?.querySelector("[data-race-course]")?.value || "sprint" }, r => "Placed #"+r.placing+" · "+r.prize+"g · +"+r.xp+" riding XP"); break;
-      case "horse-train": { const h=element.closest(".arena-horse"); action("train_horse",{breed:element.dataset.breed,attribute:h.querySelector("[data-horse-stat]").value,stamina:Number(h.querySelector("[data-horse-stamina]").value)},trainingFeedback); break; }
+        action("arena_race", { breed: element.dataset.breed, course: element.closest(".arena-horse")?.querySelector("[data-race-course]")?.value || "meadowring" }, r => "Placed #"+r.placing+" · "+r.prize+"g · +"+r.xp+" riding XP"); break;
       case "arena-section": arenaSection=element.dataset.section; render(); break;
       case "race-replay": playArenaReplay(); break;
       case "gauntlet-start": action("start_gauntlet",{},null); break;
@@ -3167,8 +3151,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
       case "consume":
         action("consume", { item }, pretty(item) + " used"); break;
-      case "contract": action("start_city_contract",
-        { contract_id: element.dataset.contract }, "Job initiated"); break;
       case "practice": action("practice_magic", { node_id: node }, "Practice completed"); break;
       case "find-people":
         peopleQuery = document.getElementById("people-query").value.trim();

@@ -1,5 +1,6 @@
 """Private ten-bout Arena Gauntlet. Ordinary turn-based combat, one escrowed purse."""
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from ..core.entities import Actor, DuelState
 from ..core.exploration import reveal
 from ..content.combat_attributes import ATTRIBUTES, set_attributes
@@ -115,7 +116,7 @@ class ArenaSystem:
             raise ActionError("The city cannot fund the Gauntlet purse")
         city.gold -= GAUNTLET_PURSE
         w.state.gauntlets[actor_id] = {"city": actor.city, "cleared": 0, "escrow": GAUNTLET_PURSE,
-                                        "break_until": None}
+                                        "break_until": None, "started_at": w.combat.command_time, "started_minute": w.minute}
         w._emit("gauntlet_started", actor_id, actor.city)
         if not self.legacy_rules:
             w.state.gauntlet_cooldowns[actor_id] = (w.minute // DAY_MINUTES + 1) * DAY_MINUTES
@@ -180,6 +181,28 @@ class ArenaSystem:
         # player retains their true combat HP, stamina, mana and XP.
         return self._close(actor_id, outcome, 0)
 
+    @staticmethod
+    def record_rank(record):
+        return (record["cleared"], record["status"] == "completed",
+                -record.get("elapsed_ms", float("inf")))
+
+    def best_result(self, actor_id):
+        w = self.world
+        best = w.state.gauntlet_best_results.get(actor_id)
+        if best is not None:
+            return best
+        if actor_id not in w.state.gauntlet_results:
+            return None
+        # Older journals stored only the latest result; retain the historical
+        # best stage even if no reliable elapsed time was recorded.
+        records = [{"status": e.data["status"], "cleared": e.data["cleared"],
+                    "gold": e.data["prize"], "city": e.data["city"]}
+                   for e in w.events if e.kind == "gauntlet_finished" and e.data.get("actor_id") == actor_id]
+        last = w.state.gauntlet_results.get(actor_id)
+        if last:
+            records.append(last)
+        return max(records, key=self.record_rank, default=None)
+
     def _close(self, actor_id, status, prize):
         w = self.world
         run = w.state.gauntlets.pop(actor_id)
@@ -192,6 +215,19 @@ class ArenaSystem:
             w.state.gauntlet_cooldowns.setdefault(actor_id, 0)
             w.state.gauntlet_cooldowns[actor_id] = self.cooldown_until(actor_id)
         result = {"status": status, "cleared": run["cleared"], "gold": prize, "city": run["city"]}
+        if not w.track_system.legacy_rules:
+            start, end = run.get("started_at"), w.combat.command_time
+            if start is not None and end is not None:
+                result["elapsed_ms"] = max(0, end-start)
+                result["date"] = datetime.fromtimestamp(end/1000, timezone.utc).isoformat()
+            elif "started_minute" in run:
+                result["elapsed_ms"] = max(0, w.minute-run["started_minute"])*60_000
+                result["completed_minute"] = w.minute
+            previous = self.best_result(actor_id)
+            if previous is None or self.record_rank(result) > self.record_rank(previous):
+                w.state.gauntlet_best_results[actor_id] = dict(result)
+            elif actor_id not in w.state.gauntlet_best_results:
+                w.state.gauntlet_best_results[actor_id] = dict(previous)
         w.state.gauntlet_results[actor_id] = result
         w._emit("gauntlet_finished", actor_id, run["city"], status, run["cleared"], prize)
         return result
@@ -204,7 +240,7 @@ class ArenaSystem:
 
     def view(self, actor_id):
         from .track import (HORSES, HORSE_ATTRIBUTES, COURSES, horse_attributes, riding_level,
-                            RACE_STAMINA_COST, RACE_ENTRY, RACE_COOLDOWN, RACE_PURSES, TRAIN_COST)
+                            RACE_STAMINA_COST, RACE_ENTRY, RACE_COOLDOWN, RACE_PURSES, race_condition)
         w = self.world
         actor = w._actor(actor_id)
         active = w.state.gauntlets.get(actor_id)
@@ -218,15 +254,16 @@ class ArenaSystem:
                             "owned": breed in w.state.horses.get(actor_id, []),
                             "attributes": horse_attributes(w, actor_id, breed),
                             "xp": w.state.horse_xp.get((actor_id, breed), 0)} for breed, spec in HORSES.items()],
-                "attributes": list(HORSE_ATTRIBUTES), "courses": [{"id": key, **{k:v for k,v in spec.items() if k != "weights"}}
+                "attributes": list(HORSE_ATTRIBUTES), "courses": [{"id": key, **{k:v for k,v in spec.items() if k not in ("weights","surface")}, "condition": race_condition(w,actor.city,key)}
                                                                    for key,spec in COURSES.items()],
                 "riding_xp": xp, "riding_level": riding_level(xp), "race_cost": RACE_STAMINA_COST,
-                "entry_fee": RACE_ENTRY, "train_cost": TRAIN_COST, "purses": list(RACE_PURSES[:3]),
+                "entry_fee": RACE_ENTRY, "purses": list(RACE_PURSES[:3]),
                 "cooldown_remaining": max(0, w.state.last_race_minute.get(actor_id, -RACE_COOLDOWN)+RACE_COOLDOWN-w.minute),
                 "last_result": w.state.race_results.get(actor_id),
                 "gauntlet": {"opponents": [{"stage": i+1, "name": spec.enemy, "purse": spec.reward}
                                            for i,spec in enumerate(GLADIATORS)],
                              "active": run, "last_result": w.state.gauntlet_results.get(actor_id),
+                             "best_result": self.best_result(actor_id),
                              "cooldown_remaining": max(0, self.cooldown_until(actor_id)-w.minute),
                              "available": (w.state.combat_attributes_v2 and actor.progression.combat_allocated
                                            and not actor.destination and actor.wilderness_hex is None

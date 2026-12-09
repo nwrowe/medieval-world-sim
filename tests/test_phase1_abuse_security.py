@@ -175,14 +175,11 @@ class ClockAndRandomnessTests(unittest.TestCase):
             columns = {row[1] for row in game.db.execute(
                 "PRAGMA table_info(world_journal)")}
             self.assertNotIn("secure_roll", columns)
-            seed = f"42:{actor}:moor_pony:0:0".encode()
-            expected = [
-                int.from_bytes(hmac.digest(
-                    game._rng_key, seed + bytes([i]), "sha256")[:4], "big") % 19
-                for i in range(3)
-            ]
-            self.assertEqual(race["rival_scores"], [20 + expected[1],
-                                                   23 + expected[2]])
+            from medieval_world_sim.systems.track import pace_splits, COURSES, BREED_ATTRIBUTES
+            seed = f"arena:42:{actor}:moor_pony:meadowring:0:0".encode()
+            expected = pace_splits(BREED_ATTRIBUTES["moor_pony"], COURSES["meadowring"],
+                                   race["condition"], 0, 0, 0, seed, game._rng_key, 0)
+            self.assertEqual(next(e for e in race["standings"] if e["id"]=="player")["splits_ms"], expected)
             game.action(actor, "unlock_magic",
                         {"node_id": "enchantment.etch_rune"}, "learn")
             magic = game.action(actor, "practice_magic",
@@ -199,8 +196,8 @@ class ClockAndRandomnessTests(unittest.TestCase):
             game.close()
             game = MultiplayerGame(db, require_invites=False,
                                    dev_fast_forward=True)
-            self.assertEqual(game.world.state.race_results[actor]["rival_scores"],
-                             race["rival_scores"])
+            self.assertEqual(game.world.state.race_results[actor]["standings"],
+                             race["standings"])
             self.assertEqual(game.world.actors[actor].magic.attempts, 1)
             self.assertEqual(game.action(actor, "practice_magic",
                              {"node_id": "enchantment.etch_rune"}, "practice"),

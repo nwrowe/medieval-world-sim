@@ -20,6 +20,7 @@ class CityContractResult:
 class CityContractSystem:
     def __init__(self, world):
         self.world = world
+        self.legacy_rules = False
 
     def active(self, actor_id: str) -> dict | None:
         record = self.world.state.active_contracts.get(actor_id)
@@ -32,6 +33,8 @@ class CityContractSystem:
                 "reward": reward}
 
     def start(self, actor_id: str, contract_id: str) -> dict:
+        if not self.legacy_rules:
+            raise ActionError("Mercenary jobs have been retired")
         actor = self.world._actor(actor_id)
         city_id = self.world._at_city(actor)
         if type(contract_id) is not str or contract_id not in CONTRACTS:
@@ -96,6 +99,8 @@ class CityContractSystem:
                              ident, reward, spec.stamina, spec.mana, xp, spec.material)
 
     def view(self, actor_id: str) -> list[dict]:
+        if not self.legacy_rules:
+            return []
         actor = self.world._actor(actor_id)
         city = self.world.cities[actor.city]
         last = self.world.state.contract_last_started.get(actor_id, {})
@@ -114,6 +119,8 @@ class CityContractSystem:
         } for key, spec in CONTRACTS.items()]
 
     def complete(self, actor_id: str, contract_id: str) -> CityContractResult:
+        if not self.legacy_rules:
+            raise ActionError("Mercenary jobs have been retired")
         actor = self.world._actor(actor_id)
         city_id = self.world._at_city(actor)
         if not isinstance(contract_id, str) or contract_id not in CONTRACTS:

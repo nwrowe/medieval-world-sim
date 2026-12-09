@@ -589,7 +589,7 @@ export function createWorldViews(ctx) {
           disabled(isBusy() || !route.reachable || p.cargo > p.cargo_limit), "gold") +
         '</div></section>' :
       '<section class="journey"><div class="journey-summary"><h3>Ready to travel</h3>' +
-        '<p>Select a destination on the map.</p></div></section>';
+        '</div></section>';
     // The controls occupy one permanent toolbar slot in every travel state.
     return traveling || defeated ? journey :
       renderHexConfirmation() || renderTravelConfirmation() || journey;

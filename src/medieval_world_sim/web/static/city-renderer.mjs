@@ -108,7 +108,7 @@ const ICONS={
   tavern:"M-6-7H4V5Q4 8 0 8H-2Q-6 8-6 5ZM4-5H8V2H4M-3-4V5M0-4V5",
   job:"M-6-8H6V8H-6ZM-3-3H3M-3 0H3M-3 3H3",
   armory:"M0-9L8-5V1Q6 7 0 9Q-6 7-8 1V-5Z",
-  mercenary:"M-8-8L5 5M-8-8V-2M-8-8H-2M2 8L8 2M8-8L-5 5M8-8H2M8-8V-2M-8 2L-2 8",
+  stables:"M-8-8L5 5M-8-8V-2M-8-8H-2M2 8L8 2M8-8L-5 5M8-8H2M8-8V-2M-8 2L-2 8",
   "training-yard":"M-8 7L7-8M3-8H7V-4M-7-1L1 7M-8 7L-4 3M-4 7L0 3",
   "caravan-contracts":"M-9 3V-5H6L9 3ZM-6 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6M5 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6",
   track:"M-7 8H7M-6 5L-2-1-5-3-1-8 6-4 4 2 7 5Z",

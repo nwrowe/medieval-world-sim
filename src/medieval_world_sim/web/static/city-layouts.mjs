@@ -5,7 +5,7 @@
 export const CITY_SERVICE_NAMES = {
   cityhall:"Quests", church:"Church", training:"University", market:"Market",
   bounties:"Bounty Board", companies:"Companies", tavern:"Tavern", job:"Occupation",
-  armory:"Armory", mercenary:"Mercenary Jobs", "training-yard":"Training Yard",
+  armory:"Armory", stables:"Stables", "training-yard":"Training Yard",
   "caravan-contracts":"Caravan Contracts", track:"Arena", harbor:"Harbor",
 };
 

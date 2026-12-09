@@ -187,6 +187,9 @@ def create_schema(game: MultiplayerGame) -> None:
     if game.db.execute("SELECT 1 FROM world_meta WHERE name='combat_entry_stamina_after'").fetchone() is None:
         cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
         game.db.execute("INSERT INTO world_meta(name,value) VALUES('combat_entry_stamina_after',?)", (str(cutoff).encode(),))
+    if game.db.execute("SELECT 1 FROM world_meta WHERE name='arena_racing_v2_after'").fetchone() is None:
+        cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('arena_racing_v2_after',?)", (str(cutoff).encode(),))
     # RNG secrets are never returned to clients or committed to source.
     game.db.execute(
         "INSERT OR IGNORE INTO world_meta(name,value) VALUES('rng_key', ?)",
@@ -233,6 +236,7 @@ def load_world(game: MultiplayerGame) -> None:
     training_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='scaled_training_after'").fetchone()[0])
     curve_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='training_060_after'").fetchone()[0])
     stamina_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='combat_entry_stamina_after'").fetchone()[0])
+    racing_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='arena_racing_v2_after'").fetchone()[0])
     arena_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='arena_daily_after'").fetchone()[0])
     game.names = {}
     game.event_times = {}
@@ -249,6 +253,8 @@ def load_world(game: MultiplayerGame) -> None:
         if seq > attributes_cutoff:
             activate_attributes(game.world)
         game.world.combat.legacy_swing_stamina = seq <= stamina_cutoff
+        game.world.track_system.legacy_rules = seq <= racing_cutoff
+        game.world.city_contracts.legacy_rules = seq <= racing_cutoff
         game.world.arena_system.legacy_rules = seq <= arena_cutoff
         game.world.legacy_combat_training = seq <= training_cutoff
         game.world.training_exponent = PREVIOUS_TRAINING_EXPONENT if seq <= curve_cutoff else TRAINING_EXPONENT
@@ -281,7 +287,7 @@ def load_world(game: MultiplayerGame) -> None:
         elif actor_id not in registered:
             raise ValueError("Journal command before account registration")
         elif kind == "action":
-            if action not in MULTI_ACTIONS and action != "complete_city_contract" and not (
+            if action not in MULTI_ACTIONS and not (seq <= racing_cutoff and action in ("complete_city_contract","start_city_contract","train_horse")) and not (
                     action == "grant_test_armor" and request_id == "__operator__:armor-test-v1"):
                 raise ValueError("Forbidden journal command")
             if action == "flee_duel":
@@ -325,6 +331,8 @@ def load_world(game: MultiplayerGame) -> None:
                 game.event_times[event.event_id] = recorded_at
     activate_attributes(game.world)
     game.world.combat.legacy_swing_stamina = False
+    game.world.track_system.legacy_rules = False
+    game.world.city_contracts.legacy_rules = False
     game.world.arena_system.legacy_rules = False
     game.world.legacy_combat_training = False
     game.world.training_exponent = TRAINING_EXPONENT

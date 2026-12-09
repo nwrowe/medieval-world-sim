@@ -47,7 +47,7 @@ ACHIEVEMENTS = {
     "rider": Achievement("Rider", "Complete your first race", category="Arena"),
     "run_the_gauntlet": Achievement("Run the Gauntlet", "Defeat all ten Gauntlet opponents in one run", category="Arena"),
     "gauntlet_contender": Achievement("Arena Contender", "Defeat five opponents in a single Gauntlet", category="Arena"),
-    "horse_trainer": Achievement("Horse Trainer", "Train a racehorse", category="Arena"),
+    "horse_trainer": Achievement("Seasoned Mount", "Earn 50 experience with a horse", category="Arena"),
     **{f"arena_races_{n}": Achievement(f"Race Veteran {CARAVAN_RANKS[i]}", f"Finish {n} races", category="Arena")
        for i,n in enumerate((10, 50, 100, 500))},
     **{f"arena_wins_{n}": Achievement(f"Race Champion {CARAVAN_RANKS[i]}", f"Win {n} race" + ("s" if n!=1 else ""), category="Arena")
@@ -173,7 +173,8 @@ class MeritSystem:
             return any(e.kind == "gauntlet_bout_won" and e.data.get("actor_id") == actor_id
                        and e.data.get("stage") >= 5 for e in events)
         if key == "horse_trainer":
-            return bool(any(aid == actor_id for aid,_ in self.world.state.horse_training))
+            return (any(aid == actor_id and xp >= 50 for (aid,_),xp in self.world.state.horse_xp.items())
+                    or any(aid == actor_id for aid,_ in self.world.state.horse_training))
         if key.startswith(("arena_races_", "arena_wins_")):
             wins = key.startswith("arena_wins_")
             return sum(e.kind in ("horse_raced","arena_race_completed") and e.data.get("actor_id") == actor_id

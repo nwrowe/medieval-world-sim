@@ -85,27 +85,96 @@ class ArenaTests(TestCase):
         self.assertEqual(w.actors["hero"].gold,initial+5)
         w.assert_invariants()
 
-    def test_races_train_and_persist(self):
+    def test_races_gain_experience_and_fixed_attributes(self):
+        from medieval_world_sim.systems.track import COURSES, CONDITIONS, race_condition
         w=self.w
         total=w.total_gold
         w.buy_racehorse("hero","moor_pony")
-        t=w.train_horse("hero","moor_pony","speed",10)
-        self.assertEqual(t["gain"],2)
         with self.assertRaises(ActionError):
-            w.train_horse("hero","moor_pony","endurance",85)
-        race=w.arena_race("hero","moor_pony","endurance")
+            w.train_horse("hero","moor_pony","speed",10)
+        base = w.arena_system.view("hero")["horses"][0]["attributes"]
+        race=w.arena_race("hero","moor_pony","longreach")
+        self.assertEqual(race["furlongs"],12)
+        self.assertEqual(race["oval_furlongs"],12)
+        self.assertIn(race["condition"],CONDITIONS)
+        self.assertEqual(race["condition"],race_condition(w,w.actors["hero"].city,"longreach"))
         self.assertEqual(len(race["standings"]),6)
         self.assertEqual([e["time_ms"] for e in race["standings"]],sorted(e["time_ms"] for e in race["standings"]))
         for e in race["standings"]:
-            self.assertEqual(len(e["splits_ms"]),3)
+            self.assertEqual(len(e["splits_ms"]),12)
             self.assertEqual(sum(e["splits_ms"]),e["time_ms"])
+            self.assertTrue(18 <= 1.5*3600000/e["time_ms"] <= 42)
         self.assertEqual(race["standings"][race["placing"]-1]["id"],"player")
         self.assertEqual(w.total_gold,total)
-        self.assertEqual(w.arena_system.view("hero")["horses"][0]["attributes"]["speed"],48)
-        self.assertTrue(w.merit_system.earned("hero","horse_trainer"))
-        self.assertIn("Endurance race",_friendly_event(w.events[-1])["text"])
+        self.assertEqual(w.arena_system.view("hero")["horses"][0]["attributes"],base)
+        self.assertEqual(w.state.horse_xp[("hero","moor_pony")],race["xp"])
+        self.assertIn("Longreach race",_friendly_event(w.events[-1])["text"])
         with self.assertRaises(ActionError):
-            w.arena_race("hero","moor_pony","sprint")
+            w.arena_race("hero","moor_pony","meadowring")
+        self.assertEqual([c["furlongs"] for c in COURSES.values()],[9,10,9.5,12])
+
+    def test_gauntlet_records_time_and_best(self):
+        w=self.w
+        w.combat.command_time=1_000_000
+        w.start_gauntlet("hero")
+        self.win()
+        w.combat.command_time=1_034_500
+        first=w.claim_gauntlet("hero")
+        self.assertEqual(first["elapsed_ms"],34500)
+        self.assertTrue(first["date"].endswith("+00:00"))
+        w.advance(1440)
+        w.combat.command_time=2_000_000
+        w.start_gauntlet("hero")
+        self.win()
+        w.combat.command_time=2_050_000
+        second=w.claim_gauntlet("hero")
+        g=w.arena_system.view("hero")["gauntlet"]
+        self.assertEqual(g["last_result"],second)
+        self.assertEqual(g["best_result"],first)
+
+    def test_legacy_racing_and_jobs_journal_upgrade(self):
+        from medieval_world_sim.web.session import GameSession
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/"old.json"
+            game=GameSession(path)
+            game.create("Old Racer")
+            game.world.track_system.legacy_rules=True
+            game.world.city_contracts.legacy_rules=True
+            for i,(action,params) in enumerate([
+                ("buy_racehorse",{"breed":"moor_pony"}),
+                ("train_horse",{"breed":"moor_pony","attribute":"speed","stamina":5}),
+                ("arena_race",{"breed":"moor_pony","course":"circuit"}),
+                ("start_city_contract",{"contract_id":"labor_shift"}),
+            ]):
+                game._record({"kind":"action","name":action,"params":params,"id":str(i)})
+            game._racing_v2_after=len(game.records)
+            game._save()
+            old_result=game.world.state.race_results["hero"]
+            restored=GameSession(path)
+            self.assertEqual(restored.world.state.race_results["hero"],old_result)
+            self.assertEqual(restored.snapshot()["arena"]["horses"][0]["attributes"]["speed"],46)
+            self.assertEqual(restored.snapshot()["contracts"],[])
+            with self.assertRaises(ActionError):
+                restored.action("train_horse",{"breed":"moor_pony","attribute":"speed","stamina":5},"train")
+            with self.assertRaises(ActionError):
+                restored.action("start_city_contract",{"contract_id":"labor_shift"},"old-job")
+            restored.advance(180)
+            self.assertIsNone(restored.snapshot()["active_contract"])
+            restored.action("arena_race",{"breed":"moor_pony","course":"flintcourse"},"new-race")
+            self.assertEqual(GameSession(path).snapshot(),restored.snapshot())
+
+    def test_racing_pace_experience_going_and_distance(self):
+        from medieval_world_sim.systems.track import pace_splits, COURSES, BREED_ATTRIBUTES
+        pony=BREED_ATTRIBUTES["moor_pony"]
+        elite=BREED_ATTRIBUTES["royal_courser"]
+        def time(stats,course="meadowring",condition="Fast",xp=0):
+            return sum(pace_splits(stats,COURSES[course],condition,xp,xp,0,b"test",None,0))
+        self.assertTrue(25 < 1.125*3600000/time(pony) < 30)
+        self.assertTrue(36 < 1.125*3600000/time(elite,xp=200) < 39)
+        self.assertLess(time(pony,xp=100),time(pony))
+        self.assertGreater(time(pony,condition="Muddy"),time(pony))
+        self.assertLess(time(pony,condition="Muddy")/time(pony),time(elite,condition="Muddy")/time(elite))
+        self.assertLess(time(pony,"longreach")/time(elite,"longreach"),time(pony)/time(elite))
 
     def test_private_target_and_forfeit(self):
         w=self.w
@@ -130,8 +199,9 @@ class ArenaTests(TestCase):
                 peer = game.register("other","secure test password","Other")
                 game.action(aid,"allocate_combat_stats",{"stats":STARTING_STATS},"allocate")
                 game.action(aid,"buy_racehorse",{"breed":"moor_pony"},"buy")
-                game.action(aid,"train_horse",{"breed":"moor_pony","attribute":"agility","stamina":5},"train")
-                result = game.action(aid,"arena_race",{"breed":"moor_pony","course":"circuit"},"race")
+                with self.assertRaises(ActionError):
+                    game.action(aid,"train_horse",{"breed":"moor_pony","attribute":"agility","stamina":5},"train")
+                result = game.action(aid,"arena_race",{"breed":"moor_pony","course":"crownfield"},"race")
                 game.action(aid,"start_gauntlet",{},"start")
                 snap = game.snapshot(aid)
                 self.assertEqual(snap["duel"]["stage"],1)
