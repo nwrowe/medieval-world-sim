@@ -61,6 +61,7 @@ class EncounterTests(TestCase):
         self.assertEqual(projected["resolution_id"], next(e.event_id for e in w.events if e.kind == "duel_finished"))
         self.assertEqual(a.gold, initial+b["reward"])
         self.assertEqual(a.hp, before_hp)
+        self.assertEqual(a.stamina, before_stamina-20)
         self.assertNotIn(enemy_id, w.actors)
         self.assertNotIn(a.id, w.state.bounties)
         self.assertEqual(w.total_gold, total)

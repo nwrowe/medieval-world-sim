@@ -303,6 +303,7 @@ class DuelState:
     war_id: str | None = None
     assistants: list[str] = field(default_factory=list)
     deadline_at: int | None = None
+    stamina_paid: bool = False
 
 
 @dataclass(frozen=True)

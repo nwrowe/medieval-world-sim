@@ -21,7 +21,7 @@ class CombatVariabilityTests(unittest.TestCase):
                           side_effect=[(0, 50, 100), (50, 0, 100)]):
             result = w.duel_turn("hero", "fists", "")
         self.assertEqual(result["damage"], 0)
-        self.assertEqual(result["stamina_spent"], 2)
+        self.assertEqual(result["stamina_spent"], 20)
         self.assertGreater(result["retaliation"], 0)
         log = _named_duel_log(w.state.duels["hero"].log,
                               {"hero": "Tadersalad", "rival": "Lucille"})[-1]

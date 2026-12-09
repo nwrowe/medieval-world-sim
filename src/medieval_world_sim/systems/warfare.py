@@ -205,12 +205,14 @@ class WarSystem:
                 or actor_id == leader_id or actor_id in duel.assistants
                 or len(duel.assistants) >= 2):
             raise ActionError("No available friendly attack to assist")
-        if self.world.actors[actor_id].stamina < 3:
-            raise ActionError("Assisting costs 3 stamina")
+        from .combat import ATTACK_STAMINA_COST
+        cost = 3 if self.world.combat.legacy_swing_stamina else ATTACK_STAMINA_COST
+        if self.world.actors[actor_id].stamina < cost:
+            raise ActionError(f"Assisting costs {cost} stamina")
         if any(actor_id in (d.attacker_id, d.defender_id, *d.assistants)
                for d in self.world.state.duels.values()):
             raise ActionError("Already fighting")
-        self.world.actors[actor_id].stamina -= 3
+        self.world.actors[actor_id].stamina -= cost
         duel.assistants.append(actor_id)
         self._log(war, actor_id + " joined a group attack")
         return {"assistants": len(duel.assistants)}

@@ -33,8 +33,9 @@ developed characters. The city reserves the maximum purse in escrow on entry.
 A player sees a decision dialog after each victory to take the cumulative
 purse and leave or risk it on the next opponent. Losing,
 fleeing or drawing during a bout forfeits the unclaimed purse. Clearing all ten
-automatically pays 220g. Health, stamina, mana, and gear wear carry over; no
-ordinary regeneration or other active gameplay commands during an unfinished run.
+automatically pays 220g. Gauntlet attacks, guard moves, and spells cost no stamina, including entry.
+Health, mana, and gear wear carry over; no ordinary regeneration or other
+active gameplay commands during an unfinished run.
 An abandoned between-fight checkpoint banks its purse after 30 simulation
 minutes and releases the participant. One entry per realm day, resetting at
 midnight. Attempts consume the daily entry when they begin, regardless of

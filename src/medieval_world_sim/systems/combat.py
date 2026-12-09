@@ -15,8 +15,8 @@ MAX_STAMINA = 100
 DEFEAT_RECOVERY_MINUTES = 60
 MAX_GOLD_LOOT = 10
 
-# Turn-based combat expenditure occurs for an *initiated* melee swing only.
-# Counterattacks are defensive reactions, regardless of their weapon.
+# Historical per-move prices remain for journal replay. New offensive fights
+# charge ATTACK_STAMINA_COST once; defending and Gauntlet bouts are free.
 SWING_STAMINA = {"fists": 2, "dagger": 3, "sword": 5, "axe": 7, "bow": 5}
 GUARD_STAMINA = 2
 WEAR_INTERVAL = 12
@@ -69,6 +69,7 @@ class CombatSystem:
         # Trusted adapter command timestamps (Unix milliseconds). Stored
         # deadlines and clock-only journal records make replay deterministic.
         self.legacy_combat_limits = False
+        self.legacy_swing_stamina = False
         self.command_time = None
 
     def deadline(self, seconds):
@@ -151,6 +152,20 @@ class CombatSystem:
         del actor.equipped[slot]
         self.world._emit("unequipped", actor_id, slot)
         self.world.assert_invariants()
+
+    def duel_entry_cost(self, duel):
+        """Remaining entrance fee for an offensive duel (not an automatic defense)."""
+        if duel and (duel.defender_id.startswith("arena:") or duel.stamina_paid):
+            return 0
+        return ATTACK_STAMINA_COST
+
+    def duel_move_cost(self, duel, legacy_cost):
+        return legacy_cost if self.legacy_swing_stamina else self.duel_entry_cost(duel)
+
+    def raid_move_cost(self, battle, actor_id, legacy_cost):
+        if self.legacy_swing_stamina:
+            return legacy_cost
+        return 0 if battle["contributions"][actor_id]["stamina"] else ATTACK_STAMINA_COST
 
     def melee_option(self, actor, move: str) -> tuple[str, str | None, int]:
         """Return attack label, equipped slot and stamina cost, without mutation."""

@@ -30,7 +30,7 @@ LEGACY_GLADIATORS = (
     Gladiator("Arena Champion", 450, 60, 13, "greatsword", 220),
 )
 # Power, not just inflated HP, makes the first challenge a genuine gear/training gate.
-# HP remains bounded so a well-developed fighter can finish within 100 stamina.
+# HP remains bounded by the normal combat round limit.
 GLADIATORS = (
     Gladiator("Arena Recruit", 100, 28, 12, "fists", 5),
     Gladiator("Pit Brawler", 160, 30, 14, "fists", 10),
@@ -106,7 +106,7 @@ class ArenaSystem:
         self.local(actor)
         if not w.state.combat_attributes_v2 or not actor.progression.combat_allocated:
             raise ActionError("Allocate your combat attributes first")
-        if actor.stamina < 2:
+        if w.combat.legacy_swing_stamina and actor.stamina < 2:
             raise ActionError("Not enough stamina")
         if self.cooldown_until(actor_id) > w.minute:
             raise ActionError("The Gauntlet is recovering" if self.legacy_rules else "You have already entered the Gauntlet today")
@@ -152,7 +152,7 @@ class ArenaSystem:
         run = w.state.gauntlets.get(actor_id)
         if not run or run["city"] != actor.city or not 1 <= run["cleared"] < len(GLADIATORS):
             raise ActionError("No Gauntlet checkpoint available")
-        if actor.stamina < 2:
+        if w.combat.legacy_swing_stamina and actor.stamina < 2:
             raise ActionError("Not enough stamina; claim your purse")
         return self._bout(actor, run["cleared"]+1)
 

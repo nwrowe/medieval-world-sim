@@ -52,7 +52,7 @@ export function createWildernessViews(ctx) {
         esc(e.enemy) + '</strong> · <span class="pve-tier pve-tier-' + e.tier + '">Tier ' + e.tier + '</span> ' +
         (e.cooldown ? '<p class="small">Available in ' + e.cooldown + ' min</p>' :
         button("Fight", 'data-wilderness="encounter" data-site-id="' + esc(site.id) + '"' +
-          disabled(!e.available || busy || area.stamina < 2), "gold")) + '</div>' : "";
+          disabled(!e.available || busy || area.stamina < 20), "gold")) + '</div>' : "";
       const result = prior ?
         '<p class="wilderness-resolution"><strong>Already investigated:</strong> ' +
         esc(pretty(prior.approach)) + ' — ' +

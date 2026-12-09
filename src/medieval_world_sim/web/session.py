@@ -79,6 +79,7 @@ class GameSession:
         self._scaled_training_after = 0
         self._training_060_after = 0
         self._arena_daily_after = 0
+        self._combat_entry_stamina_after = 0
         self.event_times: dict[int, str] = {}
         if self.save_path.exists():
             self._load()
@@ -147,6 +148,7 @@ class GameSession:
             "scaled_training_after": self._scaled_training_after,
             "training_060_after": self._training_060_after,
             "arena_daily_after": self._arena_daily_after,
+            "combat_entry_stamina_after": self._combat_entry_stamina_after,
             "records": self.records,
         }
 
@@ -231,7 +233,11 @@ class GameSession:
             self._arena_daily_after = data.get("arena_daily_after", len(data["records"]))
             if type(self._arena_daily_after) is not int or not 0 <= self._arena_daily_after <= len(data["records"]):
                 raise ValueError("Invalid Arena rules cutover")
+            self._combat_entry_stamina_after = data.get("combat_entry_stamina_after", len(data["records"]))
+            if type(self._combat_entry_stamina_after) is not int or not 0 <= self._combat_entry_stamina_after <= len(data["records"]):
+                raise ValueError("Invalid combat stamina cutover")
             for i, record in enumerate(data["records"]):
+                self.world.combat.legacy_swing_stamina = i < self._combat_entry_stamina_after
                 self.world.arena_system.legacy_rules = i < self._arena_daily_after
                 self.world.legacy_combat_training = i < training_cutoff
                 self.world.training_exponent = PREVIOUS_TRAINING_EXPONENT if i < curve_cutoff else TRAINING_EXPONENT
@@ -245,6 +251,7 @@ class GameSession:
                 self.world.caravans.legacy_escort_rules = i < escort_rules
                 self._replay(record)
             activate_attributes(self.world, pending_hero=self._attributes_at_start)
+            self.world.combat.legacy_swing_stamina = False
             self.world.arena_system.legacy_rules = False
             self.world.legacy_combat_training = False
             self.world.training_exponent = TRAINING_EXPONENT

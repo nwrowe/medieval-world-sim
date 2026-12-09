@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from hashlib import blake2b
 
 from ..core.entities import Actor
-from .combat import SWING_STAMINA
+from .combat import ATTACK_STAMINA_COST, SWING_STAMINA
 from ..content.combat_attributes import guard_attributes
 
 
@@ -81,7 +81,12 @@ def resolve_skirmish(world, trip, escorts, *, player_raiders=None, guard_count=N
                 label, slot, cost = world.combat.melee_option(actor, "strike")
                 # Escorted players did not initiate the encounter. They may
                 # counterattack with their actual weapon even at zero stamina.
-                if modern and side == 0:
+                if not world.combat.legacy_swing_stamina:
+                    cost = 0 if side == 0 or contributions[actor.id]["stamina"] else ATTACK_STAMINA_COST
+                    if actor.stamina < cost:
+                        record(actor, target, round_no, label, 0, "exhausted")
+                        continue
+                elif modern and side == 0:
                     cost = 0
                 else:
                     if actor.stamina < cost:

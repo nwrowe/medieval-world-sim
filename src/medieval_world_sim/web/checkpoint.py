@@ -106,8 +106,14 @@ def _decode(value, depth=0):
             # Cosmetic-only addition; older verified checkpoints use lineage defaults.
             value = {**value, "values": {**value["values"], "appearance": {"tag": "dict", "items": []}}}
             present = expected
-        if cls is DuelState and present == expected - {"deadline_at"}:
+        if cls is DuelState and "deadline_at" not in present:
             value = {**value, "values": {**value["values"], "deadline_at": None}}
+            present = present | {"deadline_at"}
+        if cls is DuelState and present == expected - {"stamina_paid"}:
+            # Existing paid turns grandfather the entrance fee; flee attempts alone do not.
+            logs = _decode(value["values"]["log"], depth + 1)
+            paid = value["values"]["first_attack"] or any("failed to escape." not in line and "escaped successfully." not in line for line in logs)
+            value = {**value, "values": {**value["values"], "stamina_paid": bool(paid)}}
             present = expected
         if cls is WorldState and expected - present <= {"bounties", "pve_cooldowns", "caravan_escorts", "caravan_raid_results", "caravan_raid_orders",
                 "caravan_player_raid_results", "caravan_sides", "caravan_raid_cooldowns", "caravan_pvp_pairs", "caravan_battles", "caravan_delays", "horse_training", "horse_xp", "gauntlets", "gauntlet_cooldowns", "gauntlet_results"} and present <= expected:

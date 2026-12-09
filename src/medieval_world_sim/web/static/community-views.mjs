@@ -82,7 +82,7 @@ export function gauntletDecisionMarkup(state, {esc, money, button, disabled}, pe
     ' defeated · ' + run.cleared + '/10</p><p><strong>' + esc(money(run.purse)) +
     '</strong> in winnings.</p><div class="travel-confirm-actions">' +
     button("Take winnings & leave", 'data-ui="gauntlet-claim"' + disabled(pending), "secondary") +
-    button("Continue", 'data-ui="gauntlet-continue"' + disabled(pending || state.player.stamina < 2), "gold") +
+    button("Continue", 'data-ui="gauntlet-continue"' + disabled(pending), "gold") +
     '</div></section></div>';
 }
 
@@ -268,7 +268,7 @@ export function createCommunityViews(ctx) {
         '</div><p class="small">' + (isNpc ?
           'This is a computer-controlled adventurer. Direct messaging and trade is disabled' :
           (self ? 'You are viewing your own public profile.' :
-           (multiMode ? 'Player duels use the same weapon, spell, and stamina choices as NPC battles. ' +
+           (multiMode ? 'Player duels use the same weapons and spells as NPC battles. ' +
             'Defenders automatically counterattack; the fight ends on defeat, retreat, or a timed or fifteen-round draw.' :
             'Messaging and trading with players requires authenticated multiplayer accounts.'))) + '</p>') + '</div>') + '</div>';
   }
@@ -491,6 +491,9 @@ export function createCommunityViews(ctx) {
     const duel = state.duel;
     const p = state.player;
     const previewId = ctx.getDuelPreviewTarget?.();
+    const entryCost = duel ? (duel.entry_stamina ?? state.combat_stamina_cost ?? 20) : 20;
+    const canPay = p.stamina >= entryCost;
+    const entryDescription = entryCost ? entryCost + " stamina to enter combat" : "";
     if (!duel && previewId) {
       const target = (state.users || []).find(u => u.id === previewId);
       if (!target || !target.can_attack)
@@ -500,11 +503,11 @@ export function createCommunityViews(ctx) {
         ["strike", "fists", "dagger"].includes(option.move));
       return heading("", "Attack · " + target.name, "") +
         combatPortraits(state, target, [], false) +
-        panel("Opening attack", "",
+        panel("Opening attack", entryDescription,
           '<div class="combat-actions">' +
           options.map(option => button(option.move === "strike" ? "Attack" : option.label,
             'data-ui="duel-engage" data-move="' + option.move + '"' +
-            disabled(pending || !option.available),
+            disabled(pending || !canPay),
             option.move === "strike" ? "gold" : "secondary")).join('') +
           '</div>');
     }
@@ -560,7 +563,6 @@ export function createCommunityViews(ctx) {
       const selected = targets.find(t => t.id === ctx.getCaravanRaidTarget?.()) ||
         targets.find(t => t.id === duel.last_target_id) || living[0];
       const blocked = pending || duel.waiting_for_party || p.hp <= 0 || duel.turns_remaining <= 0 || duel.withdrawn || !selected || selected.hp <= 0;
-      const mainSwing = (state.combat_moves || []).find(m => m.move === "strike");
       const choices = selected?.hp === 0 ? [selected, ...living] : living;
       const targetOptions = choices.map(t => '<option value="' + esc(t.id) + '"' +
         (selected?.id === t.id ? ' selected' : '') + (t.hp <= 0 ? ' disabled' : '') + '>' + esc(t.name) + ' · ' +
@@ -568,19 +570,19 @@ export function createCommunityViews(ctx) {
       const targetRows = targets.map(t => '<div><strong>' + esc(t.name) + '</strong>' +
         progress(t.hp,t.max_hp) + '<span>' + esc(t.hp) + '/' + esc(t.max_hp) + ' HP</span></div>').join("");
       const casts = (state.magic_nodes || []).filter(n => n.unlocked && n.active && n.tier > 0).map(n => {
-        const cost = state.magic_stamina_cost + (["enchantment","divination"].includes(n.school) ? (mainSwing?.stamina || 0) : 0);
+        const cost = entryCost;
         return button(n.title, 'data-ui="duel-cast" data-node="' + esc(n.node_id) + '"' +
           disabled(blocked || p.mana < n.mana_cost || p.stamina < cost), "secondary");
       }).join("");
       return heading("", "Combat · " + duel.opponent_name, "") + combatTimer(duel) +
         combatPortraits(state, selected, duel.impacts) +
         '<div class="combat-lower"><div class="combat-control-stack">' +
-        panel("Choose your move", "", '<label for="caravan-raid-target">Target</label> ' +
+        panel("Choose your move", entryDescription, '<label for="caravan-raid-target">Target</label> ' +
           '<select class="field" id="caravan-raid-target"' + disabled(pending || p.hp <= 0 || duel.turns_remaining <= 0 || duel.withdrawn || !living.length) + '>' + targetOptions + '</select>' +
           '<div class="combat-actions">' + (state.combat_moves || []).map(option =>
           button(option.label, 'data-ui="duel-swing" data-move="' + esc(option.move) + '"' +
-          disabled(blocked || !option.available), option.move === "strike" ? "gold" : "secondary")).join("") +
-          button("Guard", 'data-ui="duel-guard"' + disabled(blocked || p.stamina < state.guard_stamina_cost), "secondary") +
+          disabled(blocked || !canPay), option.move === "strike" ? "gold" : "secondary")).join("") +
+          button("Guard", 'data-ui="duel-guard"' + disabled(blocked || !canPay), "secondary") +
           button("Flee", 'data-ui="duel-flee"' + disabled(pending || duel.waiting_for_party || p.hp <= 0 || duel.withdrawn || duel.turns_remaining <= 0), "secondary") + '</div>' +
           (casts ? '<div class="combat-actions">' + casts + '</div>' : '') +
           (duel.group_rounds && duel.waiting_for_party ?
@@ -590,16 +592,11 @@ export function createCommunityViews(ctx) {
         '</div><div class="combat-round-chronicle">' + panel("Battle report", "", combatLog(duel, state)) + '</div></div>';
     }
     const learned = state.magic_nodes.filter(n => n.unlocked && n.active && n.tier > 0);
-    const mainSwing = (state.combat_moves || []).find(m => m.move === "strike");
     const casts = learned.map(n => {
-      const meleeMagic = n.school === "enchantment" || n.school === "divination";
-      const swingCost = mainSwing ? mainSwing.stamina : 1;
-      const magicStamina = state.magic_stamina_cost + (meleeMagic ? swingCost : 0);
-      const extra = ' + ' + magicStamina + ' stamina';
-      return button(n.title + ' · ' + n.mana_cost + ' mana' + extra,
+      return button(n.title + ' · ' + n.mana_cost + ' mana',
         'data-ui="duel-cast" data-node="' + esc(n.node_id) + '"' +
         disabled(pending || p.mana < n.mana_cost ||
-          p.stamina < magicStamina), "secondary");
+          !canPay), "secondary");
     }).join('');
     const logs = duel.log.length ?
       combatLog(duel, state) :
@@ -619,16 +616,16 @@ export function createCommunityViews(ctx) {
           'or flee at any time; you do not need to respond manually.</p>' +
           button("Flee", 'data-ui="duel-flee" title="50% escape chance; a failed attempt invites a counterattack."' +
             disabled(pending), "secondary")) :
-      panel("Choose your move", "",
+      panel("Choose your move", entryDescription,
         '<div class="combat-actions">' +
         (state.combat_moves || []).map(option =>
           button(option.move === "strike" ? "Attack" : option.label,
             'data-ui="duel-swing" data-move="' + option.move + '"' +
-            disabled(pending || !option.available),
+            disabled(pending || !canPay),
             option.move === "strike" ? "gold" : "secondary")).join('') +
         button("Guard",
           'data-ui="duel-guard"' + disabled(pending ||
-            p.stamina < state.guard_stamina_cost), "secondary") +
+            !canPay), "secondary") +
         button("Flee", 'data-ui="duel-flee" title="50% escape chance; a failed attempt invites a counterattack."' +
             disabled(pending), "secondary") +
         '</div>' + (casts ? '<div class="combat-actions">' + casts + '</div>' : '') +

@@ -237,7 +237,7 @@ class PlayerRaidTests(unittest.TestCase):
             w.caravan_raid_turn("a","d","fists","")
         self.assertLess(w.actors["d"].hp,w.actors["d"].max_hp)
         self.assertEqual(w.actors["d"].stamina,100)
-        self.assertLess(w.actors["a"].stamina,100)
+        self.assertEqual(w.actors["a"].stamina,80)
         events, active, _ = activity_projection(w,"d","Defender",{}, {}, {}, True)
         self.assertEqual(sum(len(e.get("defensive_hits",[])) for e in events),1)
         self.assertEqual(w.caravans.battle_view("a",{})["round"],1)
@@ -424,6 +424,29 @@ class PlayerRaidTests(unittest.TestCase):
         self.assertEqual(sum(received),max(0,4*len(received)-6))
         self.assertEqual(w.caravans.target_rounds(battle,"a",guards[0]),1)
         self.assertFalse(w.caravans.battle_view("a",{})["waiting_for_party"])
+        w.assert_invariants()
+
+    def test_each_raider_prepays_only_once_across_targets(self):
+        w,c=self.setup_world()
+        w.raid_caravan("a",c["id"])
+        w.raid_caravan("b",c["id"])
+        w.advance(c["raid"]["meet_minutes"])
+        battle=w.caravans.battle_for("a")
+        guards=list(battle["guards"])
+        for aid in ("a","b"):
+            w.actors[aid].stamina=20
+            self.assertEqual(w.caravans.battle_view(aid,{})["entry_stamina"],20)
+        with patch.object(w.combat,"duel_strike",return_value=(0,False)):
+            w.caravan_raid_turn("a",guards[0],"fists","")
+            self.assertEqual(w.actors["a"].stamina,0)
+            self.assertEqual(w.actors["b"].stamina,20)
+            w.caravan_raid_turn("b",guards[0],"guard","")
+            self.assertEqual(w.actors["b"].stamina,0)
+            for aid in ("a","b"):
+                self.assertEqual(w.caravans.battle_view(aid,{})["entry_stamina"],0)
+                w.caravan_raid_turn(aid,guards[-1],"fists","")
+                self.assertEqual(w.actors[aid].stamina,0)
+                self.assertEqual(battle["contributions"][aid]["stamina"],20)
         w.assert_invariants()
 
     def test_failed_flee_is_group_action(self):

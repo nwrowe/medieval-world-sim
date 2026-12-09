@@ -207,6 +207,14 @@ assert.match(inCombat, /class="combat-round-chronicle"/);
 assert.equal((inCombat.match(/data-view="front"/g)||[]).length, 2);
 assert.doesNotMatch(inCombat, /combat-impact-readout/);
 assert.match(inCombat, /data-impact="[^>]*left_arm/);
+const paidState = {...state, player:{...state.player,stamina:0},
+  duel:{...state.duel,entry_stamina:0},combat_moves:[{move:"strike",label:"Sword",stamina:20,available:false}]};
+const paidHtml=createCommunityViews({...helpers,getState:()=>paidState,getPending:()=>false}).renderDuel();
+assert.doesNotMatch(paidHtml,/data-ui="duel-swing" data-move="strike" disabled/);
+assert.doesNotMatch(paidHtml,/data-ui="duel-guard" disabled/);
+const unpaidHtml=createCommunityViews({...helpers,getState:()=>({...paidState,duel:{...paidState.duel,entry_stamina:20}}),getPending:()=>false}).renderDuel();
+assert.match(unpaidHtml,/data-ui="duel-swing" data-move="strike" disabled/);
+
 state = { ...state, duel: { caravan:true, role:"attacker", opponent_name:"Merchant caravan",
   turns_remaining:9, targets:[{id:"guard-1",name:"Guard 1",hp:12,max_hp:18},
     {id:"guard-2",name:"Guard 2",hp:18,max_hp:18},{id:"guard-3",name:"Guard 3",hp:0,max_hp:18}],
@@ -718,6 +726,6 @@ assert.match(decision,/role="dialog"/);
 assert.match(decision,/Arena Recruit defeated/);
 assert.match(decision,/Take winnings &amp; leave|Take winnings & leave/);
 assert.match(decision,/data-ui="gauntlet-continue"/);
-assert.match(gauntletDecisionMarkup({...checkpointState,player:{stamina:0}},helpers),/data-ui="gauntlet-continue" disabled/);
+assert.doesNotMatch(gauntletDecisionMarkup({...checkpointState,player:{stamina:0}},helpers),/data-ui="gauntlet-continue" disabled/);
 assert.equal(gauntletDecisionMarkup({...checkpointState,duel:{arena:true}},helpers),"");
 assert.equal(gauntletDecisionMarkup({arena:{gauntlet:{active:null}}},helpers),"");

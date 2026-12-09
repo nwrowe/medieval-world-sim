@@ -184,6 +184,9 @@ def create_schema(game: MultiplayerGame) -> None:
     if game.db.execute("SELECT 1 FROM world_meta WHERE name='arena_daily_after'").fetchone() is None:
         cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
         game.db.execute("INSERT INTO world_meta(name,value) VALUES('arena_daily_after',?)", (str(cutoff).encode(),))
+    if game.db.execute("SELECT 1 FROM world_meta WHERE name='combat_entry_stamina_after'").fetchone() is None:
+        cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('combat_entry_stamina_after',?)", (str(cutoff).encode(),))
     # RNG secrets are never returned to clients or committed to source.
     game.db.execute(
         "INSERT OR IGNORE INTO world_meta(name,value) VALUES('rng_key', ?)",
@@ -229,6 +232,7 @@ def load_world(game: MultiplayerGame) -> None:
     attributes_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='combat_attributes_after'").fetchone()[0])
     training_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='scaled_training_after'").fetchone()[0])
     curve_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='training_060_after'").fetchone()[0])
+    stamina_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='combat_entry_stamina_after'").fetchone()[0])
     arena_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='arena_daily_after'").fetchone()[0])
     game.names = {}
     game.event_times = {}
@@ -244,6 +248,7 @@ def load_world(game: MultiplayerGame) -> None:
          flee_success, server_clock) in rows:
         if seq > attributes_cutoff:
             activate_attributes(game.world)
+        game.world.combat.legacy_swing_stamina = seq <= stamina_cutoff
         game.world.arena_system.legacy_rules = seq <= arena_cutoff
         game.world.legacy_combat_training = seq <= training_cutoff
         game.world.training_exponent = PREVIOUS_TRAINING_EXPONENT if seq <= curve_cutoff else TRAINING_EXPONENT
@@ -319,6 +324,7 @@ def load_world(game: MultiplayerGame) -> None:
             for event in game.world.events[prior_events:]:
                 game.event_times[event.event_id] = recorded_at
     activate_attributes(game.world)
+    game.world.combat.legacy_swing_stamina = False
     game.world.arena_system.legacy_rules = False
     game.world.legacy_combat_training = False
     game.world.training_exponent = TRAINING_EXPONENT

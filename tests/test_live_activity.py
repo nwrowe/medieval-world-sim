@@ -68,10 +68,10 @@ class PvPSkirmishTests(unittest.TestCase):
         self.assertEqual(self.game.snapshot(self.bob)["duel"]["role"], "defender")
         outcome = self.game.action(self.alice, "duel_turn",
                                    {"move": "fists", "node_id": ""}, "pvp-turn")
-        self.assertEqual(outcome["stamina_spent"], 2)
+        self.assertEqual(outcome["stamina_spent"], 20)
         self.assertGreater(outcome["damage"], 0)
         self.assertGreater(outcome["retaliation"], 0)
-        self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"], 98)
+        self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"], 80)
         self.assertEqual(self.game.snapshot(self.bob)["player"]["stamina"], 100)
         self.assertLess(self.game.snapshot(self.bob)["player"]["hp"], 24)
         self.assertEqual(self.game.world.total_gold, before)
@@ -81,7 +81,7 @@ class PvPSkirmishTests(unittest.TestCase):
         self.game = MultiplayerGame(self.path, require_invites=False, dev_fast_forward=True)
         self.assertEqual(self.game.snapshot(self.alice)["duel"]["round"], 1)
         self.assertEqual(self.game.snapshot(self.bob)["duel"]["round"], 1)
-        self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"], 98)
+        self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"], 80)
         self.game.world.assert_invariants()
 
     def test_cannot_attack_self_or_players_while_traveling(self):

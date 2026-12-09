@@ -145,8 +145,8 @@ export function createCityViews(ctx) {
       const controls = run ? ('<p data-gauntlet-active><strong>'+run.cleared+'/10 defeated</strong> · Purse: '+money(run.purse)+'</p>'+
         (run.fighting ? button("Return to combat",'data-tab="duel"',"gold") : "")) :
         '<p data-gauntlet-reset'+(g.cooldown_remaining?'':' hidden')+'>'+(g.cooldown_remaining?'Next Gauntlet in '+dur(g.cooldown_remaining)+' (midnight)':'')+'</p>'+
-        button("Enter Gauntlet",'data-ui="gauntlet-start" data-gauntlet-entry'+disabled(isBusy()||!g.available||g.cooldown_remaining>0||p.stamina<2),"gold");
-      return heading("", "Arena", "")+tabs+panel("The Gauntlet","Ten opponents. One entry per day, resetting at midnight.",
+        button("Enter Gauntlet",'data-ui="gauntlet-start" data-gauntlet-entry'+disabled(isBusy()||!g.available||g.cooldown_remaining>0),"gold");
+      return heading("", "Arena", "")+tabs+panel("The Gauntlet","Ten opponents. One entry per day, resetting at midnight. No stamina cost.",
         controls+'<div class="arena-stages">'+rows+'</div>')+
         (last ? panel("Last Gauntlet","",'<p>'+esc(pretty(last.status))+' · '+last.cleared+'/10 defeated · '+money(last.gold)+'</p>'):"");
     }
@@ -360,7 +360,7 @@ export function createCityViews(ctx) {
       const assist = war.status === 'live' && war.present ?
         (war.assistable || []).map(id => button('Assist ' + display(id),
           'data-ui="war-assist" data-attacker="' + esc(id) + '"' +
-          disabled(busy || war.my_routed), 'secondary')).join('') : '';
+          disabled(busy || war.my_routed || state.player.stamina < 20), 'secondary')).join('') : '';
       const chronicleNames = [
         ...ownRoster, ...enemyRoster
       ].map(f => [f.id, f.name === f.id ? display(f.id) : f.name]);

@@ -232,11 +232,13 @@ class ArenaTests(TestCase):
         grow_mana_capacity(a)
         dagger=w._mint_gear(a,"dagger",100,"crafted")
         w.equip(a.id,dagger.id)
+        a.stamina = 0
         w.start_gauntlet(a.id)
         for stage in range(10):
             while a.id in w.state.duels:
-                self.assertGreaterEqual(a.stamina,3)
+                self.assertEqual(a.stamina,0)
                 result=w.duel_turn(a.id,"dagger","")
+                self.assertEqual(a.stamina,0)
             self.assertEqual(result["outcome"],"won")
             if stage<9:
                 w.continue_gauntlet(a.id)

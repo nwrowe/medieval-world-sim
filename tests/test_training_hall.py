@@ -182,16 +182,16 @@ class SwingAndWearTests(unittest.TestCase):
         self.assertEqual(self.world.gear[blade].durability, initial - 1)
         self.world.assert_invariants()
 
-    def test_guard_and_fists_cost_two_and_defense_is_free(self):
+    def test_guard_prepays_fists_and_defense_is_free(self):
         self.world.start_duel("hero", "foe")
         self.assertEqual(self.hero.stamina, 100)
         first = self.world.duel_turn("hero", "guard", "")
-        self.assertEqual(first["stamina_spent"], 2)
-        self.assertEqual(self.world.actors["hero"].stamina, 98)
+        self.assertEqual(first["stamina_spent"], 20)
+        self.assertEqual(self.world.actors["hero"].stamina, 80)
         before = self.world.actors["foe"].stamina
         second = self.world.duel_turn("hero", "fists", "")
-        self.assertEqual(second["stamina_spent"], 2)
-        self.assertEqual(self.world.actors["hero"].stamina, 96)
+        self.assertEqual(second["stamina_spent"], 0)
+        self.assertEqual(self.world.actors["hero"].stamina, 80)
         self.assertEqual(self.world.actors["foe"].stamina, before)
         self.world.assert_invariants()
 

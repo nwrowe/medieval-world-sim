@@ -264,6 +264,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             "impacts": duel_impacts(w, actor_id, foe.id, duel.round),
             "log": _named_duel_log(duel.log, public_names), "report_log": list(duel.log),
             "attack_started": duel.first_attack,
+            "entry_stamina": w.combat.duel_entry_cost(duel) if duel_role == "attacker" else 0,
             "pending_ward": duel.pending_ward if duel_role == "attacker" else 0,
             "role": duel_role,
             "max_rounds": 15 if not w.combat.legacy_combat_limits else 10 if w.actors[duel.defender_id].kind == "human" else None,
@@ -440,12 +441,15 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
     rendered_events, active_duel, characters = activity_projection(
         w, actor_id, name, npc_names, human_names, event_times, multiplayer, caravan_notices)
     combat_moves = []
+    from ..systems.combat import ATTACK_STAMINA_COST
+    entry_cost = active_duel.get("entry_stamina", ATTACK_STAMINA_COST) if active_duel else ATTACK_STAMINA_COST
     for move in ("strike", "dagger", "fists"):
         if move == "strike" and "weapon" not in actor.equipped:
             continue
         if move == "dagger" and "secondary" not in actor.equipped:
             continue
-        label, _, cost = w.combat.melee_option(actor, move)
+        label, _, _ = w.combat.melee_option(actor, move)
+        cost = entry_cost
         combat_moves.append({
             "move": move, "label": "Primary: " + label if move == "strike" else label,
             "stamina": cost, "available": actor.stamina >= cost,
@@ -560,9 +564,9 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
         "multiplayer": multiplayer,
         "duel": active_duel,
         "last_duel": last_duel_projection(w, actor_id, {**npc_names, **human_names, actor_id: name}),
-        "combat_stamina_cost": 0,
-        "guard_stamina_cost": 2,
-        "magic_stamina_cost": 6,
+        "combat_stamina_cost": entry_cost,
+        "guard_stamina_cost": entry_cost,
+        "magic_stamina_cost": entry_cost,
         "combat_moves": combat_moves,
         "church": {"price": 20, "available": (
             actor.hp > 0 and actor.defeated_until is None

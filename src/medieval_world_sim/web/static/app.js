@@ -2005,7 +2005,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
     const entry = root.querySelector("[data-gauntlet-entry]");
     if (entry && g) {
-      entry.disabled = isBusy() || !g.available || g.cooldown_remaining > 0 || state.player.stamina < 2;
+      entry.disabled = isBusy() || !g.available || g.cooldown_remaining > 0;
       const reset = root.querySelector("[data-gauntlet-reset]");
       if (reset) {
         reset.hidden = !g.cooldown_remaining;

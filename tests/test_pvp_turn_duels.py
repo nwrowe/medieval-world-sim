@@ -59,9 +59,9 @@ class MultiplayerDuelTests(unittest.TestCase):
                          {"move": "strike", "node_id": ""}, "forged-defender-turn")
         result = self.command(self.alice, "duel_turn",
                               {"move": "fists", "node_id": ""}, "first-fists")
-        self.assertEqual(result["stamina_spent"], 2)
+        self.assertEqual(result["stamina_spent"], 20)
         self.assertGreater(result["retaliation"], 0)
-        self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"], 98)
+        self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"], 80)
         self.assertEqual(self.game.snapshot(self.bob)["player"]["stamina"], 100)
         with self.assertRaises(ActionError):
             self.command(self.bob, "start_duel",
@@ -142,7 +142,7 @@ class MultiplayerDuelTests(unittest.TestCase):
             self.assertIsNone(snapshot["duel"])
             self.assertIsNone(snapshot["player"]["defeated_until"])
             self.assertGreater(snapshot["player"]["hp"], 0)
-        self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"], 70)
+        self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"], 80)
         self.assertEqual(self.game.snapshot(self.bob)["player"]["stamina"], 100)
         self.assertEqual(self.game.world.total_gold, before)
         self.assertEqual(len([event for event in self.game.world.events
@@ -214,10 +214,10 @@ class MultiplayerDuelTests(unittest.TestCase):
         self.begin()
         result = self.command(self.alice, "duel_turn",
                               {"move": "strike", "node_id": ""}, "sword-round")
-        self.assertEqual(result["stamina_spent"], 5)
+        self.assertEqual(result["stamina_spent"], 20)
         self.assertGreater(result["damage"], 0)
         self.assertGreater(result["retaliation"], 0)
-        self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"], 95)
+        self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"], 80)
         self.assertEqual(self.game.snapshot(self.bob)["player"]["stamina"], 100)
         self.assertEqual(self.game.world.total_gold, total)
         self.game.world.assert_invariants()
@@ -232,18 +232,22 @@ class MultiplayerDuelTests(unittest.TestCase):
         grow_mana_capacity(self.game.world.actors[self.alice])
         magic.insight_earned = 1
         magic.insight = 1
+        self.game.world.actors[self.alice].stamina = 20
         self.begin()
         before = self.game.snapshot(self.alice)
         result = self.command(self.alice, "duel_turn",
                               {"move": "cast", "node_id": "warding.minor_shield"},
                               "ward-first")
-        self.assertEqual(result["stamina_spent"], 6)
+        self.assertEqual(result["stamina_spent"], 20)
         self.assertEqual(result["retaliation"], 0)
         self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"],
-                         before["player"]["stamina"] - 6)
+                         before["player"]["stamina"] - 20)
         self.assertLess(self.game.snapshot(self.alice)["player"]["mana"],
                         before["player"]["mana"])
         self.assertEqual(self.game.snapshot(self.bob)["player"]["stamina"], 100)
+        followup = self.command(self.alice, "duel_turn", {"move":"guard","node_id":""}, "guard-after-cast")
+        self.assertEqual(followup["stamina_spent"],0)
+        self.assertEqual(self.game.snapshot(self.alice)["player"]["stamina"],0)
         self.assertTrue(any(e["kind"] == "duel_round" for e in
                             self.game.snapshot(self.bob)["events"]))
         self.game.world.assert_invariants()

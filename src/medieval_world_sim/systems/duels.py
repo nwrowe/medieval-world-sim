@@ -61,6 +61,8 @@ class DuelSystem:
                defender_id in (d.attacker_id, d.defender_id, *d.assistants)
                for d in w.state.duels.values()):
             raise ActionError("A participant is already in combat")
+        if not w.combat.legacy_swing_stamina and attacker.stamina < w.combat.duel_entry_cost(None):
+            raise ActionError("Not enough stamina to start combat")
         entrance_cost = 0  # Only an actual combat move spends stamina.
         ward = attacker.magic.ward_charge
         attacker.magic.ward_charge = 0
@@ -200,6 +202,7 @@ class DuelSystem:
         stamina_spent = 0
         if move in ("strike", "fists", "dagger"):
             label, slot, stamina_spent = w.combat.melee_option(attacker, move)
+            stamina_spent = w.combat.duel_move_cost(duel, stamina_spent)
             if attacker.stamina < stamina_spent:
                 raise ActionError(f"Not enough stamina for {label.lower()} attack")
             attacker.stamina -= stamina_spent
@@ -217,13 +220,15 @@ class DuelSystem:
                 damage += assist_damage
                 description += f"; guildmates added {assist_damage} damage"
         elif move == "guard":
-            if attacker.stamina < GUARD_STAMINA:
-                raise ActionError("Not enough stamina to guard")
-            attacker.stamina -= GUARD_STAMINA
-            stamina_spent = GUARD_STAMINA
+            stamina_spent = w.combat.duel_move_cost(duel, GUARD_STAMINA)
+            if attacker.stamina < stamina_spent:
+                raise ActionError("Not enough stamina to start combat")
+            attacker.stamina -= stamina_spent
             damage = 0
             protection = 6
-            description = f"{_who(attacker)} braced for the next attack ({stamina_spent} stamina)"
+            description = f"{_who(attacker)} braced for the next attack"
+            if w.combat.legacy_swing_stamina:
+                description += f" ({stamina_spent} stamina)"
         else:
             # Enchantment and divination create a physical strike too.
             # Charge the same main-weapon cost, in addition to their mana.
@@ -232,6 +237,7 @@ class DuelSystem:
             if node.school in ("enchantment", "divination"):
                 spell_weapon, _, swing_cost = w.combat.melee_option(attacker, "strike")
                 stamina_spent += swing_cost
+            stamina_spent = w.combat.duel_move_cost(duel, stamina_spent)
             if attacker.stamina < stamina_spent:
                 raise ActionError("Not enough stamina to cast this combat spell")
             attacker.stamina -= stamina_spent
@@ -241,11 +247,17 @@ class DuelSystem:
                 impacts.append(physical_impact(attacker, defender, duel.round + 1, defender_before - defender.hp, "critical hit" in description, region=region))
                 if damage and shown_region:
                     description += f" with {spell_weapon} to {_who(defender)} in the {shown_region.replace('_', ' ')}"
-            description = f"{_who(attacker)} cast {node_id.split('.')[-1].replace('_', ' ')}: {description} ({stamina_spent} stamina)"
+            description = f"{_who(attacker)} cast {node_id.split('.')[-1].replace('_', ' ')}: {description}"
+            if w.combat.legacy_swing_stamina:
+                description += f" ({stamina_spent} stamina)"
+        if stamina_spent:
+            duel.stamina_paid = True
+            if not w.combat.legacy_swing_stamina:
+                description += f" ({stamina_spent} stamina to enter combat)"
         if duel.deadline_at is None or (not duel.round and duel.defender_id.startswith("arena:") and w.arena_system.legacy_rules):
             duel.deadline_at = w.combat.deadline(90)
         duel.round += 1
-        if move in ("strike", "fists", "dagger") or (move == "cast" and damage > 0):
+        if not w.combat.legacy_swing_stamina or move in ("strike", "fists", "dagger") or (move == "cast" and damage > 0):
             duel.first_attack = True
         duel.xp_earned += max(1, damage // 4) if damage else 0
         retaliation = 0

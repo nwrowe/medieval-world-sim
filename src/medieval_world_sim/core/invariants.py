@@ -250,6 +250,7 @@ def validate_world(world: WorldEngine) -> None:
         if (key != duel.attacker_id or duel.attacker_id == duel.defender_id
                 or duel.attacker_id not in world.actors or duel.defender_id not in world.actors
                 or duel.round < 0 or duel.xp_earned < 0 or duel.pending_ward < 0
+                or type(duel.stamina_paid) is not bool
                 or (duel.deadline_at is not None and (type(duel.deadline_at) is not int or duel.deadline_at <= 0))):
             raise AssertionError('Invalid active duel')
         attacker, defender = world.actors[duel.attacker_id], world.actors[duel.defender_id]

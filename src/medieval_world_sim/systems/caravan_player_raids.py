@@ -6,7 +6,7 @@ from ..core.entities import Actor, CaravanRaidOrder
 from ..core.exploration import current_hex, nearby_indices, sight_radius
 from ..equipment import effective_attack, effective_defense
 from ..errors import ActionError
-from .combat import ARMOR_SLOTS, DEFEAT_RECOVERY_MINUTES, GUARD_STAMINA, physical_impact
+from .combat import ATTACK_STAMINA_COST, ARMOR_SLOTS, DEFEAT_RECOVERY_MINUTES, GUARD_STAMINA, physical_impact
 from .duels import MAGIC_STAMINA_COST
 from .combat_rounds import counter_round
 from .caravan_combat import SkirmishResult, battle_roll, resolve_skirmish
@@ -92,7 +92,7 @@ class PlayerRaidMixin:
         sides = self._sides(trip.id)
         stake = 2*trip.tier+1 if self.legacy_raid_stakes else 0
         if (not self._eligible(actor) or actor.gold < stake or
-                actor.stamina < 10 or state.caravan_raid_cooldowns.get(actor.id,0) > now or
+                actor.stamina < (10 if w.combat.legacy_swing_stamina else ATTACK_STAMINA_COST) or state.caravan_raid_cooldowns.get(actor.id,0) > now or
                 actor.id in sides or self._allied(actor.id,[aid for aid,s in sides.items() if s == "escort"]) or
                 len(orders) >= trip.tier+1 or trip.id in state.caravan_battles or trip.id in state.caravan_player_raid_results):
             return None
@@ -474,12 +474,13 @@ class PlayerRaidMixin:
         before = target.hp
         if move in ("strike","fists","dagger"):
             label, slot, cost = w.combat.melee_option(a, move)
+            cost = w.combat.raid_move_cost(battle, actor_id, cost)
             if a.stamina < cost:
                 raise ActionError("Not enough stamina")
             a.stamina -= cost
             _, critical = w.combat.duel_strike(a,target,slot or "unarmed",region=w.combat.region_for(a,target,self._next_round(battle)))
         elif move == "guard":
-            label, cost, protection = "Guard", GUARD_STAMINA, 6
+            label, cost, protection = "Guard", w.combat.raid_move_cost(battle, actor_id, GUARD_STAMINA), 6
             if a.stamina < cost:
                 raise ActionError("Not enough stamina")
             a.stamina -= cost
@@ -490,6 +491,7 @@ class PlayerRaidMixin:
                 physical = True
                 spell_weapon, _, swing_cost = w.combat.melee_option(a,"strike")
                 cost += swing_cost
+            cost = w.combat.raid_move_cost(battle, actor_id, cost)
             if a.stamina < cost:
                 raise ActionError("Not enough stamina")
             a.stamina -= cost
@@ -637,6 +639,7 @@ class PlayerRaidMixin:
                                       if a.id not in battle["acted"]]}
                    if battle.get("group_rounds") else {}),
                 "max_rounds":self.max_turns(battle),"attack_started":True,
+                "entry_stamina":self.world.combat.raid_move_cost(battle, actor_id, 0),
                 "deadline_at":battle.get("deadline_at"),
                 "target_rounds":{t["id"]: self.target_rounds(battle, actor_id, t["id"]) for t in targets},
                 "targets":targets, **self.raid_combat_display(battle, actor_id), "log":self.battle_lines(battle),"pending_ward":battle["wards"][actor_id],

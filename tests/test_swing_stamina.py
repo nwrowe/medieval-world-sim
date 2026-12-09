@@ -1,4 +1,4 @@
-"""Combat stamina is spent per offensive swing; defensive reactions are free."""
+"""Combat stamina is paid once per offensive fight; defensive reactions are free."""
 import json
 from pathlib import Path
 import tempfile
@@ -32,17 +32,17 @@ class WeaponStaminaTests(unittest.TestCase):
         return next(person["id"] for person in self.game.snapshot()["users"]
                     if person["can_attack"])
 
-    def test_free_duel_start_fists_cost_one_and_counterattack_is_free(self):
+    def test_free_duel_preview_opening_cost_and_free_counterattack(self):
         start = self.action("start_duel", {"defender_id": self.foe()}, "begin")
         self.assertEqual(start["stamina_spent"], 0)
         self.assertEqual(self.game.snapshot()["player"]["stamina"], 100)
         turn = self.action("duel_turn", {"move": "fists", "node_id": ""}, "punch")
-        self.assertEqual(turn["stamina_spent"], 2)
-        self.assertEqual(self.game.snapshot()["player"]["stamina"], 98)
+        self.assertEqual(turn["stamina_spent"], 20)
+        self.assertEqual(self.game.snapshot()["player"]["stamina"], 80)
         self.assertGreater(turn["retaliation"], 0)
         self.assertEqual(GameSession(self.path).snapshot(), self.game.snapshot())
 
-    def test_weapon_and_dagger_attack_costs_and_slot_catalog(self):
+    def test_weapon_and_dagger_share_entry_cost_and_slot_catalog(self):
         # New players begin at Crownreach, where starter gear is sold.
         self.assertEqual(self.game.snapshot()["player"]["city"], "crownreach")
         owned = {}
@@ -55,22 +55,22 @@ class WeaponStaminaTests(unittest.TestCase):
         for key in ("helm", "boots", "greaves", "gloves"):
             self.assertIn(key, view["equipped"])
         self.assertEqual({m["move"]: m["stamina"] for m in view["combat_moves"]},
-                         {"strike": 5, "dagger": 3, "fists": 2})
+                         {"strike": 20, "dagger": 20, "fists": 20})
         self.action("start_duel", {"defender_id": self.foe()}, "start")
-        for move, cost in (("fists", 2), ("dagger", 3), ("strike", 5)):
+        for move, cost in (("fists", 20), ("dagger", 0), ("strike", 0)):
             before = self.game.snapshot()["player"]["stamina"]
             result = self.action("duel_turn", {"move": move, "node_id": ""}, "hit-" + move)
             self.assertEqual(result["stamina_spent"], cost)
             self.assertEqual(self.game.snapshot()["player"]["stamina"], before - cost)
         self.assertEqual(GameSession(self.path).snapshot(), self.game.snapshot())
 
-    def test_insufficient_stamina_rejects_without_spending_and_guard_is_free(self):
+    def test_opening_guard_pays_entry_fee_and_invalid_weapon_rejects(self):
         self.action("start_duel", {"defender_id": self.foe()}, "start")
         # The world is loaded from an action journal. Set up 1 stamina in a standalone
         # engine test below rather than introduce an undocumented save mutation.
         before = self.game.snapshot()["player"]["stamina"]
         guarded = self.action("duel_turn", {"move": "guard", "node_id": ""}, "guard")
-        self.assertEqual(self.game.snapshot()["player"]["stamina"], before - 2)
+        self.assertEqual(self.game.snapshot()["player"]["stamina"], before - 20)
         self.assertEqual(guarded["retaliation"], 0)
         with self.assertRaises(ActionError):
             self.action("duel_turn", {"move": "dagger", "node_id": ""}, "no-dagger")
@@ -85,7 +85,7 @@ class WeaponStaminaTests(unittest.TestCase):
         world.start_duel("hero", "foe")
         defender = world.actors["foe"]
         attacker = world.actors["hero"]
-        attacker.stamina = 4
+        attacker.stamina = 19
         defender.stamina = 0
         before_hp = defender.hp
         before_round = world.state.duels["hero"].round
@@ -93,11 +93,15 @@ class WeaponStaminaTests(unittest.TestCase):
             world.duel_turn("hero", "strike", "")
         # Rejected atomic actions restore the entire state snapshot. Always
         # read actors back from the engine, not a stale pre-rollback reference.
-        self.assertEqual(world.actors["hero"].stamina, 4)
+        self.assertEqual(world.actors["hero"].stamina, 19)
         self.assertEqual(world.actors["foe"].hp, before_hp)
         self.assertEqual(world.state.duels["hero"].round, before_round)
+        world.actors["hero"].stamina = 20
         world.duel_turn("hero", "fists", "")
-        self.assertEqual(world.actors["hero"].stamina, 2)
+        self.assertEqual(world.actors["hero"].stamina, 0)
+        second = world.duel_turn("hero", "strike", "")
+        self.assertEqual(second["stamina_spent"], 0)
+        self.assertEqual(world.actors["hero"].stamina, 0)
         self.assertEqual(world.actors["foe"].stamina, 0)
         world.assert_invariants()
 
@@ -132,6 +136,30 @@ class WeaponStaminaTests(unittest.TestCase):
         self.assertEqual(recovered.snapshot()["player"]["stamina"], 100)
         self.assertIsNotNone(recovered.snapshot()["duel"])
         self.assertEqual(recovered.snapshot(), self.game.snapshot())
+
+    def test_old_checkpoint_distinguishes_paid_moves_from_flee_attempts(self):
+        from medieval_world_sim.core.entities import DuelState
+        from medieval_world_sim.web.checkpoint import _encode, _decode
+        for line, expected in (("Round 1: Hero braced for the next attack (2 stamina).", True),
+                               ("Round 1: Hero failed to escape. Foe hit Hero.", False)):
+            old = _encode(DuelState("hero","foe",round=1,log=[line]))
+            del old["values"]["stamina_paid"]
+            self.assertIs(_decode(old).stamina_paid,expected)
+
+    def test_legacy_journal_keeps_prior_paid_move_without_second_charge(self):
+        self.game.world.combat.legacy_swing_stamina = True
+        self.action("start_duel", {"defender_id": self.foe()}, "legacy-start")
+        first = self.action("duel_turn", {"move":"fists","node_id":""}, "legacy-turn")
+        self.assertEqual(first["stamina_spent"], 2)
+        data = json.loads(self.path.read_text())
+        del data["combat_entry_stamina_after"]
+        self.path.write_text(json.dumps(data))
+        self.game = GameSession(self.path)
+        self.assertEqual(self.game.snapshot()["player"]["stamina"],98)
+        second=self.action("duel_turn", {"move":"fists","node_id":""}, "new-turn")
+        self.assertEqual(second["stamina_spent"],0)
+        self.assertEqual(self.game.snapshot()["player"]["stamina"],98)
+        self.assertEqual(GameSession(self.path).snapshot(),self.game.snapshot())
 
 if __name__ == "__main__":
     unittest.main()

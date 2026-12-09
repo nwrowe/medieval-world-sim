@@ -5,6 +5,7 @@ from ..core.entities import Actor, DuelState
 from ..core.exploration import current_hex
 from ..errors import ActionError
 from .magic import grow_mana_capacity
+from .combat import ATTACK_STAMINA_COST
 
 BOUNTY_DURATION = 1440
 REWARDS = (8, 18, 36, 65)
@@ -127,7 +128,7 @@ class EncounterSystem:
         self._local(actor)
         if actor_id in w.state.caravan_escorts or actor_id in w.state.caravan_raid_orders:
             raise ActionError("Finish your caravan assignment first")
-        if actor.stamina < 2:
+        if actor.stamina < (2 if w.combat.legacy_swing_stamina else ATTACK_STAMINA_COST):
             raise ActionError("Not enough stamina to attack")
         site = self.site(site_id)
         if actor.wilderness_hex != (site.x, site.y) or current_hex(w, actor) != (site.x, site.y):
