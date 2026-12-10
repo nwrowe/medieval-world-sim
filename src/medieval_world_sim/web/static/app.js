@@ -3238,7 +3238,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
       case "consume":
         action("consume", { item }, pretty(item) + " used"); break;
-      case "practice": action("practice_magic", { node_id: node }, "Practice completed"); break;
+      case "practice": action("practice_magic", { node_id: node }, null); break;
       case "find-people":
         peopleQuery = document.getElementById("people-query").value.trim();
         render(); break;

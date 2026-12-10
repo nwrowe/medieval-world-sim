@@ -24,6 +24,7 @@ import time
 from ..catalog import CITIES
 from ..core.exploration import reveal
 from ..core.engine import WorldEngine
+from ..core.transactions import practice_history_memo
 from ..core.commands import MULTIPLAYER_ACTIONS
 from ..core.entities import Actor
 from ..errors import ActionError
@@ -211,7 +212,7 @@ class MultiplayerGame:
     def _begin(self):
         self.db.execute("BEGIN IMMEDIATE")
 
-    def _tx(self, action):
+    def _tx(self, action, *, practice_only=False):
         """Atomically commit SQL and world state under a single rollback owner.
 
         Inspect the journal revision BEFORE committing. A post-commit query
@@ -219,7 +220,8 @@ class MultiplayerGame:
         gear or escrow mutations.
         """
         with self._lock:
-            previous = deepcopy(self.world.state)
+            previous = (deepcopy(self.world.state, practice_history_memo(self.world.state))
+                        if practice_only else deepcopy(self.world.state))
             previous_event_times = dict(self.event_times)
             previous_clock_anchor = self._clock_anchor
             previous_npc_memory = (deepcopy(self._npc_memories)
@@ -540,7 +542,7 @@ class MultiplayerGame:
         with self._lock:
             if not offline_grant:
                 self._tick_world_clock()
-            return self._tx(perform)
+            return self._tx(perform, practice_only=kind == "action" and name == "practice_magic")
 
     def grant_test_armor(self, username: str) -> list[int]:
         """Offline operator utility; never exposed by the HTTP action allowlist."""

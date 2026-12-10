@@ -21,6 +21,7 @@ import uuid
 from ..catalog import CAPITAL, CITIES, GEOGRAPHY_FINGERPRINT
 from ..content.catalog import PREVIOUS_GEOGRAPHY_FINGERPRINTS
 from ..core.engine import WorldEngine
+from ..core.transactions import practice_history_memo
 from ..core.commands import SINGLE_PLAYER_ACTIONS
 from ..core.entities import Actor
 from ..errors import ActionError
@@ -341,7 +342,9 @@ class GameSession:
             raise ActionError("Create a character first")
         if len(self.records) >= MAX_RECORDS:
             raise ActionError("Save journal full; snapshotting is not implemented")
-        snapshot = deepcopy(self.world.state)
+        practice_only = record["kind"] == "action" and record.get("name") == "practice_magic"
+        snapshot = (deepcopy(self.world.state, practice_history_memo(self.world.state))
+                    if practice_only else deepcopy(self.world.state))
         prior_events = len(self.world.events)
         recorded_at = datetime.fromtimestamp(time.time(), timezone.utc).isoformat()
         self.world.combat.command_time = round(datetime.fromisoformat(recorded_at).timestamp()*1000)

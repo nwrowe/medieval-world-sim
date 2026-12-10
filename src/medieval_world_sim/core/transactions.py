@@ -11,6 +11,17 @@ from functools import wraps
 from ..errors import ActionError
 
 
+def practice_history_memo(state):
+    """Spell practice only appends audit events; it never edits prior events.
+
+    Copy the list itself so rollback discards new events while reusing past
+    entries. All other mutable world fields still receive a normal deepcopy.
+    Keep this narrowly scoped: other actions may touch data referenced by
+    historical events, and must retain their original full rollback copy.
+    """
+    return {id(state.events): list(state.events)}
+
+
 def atomic_action(method):
     @wraps(method)
     def wrapped(self, *args, **kwargs):
@@ -23,7 +34,8 @@ def atomic_action(method):
                 result = method(self, *args, **kwargs)
                 self.assert_invariants()
                 return result
-            original = deepcopy(self.state)
+            original = (deepcopy(self.state, practice_history_memo(self.state))
+                        if method.__name__ == "practice_magic" else deepcopy(self.state))
             try:
                 result = method(self, *args, **kwargs)
                 self.assert_invariants()

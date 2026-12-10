@@ -144,9 +144,9 @@ class MeritSystem:
     def __init__(self, world):
         self.world = world
 
-    def earned(self, actor_id: str, key: str, net_worth=None, pve_counts=None) -> bool:
+    def earned(self, actor_id: str, key: str, net_worth=None, pve_counts=None, events=None) -> bool:
         actor = self.world._actor(actor_id)
-        events = self.world.events
+        events = self.world.events if events is None else events
         if key.startswith(("caravan_raid_", "caravan_protect_")):
             raid = key.startswith("caravan_raid_")
             threshold = int(key.rsplit("_", 1)[1])
@@ -243,11 +243,21 @@ class MeritSystem:
         claimed = self.world.state.merit_claims.get(actor_id, set())
         upgrades = self.world.state.merit_upgrades.get(actor_id, set())
         pve_counts = pve_progress(self.world, actor_id)
+        # The merit grid evaluates many event-based achievements on every
+        # action response. Select the actor's relevant event types once,
+        # rather than scanning the entire realm journal for each threshold.
+        relevant_kinds = {"caravan_raid", "caravan_player_battle",
+                          "gauntlet_finished", "gauntlet_bout_won",
+                          "horse_raced", "arena_race_completed", "arrived",
+                          "duel_finished", "guild_founded"}
+        merit_events = tuple(e for e in self.world.events if e.kind in relevant_kinds
+                             and (e.data.get("actor_id") == actor_id
+                                  or e.data.get("winner_id") == actor_id))
         return {"balance": self.world.state.merit_balance.get(actor_id, 0),
                 "total_earned": sum(ACHIEVEMENTS[k].award for k in claimed),
                 "achievements": [{
                     "id": k, "name": spec.name, "description": spec.description,
-                    "claimed": k in claimed, "eligible": k in claimed or self.earned(actor_id, k, net_worth, pve_counts),
+                    "claimed": k in claimed, "eligible": k in claimed or self.earned(actor_id, k, net_worth, pve_counts, merit_events),
                     **({"category": spec.category} if spec.category else {}),
                     "award": spec.award} for k, spec in ACHIEVEMENTS.items()
                     ],

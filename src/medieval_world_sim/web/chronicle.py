@@ -76,6 +76,16 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
                     recorded_at=None, human_names=None):
     """Short and safe display labels; the UI never executes event payloads."""
     info = event.data
+    # Practice is frequent and has a small, self-contained report. Avoid
+    # eagerly formatting the entire event catalog for every training entry.
+    if event.kind == "magic_practiced":
+        text = (
+            f"Practiced {str(info.get('node_id', '')).replace('_', ' ').replace('.', ' / ')} "
+            f"— {'succeeded' if info.get('success') else 'attempted'} "
+            f"(+{info.get('xp_gained', 0)} XP, -{info.get('mana_spent', 0)} mana)"
+        )
+        return {"id": event.event_id, "kind": event.kind, "category": "Magic",
+                "minute": event.minute, "text": text, "recorded_at": recorded_at}
     gear_kinds = gear_kinds or {}
     equipped_kinds = equipped_kinds or {}
     human_names = human_names or {}
@@ -160,12 +170,6 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         "vehicle_purchased": f"Purchased {info.get('vehicle')}",
         "vehicle_selected": f"Travel vehicle: {info.get('vehicle') or 'walking'}",
         "magic_unlocked": f"Began studying {str(info.get('node_id', '')).replace('_', ' ').replace('.', ' / ')}",
-        "magic_practiced": (
-            f"Practiced {str(info.get('node_id', '')).replace('_', ' ').replace('.', ' / ')} "
-            f"— {'succeeded' if info.get('success') else 'attempted'} "
-            f"(+{info.get('xp_gained', 0)} XP, "
-            f"-{info.get('mana_spent', 0)} mana)"
-        ),
         "magic_attuned": "Updated advanced magic specializations",
         "consumed": f"Used {info.get('item')}",
         "starter_purchase": f"Purchased {str(info.get('item', 'equipment')).replace('_', ' ')} for {info.get('price', 0)}g",

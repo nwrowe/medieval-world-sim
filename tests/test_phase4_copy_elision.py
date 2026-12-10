@@ -96,3 +96,42 @@ class TransactionCopyElisionTests(TestCase):
         self.game.action(self.player, "send_chat", {
             "kind": "global", "target": "", "message": "still here"}, "good")
         self.assertEqual(len(self.game.world.state.chat_messages), 1)
+
+    def test_magic_practice_reuses_past_events_and_rolls_back_new_progress(self):
+        from copy import deepcopy
+        from medieval_world_sim.web import ledger
+        from medieval_world_sim.web.multiplayer import deepcopy as service_copy
+        node = {"node_id": "restoration.soothe_wounds"}
+        self.game.action(self.player, "unlock_magic", node, "study")
+        original_event_list = self.game.world.events
+        old_events = tuple(original_event_list)
+        old_time = dict(self.game.event_times)
+        actor_before = deepcopy(self.game.world.actors[self.player])
+        original = ledger.persist
+
+        def fail_write(game):
+            original(game)
+            raise OSError("simulated practice storage failure")
+
+        with patch("medieval_world_sim.web.multiplayer.ledger.persist", side_effect=fail_write):
+            with patch("medieval_world_sim.web.multiplayer.deepcopy", wraps=service_copy) as copied:
+                with self.assertRaisesRegex(OSError, "practice storage failure"):
+                    self.game.action(self.player, "practice_magic", node, "practice")
+                # Reuse the historic entries, not the list holding them.
+                memo = copied.call_args_list[0].args[1]
+                copied_events = memo[id(original_event_list)]
+                self.assertIsNot(copied_events, original_event_list)
+                self.assertTrue(all(a is b for a, b in zip(copied_events, old_events)))
+        self.assertEqual(tuple(self.game.world.events), old_events)
+        self.assertTrue(all(a is b for a, b in zip(self.game.world.events, old_events)))
+        self.assertEqual(self.game.event_times, old_time)
+        self.assertEqual(self.game.world.actors[self.player], actor_before)
+        self.assertIsNone(self.game.db.execute(
+            "SELECT 1 FROM durable_receipts WHERE request_id='practice'").fetchone())
+
+        result = self.game.action(self.player, "practice_magic", node, "practice")
+        self.assertEqual(result["xp_gained"], 1)
+        self.assertEqual(len(self.game.world.events), len(old_events) + 1)
+        self.assertEqual(self.game.action(self.player, "practice_magic", node, "practice"), result)
+        self.assertEqual(len(self.game.world.events), len(old_events) + 1)
+        self.game.world.assert_invariants()

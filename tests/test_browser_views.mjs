@@ -234,6 +234,10 @@ assert.match(stylesSource, /\.chat-game-refresh:first-child/);
 assert.match(appSource, /<label for="registerUsername">Email Address<\/label>/);
 assert.match(appSource, /<label for="loginUsername">Email Address<\/label>/);
 assert.match(appSource, /title: "Renown"/);
+// Routine practice is reported in the Magic panel; only mastery gets a toast.
+assert.match(appSource, /case "practice": action\("practice_magic", \{ node_id: node \}, null\)/);
+assert.match(appSource, /learnedSpellMessage\(result\.result\.learned_spells/);
+assert.doesNotMatch(appSource, /"Practice completed"/);
 assert.match(appSource, /id: "harbor", icon: "⚓", title: "Harbor", onlyCity: "crownreach"/);
 assert.match(appSource, /cityhall: renderCityHall, harbor: renderHarbor/);
 assert.match(stylesSource, /\.shell \{\s*background:\s*radial-gradient\(/);
