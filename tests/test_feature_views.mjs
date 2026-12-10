@@ -1,7 +1,7 @@
 /* Pure view-module checks; no DOM, network or browser globals required. */
 import assert from "node:assert/strict";
 import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome, gauntletDecisionMarkup } from "../src/medieval_world_sim/web/static/community-views.mjs";
-import { createCityViews, trainingFeedback, meadFeedback } from "../src/medieval_world_sim/web/static/city-views.mjs";
+import { createCityViews, trainingFeedback, meadFeedback, raceFrame, paintRaceFrame } from "../src/medieval_world_sim/web/static/city-views.mjs";
 import { groupCombatChronicle, groupChronicle } from "../src/medieval_world_sim/web/static/chronicle-views.mjs";
 import { createCharacterViews } from "../src/medieval_world_sim/web/static/character-views.mjs";
 import { createWorldViews } from "../src/medieval_world_sim/web/static/world-views.mjs";
@@ -452,7 +452,18 @@ assert.match(city.renderStables(), /Moor Pony/);
 assert.match(city.renderStables(), /data-ui="horse-buy"/);
 assert.doesNotMatch(city.renderTrack(), /data-ui="horse-buy"|horse-train|Moor Pony/);
 assert.match(city.renderTrack(), /Valley Runner/);
-assert.match(city.renderTrack(), /Meadowring · 9f · Fast/);
+assert.doesNotMatch(city.renderTrack(), /data-race-course|Entry 10/);
+assert.match(city.renderTrack(), /Custom races/);
+assert.match(city.renderTrack(), /Archery/);
+const archeryCity=createCityViews({...helpers,getState:()=>state,getArenaSection:()=>"archery"});
+assert.match(archeryCity.renderTrack(), /Enter archery contest/);
+state.arena.archery={active:{score:2,shots:[{distance:20,points:2,x:.2,y:.3}]}};
+assert.match(archeryCity.renderTrack(), /Arrows remaining: 4/);
+assert.match(archeryCity.renderTrack(), /60 yd · 15 max points/);
+assert.match(archeryCity.renderTrack(), /Arrow 1 · 20 yards/);
+assert.match(city.renderStables(), /Your current horses/);
+assert.match(city.renderStables(), /Horses for sale at this location/);
+assert.match(city.renderStables(), /data-ui="horse-sell"/);
 // Each track's SVG path has the same measured length for every lane,
 // distinct staggered starts, a shared finish line, and real-time duration.
 for (const [id, furlongs, oval_furlongs, straight_fraction, stretch_m] of [
@@ -462,9 +473,9 @@ for (const [id, furlongs, oval_furlongs, straight_fraction, stretch_m] of [
   const standings = Array.from({length:6},(_,i)=>({id:i?"rival-"+i:"player",name:"Horse "+i,time_ms:120000+i*1000,splits_ms:[60000+i*500,60000+i*500]}));
   state={...state,arena:{...state.arena,last_result:{name:id,course:id,furlongs,oval_furlongs,straight_fraction,stretch_m,standings,breed:"moor_pony",race_id:1,placing:1,prize:30,xp:5,condition:"Fast"}}};
   const markup=city.renderTrack();
-  const paths=[...markup.matchAll(/<animateMotion[^>]* path="([^"]+)"[^>]* dur="([^"]+)"/g)];
+  const paths=[...markup.matchAll(/<path data-race-path="[^"]+" d="([^"]+)"/g)];
   assert.equal(paths.length,6);
-  const measurements=paths.map(([,path,duration],i)=>{
+  const measurements=paths.map(([,path])=>{
     const segments=[...path.matchAll(/([MLA])([^MLA]+)/g)];
     let prior, length=0, start;
     for(const [,cmd,params] of segments){
@@ -476,13 +487,56 @@ for (const [id, furlongs, oval_furlongs, straight_fraction, stretch_m] of [
       }
       prior=next;
     }
-    assert.equal(duration,(120+i)+"s");
     return {length,start,end:prior};
   });
   assert.ok(Math.max(...measurements.map(p=>p.length))-Math.min(...measurements.map(p=>p.length))<.001);
   assert.ok(Math.max(...measurements.map(p=>p.end[0]))-Math.min(...measurements.map(p=>p.end[0]))<.001);
   assert.equal(new Set(measurements.map(p=>p.start[0])).size,6);
+  assert.match(markup,/Alice \(Horse 0\)/);
+  assert.doesNotMatch(markup,/arena-race-legend|Replace race|Replay race/);
+  const pending={...state.arena.last_result,start_at:Date.now()+60000,finish_at:Date.now()+200000};
+  state={...state,arena:{...state.arena,pending_race:pending}};
+  const pre=city.renderTrack();
+  assert.match(pre,/Race starts in/);
+  assert.match(pre,/0.0%/);
+  assert.doesNotMatch(pre,/120.00s/);
+  state.arena.pending_race=null;
 }
+const race = {standings:[{id:"player",time_ms:100,splits_ms:[70,30]}, {id:"rival-0",time_ms:120,splits_ms:[30,90]}]};
+assert.equal(raceFrame(race,35)[0].id,"rival-0");
+assert.equal(raceFrame(race,101)[0].id,"player");
+assert.equal(raceFrame(race,101)[0].finished,true);
+assert.equal(raceFrame(race,101)[1].finished,false);
+assert.equal(raceFrame(race,-60000)[0].progress,0);
+// Exercise actual paint ordering and value updates with stand-in DOM nodes.
+const fakeText=()=>({textContent:""});
+const fakeRows=race.standings.map(e=>{
+  const rank=fakeText(),value=fakeText();
+  return {dataset:{raceRow:e.id},rank,value,querySelector:sel=>sel.includes("rank")?rank:value};
+});
+const fakeList={children:[...fakeRows],insertBefore(row,before){
+  this.children.splice(this.children.indexOf(row),1);
+  const i=before?this.children.indexOf(before):this.children.length;
+  this.children.splice(i,0,row);
+}};
+const fakeStatus=fakeText();
+const fakeMarkers=race.standings.map(e=>({dataset:{raceMarker:e.id},setAttribute(_,v){this.transform=v}}));
+const fakePaths=race.standings.map(e=>({dataset:{racePath:e.id},getTotalLength:()=>100,getPointAtLength:n=>({x:n,y:0})}));
+const fakeContainer={
+  querySelectorAll:sel=>sel.includes("row")?fakeRows:sel.includes("marker")?fakeMarkers:fakePaths,
+  querySelector:sel=>sel.includes("status")?fakeStatus:fakeList
+};
+paintRaceFrame(fakeContainer,race,35);
+assert.equal(fakeList.children[0].dataset.raceRow,"rival-0");
+assert.match(fakeList.children[0].value.textContent,/%$/);
+assert.match(fakeMarkers[0].transform,/translate/);
+paintRaceFrame(fakeContainer,race,101);
+assert.equal(fakeList.children[0].dataset.raceRow,"player");
+assert.equal(fakeList.children[0].value.textContent,"0.10s");
+assert.match(fakeList.children[1].value.textContent,/%$/);
+paintRaceFrame(fakeContainer,race,121);
+assert.equal(fakeStatus.textContent,"Race complete");
+assert.equal(fakeList.children[1].value.textContent,"0.12s");
 // Character pages include inventory, public character attributes, and gear UI.
 // They must use fresh state projections instead of caching player inventories.
 state = { ...state, name: "Alice", net_worth_estimate: 200,

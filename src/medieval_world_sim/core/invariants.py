@@ -330,6 +330,24 @@ def validate_world(world: WorldEngine) -> None:
             owner = aid.split(":", 2)[-1]
             if not spec or actor.max_hp != spec.hp or owner not in world.state.gauntlets:
                 raise AssertionError("Invalid Arena opponent")
+    for aid, record in world.state.archery.items():
+        if aid not in world.actors:
+            raise AssertionError("Invalid archery participant")
+        for key, run in record.items():
+            shots = run["shots"]
+            if (key not in ("active", "best", "last") or len(shots) > 5
+                    or (key == "active") != (len(shots) < 5)
+                    or run["score"] != sum(s["points"] for s in shots)):
+                raise AssertionError("Invalid archery result")
+    for aid, breed in world.state.active_racehorses.items():
+        if aid not in world.actors or breed not in world.state.horses.get(aid, []):
+            raise AssertionError("Invalid active horse")
+    for aid, race in world.state.pending_races.items():
+        if (aid not in world.actors or race["breed"] not in world.state.horses.get(aid, [])
+                or race["start_at"] >= race["finish_at"] or race["prize"] != 0
+                or len(race["standings"]) != 6
+                or any(sum(e["splits_ms"]) != e["time_ms"] for e in race["standings"])):
+            raise AssertionError("Invalid pending race")
     for (aid, breed), trained in world.state.horse_training.items():
         if breed not in world.state.horses.get(aid, []) or not isinstance(trained, dict):
             raise AssertionError("Invalid horse training owner")

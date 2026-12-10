@@ -287,7 +287,7 @@ def load_world(game: MultiplayerGame) -> None:
         elif actor_id not in registered:
             raise ValueError("Journal command before account registration")
         elif kind == "action":
-            if action not in MULTI_ACTIONS and not (seq <= racing_cutoff and action in ("complete_city_contract","start_city_contract","train_horse")) and not (
+            if action not in MULTI_ACTIONS and action not in ("race_horse","arena_race") and not (seq <= racing_cutoff and action in ("complete_city_contract","start_city_contract","train_horse")) and not (
                     action == "grant_test_armor" and request_id == "__operator__:armor-test-v1"):
                 raise ValueError("Forbidden journal command")
             if action == "flee_duel":
@@ -297,7 +297,7 @@ def load_world(game: MultiplayerGame) -> None:
             elif flee_success is not None:
                 raise ValueError("Unexpected saved flee roll")
             game.world._private_rng_key = (
-                game._rng_key if action in ("practice_magic", "race_horse", "arena_race", "investigate_site") else None)
+                game._rng_key if action in ("practice_magic", "race_horse", "arena_race", "start_race", "shoot_archery", "investigate_site") else None)
             game.world.wilderness.replaying = True
             try:
                 game.world.execute(actor_id, action, params, game._engine_id(

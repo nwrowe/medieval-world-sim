@@ -113,6 +113,84 @@ class ArenaTests(TestCase):
             w.arena_race("hero","moor_pony","meadowring")
         self.assertEqual([c["furlongs"] for c in COURSES.values()],[9,10,9.5,12])
 
+    def test_scheduled_race_and_stable_sales(self):
+        w=WorldEngine([Actor("hero","human",gold=240)],modern_combat=True)
+        actor=w.actors["hero"]
+        w.buy_racehorse("hero","moor_pony")
+        w.buy_racehorse("hero","valley_runner")
+        w.select_racehorse("hero","valley_runner")
+        wallet, stamina, total=actor.gold, actor.stamina, w.total_gold
+        w.combat.command_time=1000000
+        receipt=w.start_race("hero")
+        race=w.state.pending_races["hero"]
+        self.assertEqual(receipt["start_at"],1060000)
+        self.assertEqual(race["breed"],"valley_runner")
+        self.assertEqual(actor.gold,wallet)
+        self.assertEqual(actor.stamina,stamina)
+        self.assertEqual(w.state.riding_xp.get("hero",0),0)
+        pending=w.arena_system.view("hero")["pending_race"]
+        self.assertNotIn("placing",pending)
+        self.assertEqual([e["id"] for e in pending["standings"]],sorted(e["id"] for e in pending["standings"]))
+        with self.assertRaises(ActionError): w.start_race("hero")
+        with self.assertRaises(ActionError): w.sell_racehorse("hero","valley_runner")
+        with self.assertRaises(ActionError): w.select_racehorse("hero","moor_pony")
+        w.combat.resolve_clock(race["finish_at"]-1)
+        self.assertIn("hero",w.state.pending_races)
+        w.combat.resolve_clock(race["finish_at"])
+        self.assertNotIn("hero",w.state.pending_races)
+        self.assertEqual(w.state.race_results["hero"]["prize"],0)
+        self.assertGreater(w.state.horse_xp[("hero","valley_runner")],0)
+        self.assertEqual(w.actors["hero"].gold,wallet)
+        self.assertEqual(w.total_gold,total)
+        self.assertEqual(w.sell_racehorse("hero","valley_runner")["gold"],45)
+        self.assertEqual(w.track_system.active_horse("hero"),"moor_pony")
+        self.assertNotIn(("hero","valley_runner"),w.state.horse_xp)
+        self.assertEqual(w.total_gold,total)
+        w.assert_invariants()
+
+    def test_archery_five_shots_and_personal_best(self):
+        w=self.w
+        actor=w.actors["hero"]
+        total, wallet, stamina=w.total_gold, actor.gold, actor.stamina
+        self.assertEqual(w.start_archery("hero"),{"arrows":5})
+        with self.assertRaises(ActionError): w.start_archery("hero")
+        with self.assertRaises(ActionError): w.shoot_archery("hero",100)
+        for i,distance in enumerate((20,40,60,20,60)):
+            shot=w.shoot_archery("hero",distance)
+            self.assertEqual(shot["arrows_remaining"],4-i)
+            self.assertTrue(0<=shot["points"]<=distance//20*5)
+        record=w.arena_system.view("hero")["archery"]
+        self.assertNotIn("active",record)
+        self.assertEqual(record["best"],record["last"])
+        self.assertEqual(record["last"]["score"],sum(s["points"] for s in record["last"]["shots"]))
+        with self.assertRaises(ActionError): w.shoot_archery("hero",20)
+        self.assertEqual(w.total_gold,total)
+        self.assertEqual(w.actors["hero"].gold,wallet)
+        self.assertEqual(w.actors["hero"].stamina,stamina)
+        w.assert_invariants()
+
+    def test_archery_multiplayer_journal_and_privacy(self):
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/"archery.sqlite3"
+            game=MultiplayerGame(path, require_invites=False, dev_fast_forward=True)
+            aid=game.register("archer","secure test password","Archer")
+            peer=game.register("peer","secure test password","Peer")
+            game.action(aid,"start_archery",{},"enter")
+            for i in range(5):
+                params={"distance":(20,40,60)[i%3]}
+                result=game.action(aid,"shoot_archery",params,f"shot-{i}")
+                self.assertEqual(game.action(aid,"shoot_archery",params,f"shot-{i}"),result)
+            before=game.snapshot(aid)["arena"]["archery"]
+            self.assertEqual(game.snapshot(peer)["arena"]["archery"],{})
+            game.create_checkpoint()
+            game.close()
+            reopened=MultiplayerGame(path, require_invites=False, dev_fast_forward=True)
+            try:
+                self.assertEqual(reopened.snapshot(aid)["arena"]["archery"],before)
+                self.assertEqual(reopened.snapshot(peer)["arena"]["archery"],{})
+            finally:
+                reopened.close()
+
     def test_gauntlet_records_time_and_best(self):
         w=self.w
         w.combat.command_time=1_000_000
@@ -160,7 +238,7 @@ class ArenaTests(TestCase):
                 restored.action("start_city_contract",{"contract_id":"labor_shift"},"old-job")
             restored.advance(180)
             self.assertIsNone(restored.snapshot()["active_contract"])
-            restored.action("arena_race",{"breed":"moor_pony","course":"flintcourse"},"new-race")
+            restored.action("start_race",{},"new-race")
             self.assertEqual(GameSession(path).snapshot(),restored.snapshot())
 
     def test_racing_pace_experience_going_and_distance(self):
@@ -201,7 +279,10 @@ class ArenaTests(TestCase):
                 game.action(aid,"buy_racehorse",{"breed":"moor_pony"},"buy")
                 with self.assertRaises(ActionError):
                     game.action(aid,"train_horse",{"breed":"moor_pony","attribute":"agility","stamina":5},"train")
-                result = game.action(aid,"arena_race",{"breed":"moor_pony","course":"crownfield"},"race")
+                game.action(aid,"start_race",{},"race")
+                finish=game.world.state.pending_races[aid]["finish_at"]
+                game._tick_combat_clock(finish)
+                self.assertIsNotNone(game.snapshot(aid)["arena"]["last_result"])
                 game.action(aid,"start_gauntlet",{},"start")
                 snap = game.snapshot(aid)
                 self.assertEqual(snap["duel"]["stage"],1)

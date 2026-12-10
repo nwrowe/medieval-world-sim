@@ -17,7 +17,7 @@ from ..content.magic_tree import SCHOOLS
 from ..equipment import GEAR, STARTER_PRICES, suggested_value, effective_attack, effective_defense
 from ..content.combat_attributes import ATTRIBUTES, training_location
 from ..systems.cooldowns import MAX_COOLDOWN_MINUTES, FOOD_MINUTES, POTION_MINUTES, remaining
-from ..systems.track import HORSES, RACE_STAMINA_COST, RACE_ENTRY, RACE_COOLDOWN
+from ..systems.track import HORSES
 from .chronicle import TRADE_EVENTS, COMBAT_EVENTS, _friendly_event
 from .economy_projection import economy_projection
 
@@ -230,6 +230,14 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                 {"damage": hit["damage"], "remaining_hp": hit["remaining_hp"],
                  **({"max_hp": hit["max_hp"]} if "max_hp" in hit else {})}
                 for hit in hits if hit["damage"] > 0]
+        if event.kind == "arena_race_completed" and info.get("actor_id") == actor_id:
+            replay = w.state.race_history.get((actor_id, event.event_id))
+            if replay is None:
+                last = w.state.race_results.get(actor_id)
+                if last and last.get("race_id") == event.event_id:
+                    replay = last
+            if replay and replay.get("furlongs"):
+                rendered["race_replay"] = replay
         rendered_events.append(rendered)
         if caravan_notices is not None and event.kind in (
                 "caravan_raid", "caravan_player_battle", "caravan_escort_completed",
@@ -583,9 +591,8 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
             for breed, spec in HORSES.items()
         ], "riding_xp": w.state.riding_xp.get(actor_id, 0),
            "last_result": w.state.race_results.get(actor_id),
-           "race_cost": RACE_STAMINA_COST, "entry_fee": RACE_ENTRY,
-           "cooldown_remaining": max(0, w.state.last_race_minute.get(
-               actor_id, -RACE_COOLDOWN) + RACE_COOLDOWN - now)},
+           "race_cost": 0, "entry_fee": 0,
+           "cooldown_remaining": 0},
         "gatherable": (dict(w.cities[actor.city].deposits)
                        if actor.wilderness_hex is None else {}),
         "quotes": quote_list,

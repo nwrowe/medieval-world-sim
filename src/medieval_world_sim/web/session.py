@@ -316,7 +316,7 @@ class GameSession:
                 if type(record.get("flee_success")) is not bool:
                     raise ValueError("Invalid saved flee roll")
                 self.world._flee_success = record["flee_success"]
-            if set(record) != expected or name not in (UI_ACTIONS | ({"complete_city_contract","start_city_contract","train_horse"} if self.world.track_system.legacy_rules else set())):
+            if set(record) != expected or name not in (UI_ACTIONS | {"race_horse","arena_race"} | ({"complete_city_contract","start_city_contract","train_horse"} if self.world.track_system.legacy_rules else set())):
                 raise ValueError("Unsupported journal action")
             self.world.wilderness.replaying = True
             try:

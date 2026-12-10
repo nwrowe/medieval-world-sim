@@ -1,6 +1,9 @@
 """Private ten-bout Arena Gauntlet. Ordinary turn-based combat, one escrowed purse."""
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from hashlib import sha256
+import hmac
+from math import log2, sqrt, cos, sin, tau
 from ..core.entities import Actor, DuelState
 from ..core.exploration import reveal
 from ..content.combat_attributes import ATTRIBUTES, set_attributes
@@ -105,6 +108,8 @@ class ArenaSystem:
         w = self.world
         actor = w._actor(actor_id)
         self.local(actor)
+        if actor_id in w.state.pending_races:
+            raise ActionError("Finish your race before entering the Gauntlet")
         if not w.state.combat_attributes_v2 or not actor.progression.combat_allocated:
             raise ActionError("Allocate your combat attributes first")
         if w.combat.legacy_swing_stamina and actor.stamina < 2:
@@ -238,9 +243,55 @@ class ArenaSystem:
                 # An unattended checkpoint retires safely, not a failed fight.
                 self._close(aid, "claimed", GLADIATORS[run["cleared"]-1].reward)
 
+    def start_archery(self, actor_id):
+        w = self.world
+        actor = w._actor(actor_id)
+        self.local(actor)
+        if actor_id in w.state.pending_races:
+            raise ActionError("Finish your race first")
+        record = w.state.archery.setdefault(actor_id, {})
+        if record.get("active"):
+            raise ActionError("Finish your current archery round")
+        record["active"] = {"id": len(w.events)+1, "shots": [], "score": 0}
+        w._emit("archery_started", actor_id)
+        return {"arrows": 5}
+
+    def shoot_archery(self, actor_id, distance):
+        w = self.world
+        actor = w._actor(actor_id)
+        self.local(actor)
+        if actor_id in w.state.pending_races:
+            raise ActionError("Finish your race first")
+        if type(distance) is not int or distance not in (20, 40, 60):
+            raise ActionError("Choose a 20, 40 or 60 yard target")
+        record = w.state.archery.get(actor_id, {})
+        run = record.get("active")
+        if not run:
+            raise ActionError("Start an archery round first")
+        n = len(run["shots"])
+        key = f"archery:{w.seed}:{actor_id}:{run['id']}:{n}:{distance}".encode()
+        private = getattr(w, "_private_rng_key", None)
+        digest = hmac.digest(private, key, "sha256") if private is not None else sha256(key).digest()
+        u = int.from_bytes(digest[:4], "big") / (2**32-1)
+        angle = tau * int.from_bytes(digest[4:8], "big") / (2**32-1)
+        skill = .65*actor.progression.precision + .35*actor.progression.focus
+        bonus = min(.44, .12*log2(1+skill/25))
+        radius = sqrt(u) * {20:1.02, 40:1.37, 60:1.78}[distance] * (1-bonus)
+        points = max(0, 5-int(radius*5)) * (distance//20)
+        shot = {"distance": distance, "points": points, "x": round(radius*cos(angle),4),
+                "y": round(radius*sin(angle),4)}
+        run["shots"].append(shot)
+        run["score"] += points
+        if len(run["shots"]) == 5:
+            record["last"] = run
+            if not record.get("best") or run["score"] > record["best"]["score"]:
+                record["best"] = run
+            record.pop("active")
+            w._emit("archery_finished", actor_id, run["score"])
+        return {**shot, "arrows_remaining": 5-n-1, "score": run["score"]}
+
     def view(self, actor_id):
-        from .track import (HORSES, HORSE_ATTRIBUTES, COURSES, horse_attributes, riding_level,
-                            RACE_STAMINA_COST, RACE_ENTRY, RACE_COOLDOWN, RACE_PURSES, race_condition)
+        from .track import (HORSES, HORSE_ATTRIBUTES, COURSES, horse_attributes, riding_level)
         w = self.world
         actor = w._actor(actor_id)
         active = w.state.gauntlets.get(actor_id)
@@ -250,15 +301,21 @@ class ArenaSystem:
                    "purse": GLADIATORS[active["cleared"]-1].reward if active["cleared"] else 0,
                    "fighting": actor_id in w.state.duels, "break_until": active["break_until"]}
         xp = w.state.riding_xp.get(actor_id, 0)
+        pending = w.state.pending_races.get(actor_id)
+        if pending:
+            pending = {k:v for k,v in pending.items() if k not in ("placing", "prize", "standings")}
+            pending["standings"] = sorted(w.state.pending_races[actor_id]["standings"], key=lambda e: e["id"])
         return {"horses": [{"id": breed, "name": spec["name"], "price": spec["price"],
-                            "owned": breed in w.state.horses.get(actor_id, []),
+                            "owned": breed in w.state.horses.get(actor_id, []), "sale_price": spec["price"]//2,
                             "attributes": horse_attributes(w, actor_id, breed),
                             "xp": w.state.horse_xp.get((actor_id, breed), 0)} for breed, spec in HORSES.items()],
-                "attributes": list(HORSE_ATTRIBUTES), "courses": [{"id": key, **{k:v for k,v in spec.items() if k not in ("weights","surface")}, "condition": race_condition(w,actor.city,key)}
+                "attributes": list(HORSE_ATTRIBUTES), "courses": [{"id": key, **{k:v for k,v in spec.items() if k not in ("weights","surface")}}
                                                                    for key,spec in COURSES.items()],
-                "riding_xp": xp, "riding_level": riding_level(xp), "race_cost": RACE_STAMINA_COST,
-                "entry_fee": RACE_ENTRY, "purses": list(RACE_PURSES[:3]),
-                "cooldown_remaining": max(0, w.state.last_race_minute.get(actor_id, -RACE_COOLDOWN)+RACE_COOLDOWN-w.minute),
+                "riding_xp": xp, "riding_level": riding_level(xp), "race_cost": 0,
+                "entry_fee": 0, "purses": [0,0,0],
+                "active_horse": w.track_system.active_horse(actor_id), "pending_race": pending,
+                "archery": w.state.archery.get(actor_id, {}),
+                "cooldown_remaining": 0,
                 "last_result": w.state.race_results.get(actor_id),
                 "gauntlet": {"opponents": [{"stage": i+1, "name": spec.enemy, "purse": spec.reward}
                                            for i,spec in enumerate(GLADIATORS)],
@@ -267,7 +324,7 @@ class ArenaSystem:
                              "cooldown_remaining": max(0, self.cooldown_until(actor_id)-w.minute),
                              "available": (w.state.combat_attributes_v2 and actor.progression.combat_allocated
                                            and not actor.destination and actor.wilderness_hex is None
-                                           and actor.hp>0 and actor.defeated_until is None and not active
+                                           and actor.hp>0 and actor.defeated_until is None and not active and actor_id not in w.state.pending_races
                                            and actor_id not in w.state.caravan_escorts and actor_id not in w.state.caravan_raid_orders
                                            and not any(actor_id in (d.attacker_id,d.defender_id,*d.assistants) for d in w.state.duels.values())
                                            and w.cities[actor.city].gold >= GAUNTLET_PURSE)}}

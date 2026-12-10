@@ -811,6 +811,18 @@ class WorldEngine:
         return healed
 
     @atomic_action
+    def select_racehorse(self, actor_id: str, breed: str) -> dict:
+        return self.track_system.select(actor_id, breed)
+
+    @atomic_action
+    def sell_racehorse(self, actor_id: str, breed: str) -> dict:
+        return self.track_system.sell(actor_id, breed)
+
+    @atomic_action
+    def start_race(self, actor_id: str) -> dict:
+        return self.track_system.start(actor_id)
+
+    @atomic_action
     def buy_racehorse(self, actor_id: str, breed: str) -> dict:
         return self.track_system.buy(actor_id, breed)
 
@@ -825,6 +837,14 @@ class WorldEngine:
     @atomic_action
     def train_horse(self, actor_id: str, breed: str, attribute: str, stamina: int) -> dict:
         return train_horse(self, actor_id, breed, attribute, stamina)
+
+    @atomic_action
+    def start_archery(self, actor_id: str) -> dict:
+        return self.arena_system.start_archery(actor_id)
+
+    @atomic_action
+    def shoot_archery(self, actor_id: str, distance: int) -> dict:
+        return self.arena_system.shoot_archery(actor_id, distance)
 
     @atomic_action
     def start_gauntlet(self, actor_id: str) -> dict:

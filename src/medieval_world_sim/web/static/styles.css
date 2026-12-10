@@ -1874,3 +1874,9 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
 .auth-entry input.field {font:400 16px/1.4 Arial,sans-serif !important; letter-spacing:normal !important; font-kerning:normal; font-synthesis:none;}
 .auth-entry input.field:is(:-webkit-autofill,:-webkit-autofill:focus,:-webkit-autofill:hover,:-webkit-autofill:active) {font:400 16px/1.4 Arial,sans-serif !important; letter-spacing:normal !important; -webkit-text-fill-color:var(--ink); box-shadow:0 0 0 1000px white inset;}
 :root[data-theme="dark"] .auth-entry input.field:-webkit-autofill {-webkit-text-fill-color:#f8f8ef;box-shadow:0 0 0 1000px #365442 inset;}
+
+.race-racer { display:flex; align-items:center; gap:6px; }
+.race-status { font-weight:600; text-align:center; }
+[data-race-value] { font-variant-numeric:tabular-nums; }
+
+.arena-archery-target { display:block; width:min(100%, 250px); margin:8px auto; background:#725b40; border-radius:6px; }

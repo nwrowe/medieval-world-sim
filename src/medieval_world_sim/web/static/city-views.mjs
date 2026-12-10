@@ -11,6 +11,64 @@ export function meadFeedback(result) {
     " Stamina · −" + result.health_lost + " Life.";
 }
 
+export const RACE_COLORS = ["#f3c35c","#9ec8de","#b8a4db","#cf8b77","#a2bd83","#ddd4bf"];
+export const raceField = race => [...(race?.standings || [])].sort((a,b) => a.id === "player" ? -1 : b.id === "player" ? 1 : a.id.localeCompare(b.id));
+
+export function raceFrame(race, elapsed) {
+  return raceField(race).map((entry, lane) => {
+    let remaining = Math.max(0, elapsed), completed = 0;
+    for (const split of entry.splits_ms) {
+      if (remaining >= split) { completed++; remaining -= split; }
+      else { completed += remaining / split; break; }
+    }
+    const progress = Math.min(1, completed / entry.splits_ms.length);
+    return {...entry, lane, progress, finished: elapsed >= entry.time_ms};
+  }).sort((a,b) => {
+    if(a.finished && b.finished) return a.time_ms-b.time_ms || a.lane-b.lane;
+    if(a.finished !== b.finished) return a.finished ? -1 : 1;
+    return b.progress-a.progress || a.lane-b.lane;
+  });
+}
+const raceTimeText = entry => entry.finished ? (entry.time_ms/1000).toFixed(2)+"s" : Math.min(99.9,entry.progress*100).toFixed(1)+"%";
+const racePin = color => '<path d="M0 0 C-2.3-3.1-5.5-5.6-5.5-9 A5.5 5.5 0 0 1 5.5-9 C5.5-5.6 2.3-3.1 0 0Z" fill="'+color+'" stroke="#263b34" stroke-width="1.1" stroke-linejoin="round"/><circle cy="-9" r="2.1" fill="#304b40" stroke="#fff1c4" stroke-width=".6"/>';
+const courseQualities = {
+  meadowring:"speed and acceleration", crownfield:"a balance of speed, acceleration and endurance",
+  flintcourse:"speed and agility", longreach:"endurance and the ability to sustain pace over a long distance"
+};
+const conditionImpact = {
+  Fast:"horses can sustain their best pace", Good:"the slightly softer footing modestly reduces pace",
+  Sloppy:"wet footing slows the field, favoring agile, composed horses",
+  Muddy:"heavy footing substantially reduces pace and rewards agility and temperament"
+};
+
+export function paintRaceFrame(container, race, elapsed) {
+  if(!container || !race) return;
+  const rows = new Map([...container.querySelectorAll("[data-race-row]")].map(el => [el.dataset.raceRow,el]));
+  const markers = new Map([...container.querySelectorAll("[data-race-marker]")].map(el => [el.dataset.raceMarker,el]));
+  const paths = new Map([...container.querySelectorAll("[data-race-path]")].map(el => [el.dataset.racePath,el]));
+  const frame = raceFrame(race,elapsed);
+  const status = container.querySelector("[data-race-status]");
+  if(status) {
+    const text = elapsed < 0 ? "Race starts in "+Math.ceil(-elapsed/1000)+"s" : frame.every(e=>e.finished) ? "Race complete" : "Race in progress";
+    if(status.textContent!==text) status.textContent=text;
+  }
+  const list=container.querySelector("[data-race-standings]");
+  frame.forEach((entry,index)=>{
+    const marker=markers.get(entry.id), path=paths.get(entry.id), row=rows.get(entry.id);
+    if(marker&&path) {
+      const point=path.getPointAtLength(path.getTotalLength()*entry.progress);
+      marker.setAttribute("transform","translate("+point.x+" "+point.y+") scale(.8)");
+    }
+    if(row) {
+      const rank=row.querySelector("[data-race-rank]"), value=row.querySelector("[data-race-value]");
+      const rankText=elapsed<0?"—":(index+1)+".", valueText=raceTimeText(entry);
+      if(rank.textContent!==rankText) rank.textContent=rankText;
+      if(value.textContent!==valueText) value.textContent=valueText;
+      if(list.children[index]!==row) list.insertBefore(row,list.children[index]||null);
+    }
+  });
+}
+
 export function createCityViews(ctx) {
   const { esc, pretty, money, dur, button, disabled, isBusy,
     heading, panel, characterRow, chip } = ctx;
@@ -39,10 +97,12 @@ export function createCityViews(ctx) {
   // The server supplies equal-distance splits and immutable standings.
   // The oval is drawn to scale, with the same finish for every lane.
   // An outer lane starts further ahead; the distance travelled is identical.
-  function raceReplay(last, actorId) {
+  function raceReplay(last, state, elapsed) {
     if (!last?.standings?.length || !last.furlongs) return "";
-    const colors = ["#f3c35c","#9ec8de","#b8a4db","#cf8b77","#a2bd83","#ddd4bf"];
-    const field = [...last.standings].sort((a,b) => a.id === "player" ? -1 : b.id === "player" ? 1 : a.id.localeCompare(b.id));
+    const colors = RACE_COLORS;
+    const field = raceField(last);
+    const frame = raceFrame(last,elapsed);
+    const label = e => e.id === "player" ? (state.name || "You")+" ("+e.name+")" : e.name;
     const circumference=last.oval_furlongs*201.168, distance=last.furlongs*201.168;
     const straight=circumference*last.straight_fraction/2, radius=(circumference-2*straight)/(2*Math.PI);
     const laneWidth=3, outer=radius+laneWidth*6.5, scale=540/(straight+2*outer);
@@ -82,22 +142,18 @@ export function createCityViews(ctx) {
         path+=(section%2 ? " A"+r*scale+" "+r*scale+" 0 0 1 " : " L")+end.join(" ");
         if(d>=length-1e-7)d=0;
       }
-      let elapsed=0;
-      const times=[0,...e.splits_ms.map(ms=>(elapsed+=ms)/e.time_ms)];
-      return '<circle data-race-start r="3.3" cx="'+startPoint[0]+'" cy="'+startPoint[1]+'" fill="'+colors[i]+'" stroke="#292319" stroke-width="1">'+
-        '<title>'+esc(e.name)+'</title></circle>'+
-        '<circle data-race-runner visibility="hidden" r="3.3" fill="'+colors[i]+'" stroke="#292319" stroke-width="1"><title>'+esc(e.name)+'</title>'+
-        '<animateMotion data-race-motion path="'+path+'" begin="indefinite" dur="'+e.time_ms/1000+'s" fill="freeze" calcMode="linear" keyTimes="'+times.join(";")+'" keyPoints="'+times.map((_,j)=>j/e.splits_ms.length).join(";")+'"/></circle>';
+      const position=point(start+distance*frame.find(row=>row.id===e.id).progress,r);
+      return '<path data-race-path="'+esc(e.id)+'" d="'+path+'" fill="none" stroke="none"/>'+
+        '<g data-race-marker="'+esc(e.id)+'" transform="translate('+position.join(" ")+') scale(.8)"><title>'+esc(label(e))+'</title>'+racePin(colors[i])+'</g>';
     }).join("");
     const finishX=right-finish*scale;
-    return '<svg class="arena-race-svg" data-race-replay-svg="'+esc(actorId+":"+last.race_id)+'" viewBox="0 0 '+width+' '+height+'" aria-label="Race replay">'+
+    return '<div data-race-presentation><p>'+esc(last.name+" is a "+last.furlongs+" furlong dirt track race requiring "+(courseQualities[last.course]||"balanced horse attributes")+" to excel. Race conditions are expected to be "+last.condition+", such that "+(conditionImpact[last.condition]||"horses adapt to the surface")+".")+'</p><p class="race-status" data-race-status>'+(elapsed<0?"Race starts in "+Math.ceil(-elapsed/1000)+"s":frame.every(e=>e.finished)?"Race complete":"Race in progress")+'</p><svg class="arena-race-svg" viewBox="0 0 '+width+' '+height+'" aria-label="Race replay">'+
       '<path d="'+loopPath(outer)+'" fill="#92744d" stroke="#c5ae79" stroke-width="1.5"/>'+
       '<path d="'+loopPath(radius-laneWidth*.6)+'" fill="#35452c" stroke="#c5ae79" stroke-width="1.5"/>'+
       Array.from({length:5},(_,i)=>'<path d="'+loopPath(radius+(i+.5)*laneWidth)+'" fill="none" stroke="#d2bd93" stroke-width=".45" stroke-dasharray="3 5"/>').join("")+
       '<path d="M'+finishX+' '+(cy+(radius-laneWidth*.6)*scale)+' V'+(cy+outer*scale)+'" stroke="#f5e7c7" stroke-width="2" stroke-dasharray="3 2"/>'+
       '<text x="'+cx+'" y="'+cy+'" fill="#e9dcc0" text-anchor="middle" font-size="16">'+esc(last.name)+' · '+last.furlongs+'f</text>'+marks+'</svg>'+
-      '<div class="arena-race-legend">'+field.map((e,i)=>'<span><i style="background:'+colors[i]+'"></i>'+esc(e.name)+'</span>').join("")+'</div>'+
-      button("Replay race", 'data-ui="race-replay"', "secondary");
+      '<div class="arena-stages" data-race-standings>'+frame.map((e,i)=>'<div data-race-row="'+esc(e.id)+'" class="arena-stage'+(e.id==="player"?" arena-cleared":"")+'"><span class="race-racer"><span data-race-rank>'+(elapsed<0?'—':(i+1)+'.')+'</span><svg viewBox="-7 -16 14 17" width="16" height="19" aria-hidden="true">'+racePin(colors[e.lane])+'</svg>'+esc(label(e))+'</span><strong data-race-value>'+raceTimeText(e)+'</strong></div>').join("")+'</div></div>';
   }
   function horseStats(arena,h) {
     return arena.attributes.map(a=>'<div class="arena-stat"><span>'+esc(pretty(a))+'</span><meter min="0" max="100" value="'+h.attributes[a]+'"></meter><b>'+h.attributes[a]+'</b></div>').join("");
@@ -105,10 +161,15 @@ export function createCityViews(ctx) {
   function renderStables() {
     const state=ctx.getState(), arena=state.arena, p=state.player;
     if(!arena) return heading("", "Stables", "");
-    const horses=arena.horses.map(h=>'<div class="mini-card arena-horse"><div class="mini-card-title">♞ '+esc(h.name)+'</div>'+
-      '<div class="mini-card-sub">'+(h.owned?'Owned · '+h.xp+' horse XP':money(h.price))+'</div>'+horseStats(arena,h)+
-      (h.owned?"":button("Buy · "+money(h.price),'data-ui="horse-buy" data-breed="'+esc(h.id)+'"'+disabled(isBusy()||Boolean(arena.gauntlet.active)||p.gold<h.price),"secondary"))+'</div>').join("");
-    return heading("","Stables","")+panel("Horses","",'<div class="card-grid">'+horses+'</div>');
+    const locked=isBusy()||Boolean(arena.gauntlet.active)||Boolean(arena.pending_race);
+    const card=h=>'<div class="mini-card arena-horse"><div class="mini-card-title">♞ '+esc(h.name)+'</div>'+
+      '<div class="mini-card-sub">'+(h.owned?h.xp+' horse XP':money(h.price))+'</div>'+horseStats(arena,h)+
+      (h.owned?button("Sell · "+money(h.sale_price),'data-ui="horse-sell" data-breed="'+esc(h.id)+'"'+disabled(locked),"secondary"):
+        button("Buy · "+money(h.price),'data-ui="horse-buy" data-breed="'+esc(h.id)+'"'+disabled(locked||p.gold<h.price),"secondary"))+'</div>';
+    const owned=arena.horses.filter(h=>h.owned).map(card).join("");
+    const available=arena.horses.filter(h=>!h.owned).map(card).join("");
+    return heading("","Stables","")+panel("Your current horses","",owned?'<div class="card-grid">'+owned+'</div>':'<p>No horses owned.</p>')+
+      panel("Horses for sale at this location","",available?'<div class="card-grid">'+available+'</div>':'<p>No more horses available.</p>');
   }
   function gauntletRecord(label, record) {
     if(!record) return panel(label,"",'<p>No results yet.</p>');
@@ -124,7 +185,22 @@ export function createCityViews(ctx) {
     const g = arena.gauntlet, run = g.active, section = ctx.getArenaSection?.() || "racing";
     const busy = isBusy() || Boolean(run);
     const tabs = '<div class="combat-actions">'+button("Horse racing",'data-ui="arena-section" data-section="racing"',section==="racing"?"gold":"secondary")+
-      button("The Gauntlet",'data-ui="arena-section" data-section="gauntlet"',section==="gauntlet"?"gold":"secondary")+'</div>';
+      button("The Gauntlet",'data-ui="arena-section" data-section="gauntlet"',section==="gauntlet"?"gold":"secondary")+
+      button("Archery",'data-ui="arena-section" data-section="archery"',section==="archery"?"gold":"secondary")+'</div>';
+    if(section==="archery") {
+      const archery=arena.archery||{}, current=archery.active, last=archery.last;
+      const run=current||last, shots=run?.shots||[], locked=busy||Boolean(arena.pending_race);
+      const rings=["#e4dbba","#242d34","#417eaa","#b84e42","#e8bc53"];
+      const lastShot=shots.at(-1);
+      const targets='<svg viewBox="-120 -120 240 240" class="arena-archery-target" role="img" aria-label="Archery target with last shot">'+
+        rings.map((color,i)=>'<circle r="'+(65-i*13)+'" fill="'+color+'" stroke="#45392d" stroke-width=".7"/>').join("")+
+        (lastShot?'<g transform="translate('+lastShot.x*65+' '+lastShot.y*65+')"><circle r="3.8" fill="#fff" stroke="#161b1a" stroke-width="1.6"/><path d="M-5 -5 L5 5 M-5 5 L5 -5" stroke="#161b1a" stroke-width=".8"/></g>':"")+'</svg>';
+      const controls=current?'<p>Arrows remaining: '+(5-shots.length)+'</p><div class="combat-actions">'+[20,40,60].map(d=>button(d+" yd · "+(d/20*5)+" max points",'data-ui="archery-shoot" data-distance="'+d+'"'+disabled(locked),"secondary")).join("")+'</div>':
+        button("Enter archery contest",'data-ui="archery-start"'+disabled(locked),"gold");
+      const rows=shots.map((shot,i)=>'<div class="arena-stage"><span>Arrow '+(i+1)+' · '+shot.distance+' yards</span><strong>'+shot.points+' points</strong></div>').join("");
+      return heading("","Arena","")+tabs+panel("Target archery","",'<p>Take five shots. Longer distances earn more points but are harder to hit. Precision and Focus steady your aim.</p>'+
+        '<p><strong>Score: '+(run?.score||0)+'</strong> · Personal best: '+(archery.best?.score??"—")+'</p>'+targets+controls+'<div class="arena-stages">'+rows+'</div>');
+    }
     if (section === "gauntlet") {
       const last = g.last_result;
       const rows = g.opponents.map(o => '<div class="arena-stage'+(run && o.stage<=run.cleared?' arena-cleared':'')+'"><span>'+o.stage+'. '+esc(o.name)+'</span><strong>'+money(o.purse)+'</strong></div>').join("");
@@ -136,17 +212,26 @@ export function createCityViews(ctx) {
         controls+'<div class="arena-stages">'+rows+'</div>')+
         gauntletRecord("Your best result:",g.best_result)+gauntletRecord("Your last result:",last);
     }
-    const horses = arena.horses.filter(h=>h.owned).map(h =>
-      '<div class="mini-card arena-horse" data-arena-horse="'+esc(h.id)+'"><div class="mini-card-title">♞ '+esc(h.name)+'</div><div class="mini-card-sub">Horse XP '+h.xp+'</div>'+
-      horseStats(arena,h)+'<div class="arena-controls"><label>Course <select data-race-course>'+arena.courses.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+c.furlongs+'f · '+esc(c.condition)+'</option>').join("")+'</select></label>'+
-      button("Race",'data-ui="horse-race" data-breed="'+esc(h.id)+'"'+disabled(busy||arena.cooldown_remaining>0||p.stamina<arena.race_cost||p.gold<arena.entry_fee),"gold")+'</div></div>').join("");
-    const last = arena.last_result;
-    const results = last?.standings ? raceReplay(last,state.actor_id||"hero")+'<div class="arena-stages">'+last.standings.map((e,i)=>'<div class="arena-stage'+(e.id==="player"?" arena-cleared":"")+'"><span>'+(i+1)+'. '+esc(e.name)+(e.id==="player"?" (you)":"")+'</span><strong>'+(e.time_ms/1000).toFixed(2)+'s</strong></div>').join("")+'</div>' : "";
-    return heading("", "Arena", "")+tabs+panel("Horse racing","",
-      '<p>Riding level '+arena.riding_level+' · '+arena.riding_xp+' XP · Entry '+money(arena.entry_fee)+' / '+arena.race_cost+' stamina</p>'+
-      '<p data-race-cooldown'+(arena.cooldown_remaining?"":" hidden")+'>'+(arena.cooldown_remaining?"Next race in "+dur(arena.cooldown_remaining):"")+'</p>')+
-      (last?panel("Latest race","",' <p><strong>'+esc(pretty(last.breed))+' · #'+last.placing+'</strong> · '+money(last.prize)+' · +'+last.xp+' riding XP · +'+last.xp+' horse XP'+(last.condition?' · '+esc(last.condition):"")+'</p>'+results):"")+
-      panel("Your horses","",horses?'<div class="card-grid">'+horses+'</div>':button("Visit Stables",'data-tab="stables"',"secondary"));
+    const raceTab=ctx.getRaceSection?.()||"race";
+    const subnav='<div class="combat-actions">'+[["race","Racing"],["horses","My horses"],["custom","Custom races"]].map(([id,name])=>
+      button(name,'data-ui="race-section" data-section="'+id+'"',raceTab===id?"gold":"secondary")).join("")+'</div>';
+    const prefix=heading("","Arena","")+tabs+subnav;
+    if(raceTab==="custom") return prefix+panel("Custom races","",'<p>Multiplayer race lobbies are planned for a future update.</p>');
+    const owned=arena.horses.filter(h=>h.owned);
+    const active=arena.active_horse || owned[0]?.id;
+    if(raceTab==="horses") {
+      const horses=owned.map(h=>'<div class="mini-card arena-horse"><div class="mini-card-title">♞ '+esc(h.name)+'</div><div class="mini-card-sub">Horse XP '+h.xp+'</div>'+
+        horseStats(arena,h)+button(h.id===active?"Active horse":"Make active",'data-ui="horse-select" data-breed="'+esc(h.id)+'"'+disabled(busy||Boolean(arena.pending_race)||h.id===active),h.id===active?"gold":"secondary")+'</div>').join("");
+      return prefix+panel("My horses","",horses?'<div class="card-grid">'+horses+'</div>':button("Visit Stables",'data-tab="stables"',"secondary"));
+    }
+    const replay=ctx.getRaceReplay?.();
+    const race=replay?.race || arena.pending_race || arena.last_result;
+    const elapsed=replay?Date.now()-replay.start:arena.pending_race?Date.now()-arena.pending_race.start_at:Infinity;
+    const mount=owned.find(h=>h.id===active);
+    const controls='<p>Riding level '+arena.riding_level+' · '+arena.riding_xp+' XP</p>'+
+      (mount?'<p>Active horse: <strong>'+esc(mount.name)+'</strong></p>'+
+        button("Race",'data-ui="horse-race"'+disabled(busy||Boolean(arena.pending_race)),"gold"):button("Visit Stables",'data-tab="stables"',"secondary"));
+    return prefix+panel("Horse racing","",controls)+(race?.standings?panel(replay?"Race replay":arena.pending_race?"Current race":"Latest race","",raceReplay(race,state,elapsed)):"");
   }
   function renderGuilds() {
     const state = ctx.getState();

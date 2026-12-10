@@ -81,12 +81,14 @@ class CombatSystem:
             return None
         deadlines = [d.deadline_at for d in self.world.state.duels.values() if d.round or d.defender_id.startswith("arena:")]
         deadlines += [b.get("deadline_at") for b in self.world.state.caravan_battles.values()]
+        deadlines += [r["finish_at"] for r in self.world.state.pending_races.values()]
         return min((d if d is not None else 0 for d in deadlines), default=None)
 
     def resolve_clock(self, now):
         if self.legacy_combat_limits:
             return
         w = self.world
+        w.track_system.settle(now)
         for duel in list(w.state.duels.values()):
             if not duel.round:
                 if duel.defender_id.startswith("arena:"):

@@ -257,7 +257,7 @@ class RestartTests(unittest.TestCase):
             game = GameSession(path)
             game.create("Inn Traveler")
             game.action("buy_racehorse", {"breed":"moor_pony"}, "horse")
-            game.action("arena_race", {"breed":"moor_pony","course":"meadowring"}, "stamina-used")
+            game.action("start_race", {}, "race-entry")
             game.action("rent_tavern_room", {}, "room")
             game.action("buy_tavern_mead", {}, "drink")
             before = game.snapshot()["tavern"]
@@ -276,7 +276,7 @@ class RestartTests(unittest.TestCase):
                 user = game.register("tavernguest", "correct horse battery staple",
                                      "Tavern Guest")
                 game.action(user, "buy_racehorse", {"breed":"moor_pony"}, "horse")
-                game.action(user, "arena_race", {"breed":"moor_pony","course":"meadowring"}, "work")
+                game.action(user, "start_race", {}, "race-entry")
                 rented = game.action(user, "rent_tavern_room", {}, "room")
                 self.assertEqual(game.action(user, "rent_tavern_room", {}, "room"),
                                  rented)

@@ -26,7 +26,7 @@ PROPERTY_EVENTS = {"home_purchased", "home_upgraded", "home_facility_built",
 MAGIC_EVENTS = {"magic_unlocked", "magic_practiced", "magic_attuned"}
 HEALTH_EVENTS = {"recovered", "consumed", "church_healed",
                  "tavern_room_rented", "tavern_mead_bought", "mana_restored"}
-RACING_EVENTS = {"horse_purchased", "horse_raced", "horse_trained", "arena_race_completed", "gauntlet_started", "gauntlet_bout_won", "gauntlet_finished"}
+RACING_EVENTS = {"archery_started", "archery_finished", "horse_sold", "arena_race_scheduled", "horse_purchased", "horse_raced", "horse_trained", "arena_race_completed", "gauntlet_started", "gauntlet_bout_won", "gauntlet_finished"}
 TRAINING_EVENTS = {"combat_trained"}
 PROGRESSION_EVENTS = {"bounty_accepted", "bounty_cancelled", "bounty_expired", "bounty_completed", "encounter_finished", "level_up", "merit_claimed", "merit_upgrade", "combat_attributes_allocated"}
 ECONOMY_EVENTS = {"regional_bought", "regional_sold", "gathered",
@@ -192,9 +192,13 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         "merit_claimed": f"Renown earned: {info.get('achievement')}",
         "merit_upgrade": f"Renown improvement purchased: {info.get('perk')}",
         "church_healed": f"Church healing restored {info.get('health_restored')} HP for {info.get('gold')} gold",
+        "archery_started": "Entered the archery contest",
+        "archery_finished": f"Archery contest · {info.get('score')} points",
+        "horse_sold": f"Sold {str(info.get('breed')).replace('_', ' ')} for {info.get('gold')} gold",
+        "arena_race_scheduled": f"Entered the {str(info.get('course')).title()} race",
         "horse_purchased": f"Purchased {info.get('breed')} racehorse for {info.get('gold')} gold",
         "horse_trained": f"Trained {info.get('breed')} · +{info.get('gain')} {info.get('attribute')} · {info.get('stamina')} stamina",
-        "arena_race_completed": f"{str(info.get('course') or '').title()} race · {info.get('breed')} placed #{info.get('placing')} · +{info.get('xp')} riding XP · {info.get('prize')}g",
+        "arena_race_completed": f"{str(info.get('course') or '').title()} race · {info.get('breed')} placed #{info.get('placing')} · +{info.get('xp')} riding XP" + (f" · {info.get('prize')}g" if info.get('prize') else ""),
         "gauntlet_started": f"Entered the Gauntlet in {CITIES[info['city']].name if event.kind == 'gauntlet_started' else ''}",
         "gauntlet_bout_won": f"Gauntlet · defeated {info.get('name')} ({info.get('stage')}/10)",
         "gauntlet_finished": f"Gauntlet {info.get('status')} · {info.get('cleared')}/10 opponents · {info.get('prize')}g",

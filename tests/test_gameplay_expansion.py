@@ -78,24 +78,32 @@ class GameplayExpansionTests(unittest.TestCase):
         self.game.advance(1440)
         self.assertFalse(self.game.snapshot()["church"]["used_today"])
 
-    def test_racing_costs_prize_cooldown_and_replay(self):
+    def test_racing_free_countdown_and_replay(self):
         self.act("buy_racehorse", {"breed": "moor_pony"}, "buy-horse")
         before = self.game.world.total_gold
-        self.assertEqual(self.game.snapshot()["player"]["gold"], 195)
-        result = self.act("race_horse", {"breed": "moor_pony"}, "race1")
-        self.assertIn(result["placing"], range(1, 7))
-        self.assertEqual(result["riding_xp"], result["xp"])
-        self.assertEqual(self.game.world.total_gold, before)
+        actor = self.game.world.actors["hero"]
+        wallet, stamina = actor.gold, actor.stamina
+        receipt = self.act("start_race", {}, "race1")
+        race = self.game.world.state.pending_races["hero"]
+        self.assertEqual(receipt["start_at"], race["start_at"])
+        self.assertEqual(actor.gold, wallet)
+        self.assertEqual(actor.stamina, stamina)
+        self.assertEqual(self.game.world.state.riding_xp.get("hero",0),0)
         self.assertEqual(GameSession(self.path).snapshot(), self.game.snapshot())
         with self.assertRaises(ActionError):
-            self.act("race_horse", {"breed": "moor_pony"}, "race-too-soon")
+            self.act("start_race", {}, "race-too-soon")
         with self.assertRaises(ActionError):
-            self.act("race_horse", {"breed": "royal_courser"}, "not-owned")
-        self.game.advance(60)
-        second = self.act("race_horse", {"breed": "moor_pony"}, "race2")
-        self.assertEqual(self.game.snapshot()["track"]["riding_xp"],
-                         result["xp"] + second["xp"])
-        self.assertEqual(GameSession(self.path).snapshot(), self.game.snapshot())
+            self.act("race_horse", {"breed": "moor_pony"}, "old-command")
+        with patch("medieval_world_sim.web.session.time.time", return_value=race["finish_at"]/1000+.01):
+            result = self.game.snapshot()["arena"]["last_result"]
+            self.assertIn(result["placing"], range(1,7))
+            self.assertEqual(result["prize"],0)
+            self.assertEqual(result["riding_xp"],result["xp"])
+            self.assertEqual(self.game.world.total_gold,before)
+            self.assertEqual(self.game.snapshot()["player"]["gold"],wallet)
+            self.assertEqual(GameSession(self.path).snapshot(), self.game.snapshot())
+            second=self.act("start_race",{},"race2")
+            self.assertNotEqual(second["race_id"], receipt["race_id"])
 
     def test_healing_regenerates_on_simulated_boundaries(self):
         world = WorldEngine([Actor("hero", "human", city=GOLDMEADOW)])

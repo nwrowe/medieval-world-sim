@@ -1,4 +1,4 @@
-# Arena (racing and the Gauntlet)
+# Arena (racing, the Gauntlet, and archery)
 
 The former Track service is now the Arena, retaining the same settlement map
 marker and service identifier for compatibility.
@@ -26,19 +26,35 @@ The oval designs are scaled approximations, not surveyed plans. Home-stretch
 lengths inform the finish location; straight-to-turn ratios and gameplay surface
 advantages are design choices. Longer courses reward endurance and fatigue
 resistance, while the compact Flintcourse favors acceleration and agility.
-Fast, Good, Sloppy and Muddy going is set per city, course and realm day; wet
-ground penalizes horses differently according to agility and temperament.
+Fast, Good, Sloppy and Muddy going and the course are selected randomly by
+the authoritative server on entry. Wet ground penalizes horses differently
+according to agility and temperament.
 
-The player and five NPC horses race over the same physical distance. Every
-lane starts its race distance before a common finish, compensating for the
-larger radius of outer lanes. Server-generated equal-distance splits determine
-finish times; the SVG replays them at real simulated speed, not a fixed 12-second
-animation. The server owns all results and private multiplayer RNG.
+Horse Racing has Racing, My horses, and a placeholder Custom races tab.
+Select an active owned horse under My horses. Stables lists owned horses and
+horses for sale, with confirmed sales at half the catalog purchase price
+(rounded down); sold horses lose their individual experience. If the active
+horse is sold, the first remaining horse becomes active.
 
-Entry remains 10g and 15 stamina with 30g/16g/10g purses for the top three and
-a 60 simulation-minute cooldown. Legacy courses and training are replay-only;
-the historic race command now selects Meadowring for new races. Retired civic
-jobs cannot be started; existing escrowed shifts finish normally.
+Entry is free (no gold or stamina), with no purse or extra cooldown. One race
+may be underway per player. The race starts 60 real seconds after entry.
+Every lane starts its race distance before a common finish, compensating for
+the larger radius of outer lanes. The server generates equal-distance splits;
+the displayed race uses double the previous elapsed times. The markers and
+live standings share interpolated progress; times replace percentages only
+as each contestant finishes. No placing or XP appears in the Chronicle until
+the final racer finishes; experience is then awarded exactly once using a
+durable trusted-clock record. Completed races can be replayed from Chronicle.
+Previous paid race commands are replay-only. Custom races with other players
+are deferred (lobby, synchronization, and race privacy need dedicated design).
+
+## Target archery
+
+Five arrows per contest. Choose a 20, 40, or 60 yard target for each arrow.
+Concentric rings award up to 5, 10, or 15 points respectively. Longer targets
+are harder to hit; Precision and Focus reduce shot spread. The authoritative
+server rolls each shot, stores last and personal-best results, and records
+completed scores in the Chronicle. No gold or stamina cost, no monetary reward.
 
 ## The Gauntlet
 
@@ -83,5 +99,5 @@ Arena category: Stablehand, Rider, Seasoned Mount (50 horse XP), Race Veteran I�
 Champion I–V, Arena Contender (five bouts), Run the Gauntlet (ten bouts in one
 run), Gladiator I–III (5/25/100 full runs), and the existing Horsemanship upgrade.
 
-Multiplayer races, breeding, other arena events, and seasonal tournaments are
+Multiplayer races, breeding, and seasonal tournaments are
 intentionally deferred. Initial numbers are subject to playtest balancing.

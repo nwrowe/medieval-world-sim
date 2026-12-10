@@ -170,16 +170,16 @@ class ClockAndRandomnessTests(unittest.TestCase):
             actor = game.register("alice", PASSWORD, "Alice River")
             self.assertEqual(len(game._rng_key), 32)
             game.action(actor, "buy_racehorse", {"breed": "moor_pony"}, "horse")
-            race = game.action(actor, "race_horse",
-                               {"breed": "moor_pony"}, "race")
+            game.action(actor, "start_race", {}, "race")
+            race = game.world.state.pending_races[actor]
             columns = {row[1] for row in game.db.execute(
                 "PRAGMA table_info(world_journal)")}
             self.assertNotIn("secure_roll", columns)
             from medieval_world_sim.systems.track import pace_splits, COURSES, BREED_ATTRIBUTES
-            seed = f"arena:42:{actor}:moor_pony:meadowring:0:0".encode()
-            expected = pace_splits(BREED_ATTRIBUTES["moor_pony"], COURSES["meadowring"],
+            seed = f"arena:42:{actor}:moor_pony:{race['course']}:0:0".encode()
+            expected = pace_splits(BREED_ATTRIBUTES["moor_pony"], COURSES[race["course"]],
                                    race["condition"], 0, 0, 0, seed, game._rng_key, 0)
-            self.assertEqual(next(e for e in race["standings"] if e["id"]=="player")["splits_ms"], expected)
+            self.assertEqual(next(e for e in race["standings"] if e["id"]=="player")["splits_ms"], [2*ms for ms in expected])
             game.action(actor, "unlock_magic",
                         {"node_id": "enchantment.etch_rune"}, "learn")
             magic = game.action(actor, "practice_magic",
@@ -196,7 +196,7 @@ class ClockAndRandomnessTests(unittest.TestCase):
             game.close()
             game = MultiplayerGame(db, require_invites=False,
                                    dev_fast_forward=True)
-            self.assertEqual(game.world.state.race_results[actor]["standings"],
+            self.assertEqual(game.world.state.pending_races[actor]["standings"],
                              race["standings"])
             self.assertEqual(game.world.actors[actor].magic.attempts, 1)
             self.assertEqual(game.action(actor, "practice_magic",

@@ -2,7 +2,7 @@ import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome, gauntletDecisionMarkup } from "/community-views.mjs";
 import { isAtCity, mappedLocation, pendingCityArrival, renderCityOverview } from "/city-map.mjs";
-import { createCityViews, trainingFeedback, meadFeedback } from "/city-views.mjs";
+import { createCityViews, trainingFeedback, meadFeedback, paintRaceFrame } from "/city-views.mjs";
 import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey } from "/world-views.mjs";
 import { installMapDrag } from "/map-interactions.mjs";
 import { createWildernessViews, wildernessLocationName, wildernessServiceLinks } from "/wilderness-views.mjs";
@@ -147,7 +147,28 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let confirmationIntent = null;
   let companySection = "overview";
   let arenaSection = "racing";
-  function playArenaReplay() { root.querySelectorAll("[data-race-start]").forEach(el=>el.setAttribute("visibility","hidden")); root.querySelectorAll("[data-race-runner]").forEach(el=>el.setAttribute("visibility","visible")); root.querySelectorAll("[data-race-motion]").forEach(el => el.beginElement?.()); }
+  let raceSection = "race", raceReplay = null, raceRefreshAt = 0, raceRefreshPending = false;
+  async function refreshRaceSettlement() {
+    const race=state?.arena?.pending_race;
+    if(!race || race.finish_at>Date.now() || pending || raceRefreshPending || Date.now()<raceRefreshAt) return;
+    raceRefreshAt=Date.now()+1500; raceRefreshPending=true;
+    try {
+      const latest=await request("/api/state");
+      if(state && latest?.actor_id===state.actor_id && (latest.activity_revision||0)>=(state.activity_revision||0)) {
+        state=latest; render();
+      }
+    } catch { /* Retry on the next timer. */ }
+    finally { raceRefreshPending=false; }
+  }
+  function refreshRacePlayback() {
+    if (tab !== "track" || arenaSection !== "racing" || raceSection !== "race" || offline || authNeeded) return;
+    const arena=state?.arena, container=root.querySelector("[data-race-presentation]");
+    if(!arena || !container) return;
+    const replay=raceReplay?.actor===state?.actor_id ? raceReplay : null;
+    const race=replay?.race || arena.pending_race || arena.last_result;
+    const elapsed=replay ? Date.now()-replay.start : arena.pending_race ? Date.now()-arena.pending_race.start_at : Infinity;
+    if(race?.standings) paintRaceFrame(container,race,elapsed);
+  }
   function requestConfirmation({title, description, button, command, params, success}) {
     confirmationIntent = {title, description, button, command, params, success};
     render();
@@ -624,8 +645,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       state = await request("/api/state");
       if (state.started && !state.player.lineage_selected && !pendingIntroduction()) markIntroductionPending();
       if (!preservePage)
-        tab = state.duel && state.duel.role !== "defender" ? "duel" : state.arena?.gauntlet?.active ? "track" : "character";
+        tab = state.duel && state.duel.role !== "defender" ? "duel" : (state.arena?.gauntlet?.active || state.arena?.pending_race) ? "track" : "character";
       if (state.arena?.gauntlet?.active) arenaSection = "gauntlet";
+      else if (state.arena?.pending_race && !preservePage) {arenaSection="racing";raceSection="race";raceReplay=null;}
       offline = false;
       syncAttunements();
       initializeReadMarkers();
@@ -692,7 +714,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   async function send(path, body, success = "Action complete") {
     if (pending || combatPresentation) return;
     pending = true;
-    const priorRaceId = state?.arena?.last_result?.race_id;
     const combatAction = path === "/api/action" && ["engage_duel","duel_turn","caravan_raid_turn","flee_duel"].includes(body?.action);
     const priorCombat = combatAction ? {...state, player:{...state.player}, duel:state.duel, users:state.users} : null;
     // Freeze the displayed round until the authoritative response arrives,
@@ -762,7 +783,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       // Every combat turn is already reported on the combat screen.
       if (combatAction) success = null;
        if (path === "/api/new") tab = "character";
-      if (body && ["race_horse","arena_race"].includes(body.action)) { tab = "track"; arenaSection = "racing"; }
+      if (body && ["start_race","race_horse","arena_race"].includes(body.action)) { tab = "track"; arenaSection = "racing"; raceSection = "race"; raceReplay = null; }
       if (body && body.action === "claim_gauntlet") { tab = "track"; arenaSection = "gauntlet"; }
       if (body && ["start_gauntlet","continue_gauntlet"].includes(body.action)) arenaSection = "gauntlet";
       if (typeof success === "function") notify(success(result.result));
@@ -774,7 +795,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       combatPresentation = null;
       pending = false;
       render();
-      if (body?.action === "arena_race" && state?.arena?.last_result?.race_id !== priorRaceId) playArenaReplay();
     }
   }
   function action(name, params, success) {
@@ -1472,6 +1492,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           '</span></li>').join("") +
         '</ol></details>' + chronicleCopyButton(e) + '</li>' :
         '<li><span>' + chronicleTag(e.category) + ' ' + esc(e.text) +
+        (e.race_replay ? ' · <a href="#" data-ui="race-replay" data-event="'+esc(e.id)+'">Replay race</a>' : '') +
         '</span><span class="chronicle-meta"><time title="Simulation elapsed: ' + esc(clock(e.minute)) +
         '">' + esc(eventTime(e)) + '</time>' + chronicleCopyButton(e) +
         '</span></li>').join("") +
@@ -1634,6 +1655,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     createCityViews({
       getState: () => state,
       getArenaSection: () => arenaSection,
+      getRaceSection: () => raceSection,
+      getRaceReplay: () => raceReplay?.actor===state?.actor_id ? raceReplay : null,
       getExpandedUniversitySchool: () => expandedUniversitySchool,
       getPending: () => pending,
       timerAttrs, timerText: seconds => fullCountdown(timerSeconds(seconds)),
@@ -1778,6 +1801,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       if (Array.isArray(update.employment_offers) && state.economy)
         state.economy.job_offers = update.employment_offers;
       if ("tavern" in update) state.tavern = update.tavern;
+      const priorPendingRace=state.arena?.pending_race?.race_id;
       if ("arena" in update) state.arena = update.arena;
       if ("bounties" in update) state.bounties = update.bounties;
       if ("wilderness" in update) state.wilderness = update.wilderness;
@@ -1855,6 +1879,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           render();
         });
       }
+      if (priorPendingRace !== state.arena?.pending_race?.race_id && ["track","stables"].includes(tab) && !pending) render();
       refreshLiveSurfaces();
       refreshJourneyProgress();
       refreshCaravanMap();
@@ -1992,20 +2017,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     refreshCombatOutcome();
     refreshGauntletDecision();
     if (tab === "track" && arenaSection === "racing" && state.arena) {
-      const a=state.arena, p=state.player;
-      const cooldown=root.querySelector("[data-race-cooldown]");
-      if (cooldown) {
-        cooldown.hidden=!a.cooldown_remaining;
-        cooldown.textContent=a.cooldown_remaining?"Next race in "+dur(a.cooldown_remaining):"";
-      }
-      for (const select of root.querySelectorAll("[data-race-course]")) {
-        for (const option of select.options) {
-          const c=a.courses.find(c=>c.id===option.value);
-          if(c) option.textContent=c.name+" · "+c.furlongs+"f · "+c.condition;
-        }
-      }
+      const a=state.arena;
       for (const race of root.querySelectorAll('[data-ui="horse-race"]'))
-        race.disabled=Boolean(isBusy()||a.gauntlet.active||a.cooldown_remaining>0||p.stamina<a.race_cost||p.gold<a.entry_fee);
+        race.disabled=Boolean(isBusy()||a.gauntlet.active||a.pending_race);
+      refreshRacePlayback();
     }
     refreshCityArrival();
     const strip = document.querySelector(".activity-strip");
@@ -2278,8 +2293,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     observeDefensiveHits();
     if(state?.world_map?.raid){prewarmCombatPortrait(playerVisual(state));prewarmCombatPortrait({});}
     const priorCharacter = [...root.querySelectorAll("oathmere-character")];
-    const priorRace = root.querySelector("[data-race-replay-svg]");
-    const horseSelections = [...root.querySelectorAll("[data-arena-horse]")].map(h => [h.dataset.arenaHorse, [...h.querySelectorAll("select")].map(e=>e.value)]);
     // Preserve native <details> expansion before a full shell replacement.
     rememberChronicleExpansion(root);
     const previous = root.querySelector(".terrain-map-scroll");
@@ -2302,9 +2315,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     else root.innerHTML = '<main class="startup"><div class="loader-ring"></div>' +
       '<p>Opening the city gates…</p></main>';
     restoreCharacterElement(root, priorCharacter);
-    const nextRace = root.querySelector("[data-race-replay-svg]");
-    if (priorRace && nextRace && priorRace.dataset.raceReplaySvg === nextRace.dataset.raceReplaySvg) nextRace.replaceWith(priorRace);
-    for (const [breed,values] of horseSelections) { const h = root.querySelector('[data-arena-horse="'+breed+'"]'); h?.querySelectorAll("select").forEach((el,i) => { if ([...el.options].some(o=>o.value===values[i])) el.value=values[i]; }); }
     combatMarkup = null;
     observeImmersiveHeader();
     if (defensivePlayback.current) {
@@ -2616,7 +2626,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       expandedUniversitySchool = opening ? details.dataset.university : null;
       return;
     }
-    const element = event.target.closest("button, [data-ui=\"explore-hex\"], [data-ui=\"caravan-inspect\"], [data-city-service]");
+    const element = event.target.closest("button, [data-ui=\"race-replay\"], [data-ui=\"explore-hex\"], [data-ui=\"caravan-inspect\"], [data-city-service]");
     if (!element || pending || combatPresentation || element.disabled ||
         (offline && element.dataset.ui !== "reload")) return;
     if (element.dataset.tab) {
@@ -2958,10 +2968,27 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         }, "Course enrollment confirmed"); break;
       case "horse-buy":
         action("buy_racehorse", { breed: element.dataset.breed }, "Racehorse purchased"); break;
+      case "horse-sell": {
+        const horse=state.arena.horses.find(h=>h.id===element.dataset.breed && h.owned);
+        if(horse) requestConfirmation({title:"Sell "+horse.name+"?",description:"You will receive "+money(horse.sale_price)+". This horse and its accumulated horse experience will be lost.",button:"Sell horse",command:"sell_racehorse",params:{breed:horse.id},success:"Horse sold"});
+        break;
+      }
+      case "horse-select":
+        action("select_racehorse",{breed:element.dataset.breed},null); break;
       case "horse-race":
-        action("arena_race", { breed: element.dataset.breed, course: element.closest(".arena-horse")?.querySelector("[data-race-course]")?.value || "meadowring" }, r => "Placed #"+r.placing+" · "+r.prize+"g · +"+r.xp+" riding XP"); break;
-      case "arena-section": arenaSection=element.dataset.section; render(); break;
-      case "race-replay": playArenaReplay(); break;
+        raceReplay=null; action("start_race",{},null); break;
+      case "arena-section":
+        arenaSection=element.dataset.section; raceReplay=null; render(); break;
+      case "race-section":
+        raceSection=element.dataset.section; raceReplay=null; render(); break;
+      case "race-replay": {
+        event.preventDefault();
+        const race=state.events.find(e=>String(e.id)===element.dataset.event)?.race_replay;
+        if(race){raceReplay={race,start:Date.now(),actor:state.actor_id};tab="track";arenaSection="racing";raceSection="race";render();}
+        break;
+      }
+      case "archery-start": action("start_archery",{},null); break;
+      case "archery-shoot": action("shoot_archery",{distance:Number(element.dataset.distance)},null); break;
       case "gauntlet-start": action("start_gauntlet",{},null); break;
       case "gauntlet-continue": action("continue_gauntlet",{},null); break;
       case "gauntlet-claim": action("claim_gauntlet",{},r => "Gauntlet purse claimed · "+r.gold+"g"); break;
@@ -3310,6 +3337,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function animateMapFrame(now) {
     if (tab === "world" && !offline && !authNeeded) refreshJourneyProgress(now);
     refreshMapMotion(now);
+    refreshRacePlayback();
     requestAnimationFrame(animateMapFrame);
   }
 
@@ -3525,5 +3553,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     refreshCaravanMap();
     refreshTravelMap();
     refreshFinishedUniversityCourse();
+    refreshRaceSettlement();
   }, 1000);
 })();
