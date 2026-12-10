@@ -14,7 +14,48 @@ export function meadFeedback(result) {
 export const RACE_COLORS = ["#f3c35c","#9ec8de","#b8a4db","#cf8b77","#a2bd83","#ddd4bf"];
 export const raceField = race => [...(race?.standings || [])].sort((a,b) => a.id === "player" ? -1 : b.id === "player" ? 1 : a.id.localeCompare(b.id));
 
+// All lanes travel the same physical distance, but visible positions must
+// be projected onto a common unwrapped inner-rail station (including laps).
+export function raceGeometry(race) {
+  if(!race?.furlongs || !race.oval_furlongs || !race.straight_fraction) return null;
+  const circumference=race.oval_furlongs*201.168, distance=race.furlongs*201.168;
+  const straight=circumference*race.straight_fraction/2, radius=(circumference-2*straight)/(2*Math.PI);
+  const laneWidth=3, outer=radius+laneWidth*6.5, scale=540/(straight+2*outer);
+  const width=600,height=2*outer*scale+48,cx=width/2,cy=height/2;
+  const left=cx-straight*scale/2,right=cx+straight*scale/2;
+  const finish=Math.min(straight,race.stretch_m||straight*.75);
+  const laneRadius=lane=>radius+lane*laneWidth;
+  const laneLength=r=>2*straight+2*Math.PI*r;
+  function point(d,r) {
+    const turn=Math.PI*r,len=laneLength(r);
+    d=((d%len)+len)%len;
+    if(d<straight) return [right-d*scale,cy+r*scale];
+    d-=straight;
+    if(d<turn) {const t=d/r;return [left-r*scale*Math.sin(t),cy+r*scale*Math.cos(t)];}
+    d-=turn;
+    if(d<straight) return [left+d*scale,cy-r*scale];
+    const t=(d-straight)/r;return [right+r*scale*Math.sin(t),cy-r*scale*Math.cos(t)];
+  }
+  function station(lane,progress) {
+    const r=laneRadius(lane), len=laneLength(r), turn=Math.PI*r;
+    const raw=finish-distance+distance*progress;
+    const lap=Math.floor(raw/len);
+    let d=raw-lap*len, base=lap*circumference;
+    if(d<straight) return base+d;
+    d-=straight; base+=straight;
+    if(d<turn) return base+d*radius/r;
+    d-=turn; base+=Math.PI*radius;
+    if(d<straight) return base+d;
+    d-=straight; base+=straight;
+    return base+d*radius/r;
+  }
+  const position=(lane,progress)=>point(finish-distance+distance*progress,laneRadius(lane));
+  return {circumference,distance,straight,radius,laneWidth,outer,scale,width,height,cx,cy,left,right,finish,laneRadius,laneLength,point,position,station};
+}
+const racePinScale = id => id==="player" ? 1.12 : .8;
+
 export function raceFrame(race, elapsed) {
+  const geometry=raceGeometry(race);
   return raceField(race).map((entry, lane) => {
     let remaining = Math.max(0, elapsed), completed = 0;
     for (const split of entry.splits_ms) {
@@ -22,12 +63,17 @@ export function raceFrame(race, elapsed) {
       else { completed += remaining / split; break; }
     }
     const progress = Math.min(1, completed / entry.splits_ms.length);
-    return {...entry, lane, progress, finished: elapsed >= entry.time_ms};
+    return {...entry, lane, progress, station:geometry?geometry.station(lane,progress):progress, finished: elapsed >= entry.time_ms};
   }).sort((a,b) => {
     if(a.finished && b.finished) return a.time_ms-b.time_ms || a.lane-b.lane;
     if(a.finished !== b.finished) return a.finished ? -1 : 1;
-    return b.progress-a.progress || a.lane-b.lane;
+    return b.station-a.station || a.lane-b.lane;
   });
+}
+export function raceCompletionMessage(race) {
+  const place=race.placing;
+  const suffix=place%100>=11&&place%100<=13?"th":({1:"st",2:"nd",3:"rd"}[place%10]||"th");
+  return "You completed the "+race.name+" race and finished "+place+suffix+" of "+race.standings.length+".";
 }
 const raceTimeText = entry => entry.finished ? (entry.time_ms/1000).toFixed(2)+"s" : Math.min(99.9,entry.progress*100).toFixed(1)+"%";
 const racePin = color => '<path d="M0 0 C-2.3-3.1-5.5-5.6-5.5-9 A5.5 5.5 0 0 1 5.5-9 C5.5-5.6 2.3-3.1 0 0Z" fill="'+color+'" stroke="#263b34" stroke-width="1.1" stroke-linejoin="round"/><circle cy="-9" r="2.1" fill="#304b40" stroke="#fff1c4" stroke-width=".6"/>';
@@ -46,7 +92,7 @@ export function paintRaceFrame(container, race, elapsed) {
   const rows = new Map([...container.querySelectorAll("[data-race-row]")].map(el => [el.dataset.raceRow,el]));
   const markers = new Map([...container.querySelectorAll("[data-race-marker]")].map(el => [el.dataset.raceMarker,el]));
   const paths = new Map([...container.querySelectorAll("[data-race-path]")].map(el => [el.dataset.racePath,el]));
-  const frame = raceFrame(race,elapsed);
+  const frame = raceFrame(race,elapsed), geometry=raceGeometry(race);
   const status = container.querySelector("[data-race-status]");
   if(status) {
     const text = elapsed < 0 ? "Race starts in "+Math.ceil(-elapsed/1000)+"s" : frame.every(e=>e.finished) ? "Race complete" : "Race in progress";
@@ -56,8 +102,9 @@ export function paintRaceFrame(container, race, elapsed) {
   frame.forEach((entry,index)=>{
     const marker=markers.get(entry.id), path=paths.get(entry.id), row=rows.get(entry.id);
     if(marker&&path) {
-      const point=path.getPointAtLength(path.getTotalLength()*entry.progress);
-      marker.setAttribute("transform","translate("+point.x+" "+point.y+") scale(.8)");
+      const point=geometry?geometry.position(entry.lane,entry.progress):null;
+      const p=point?{x:point[0],y:point[1]}:path.getPointAtLength(path.getTotalLength()*entry.progress);
+      marker.setAttribute("transform","translate("+p.x+" "+p.y+") scale("+racePinScale(entry.id)+")");
     }
     if(row) {
       const rank=row.querySelector("[data-race-rank]"), value=row.querySelector("[data-race-value]");
@@ -103,22 +150,8 @@ export function createCityViews(ctx) {
     const field = raceField(last);
     const frame = raceFrame(last,elapsed);
     const label = e => e.id === "player" ? (state.name || "You")+" ("+e.name+")" : e.name;
-    const circumference=last.oval_furlongs*201.168, distance=last.furlongs*201.168;
-    const straight=circumference*last.straight_fraction/2, radius=(circumference-2*straight)/(2*Math.PI);
-    const laneWidth=3, outer=radius+laneWidth*6.5, scale=540/(straight+2*outer);
-    const width=600, height=2*outer*scale+48, cx=width/2, cy=height/2;
-    const left=cx-straight*scale/2,right=cx+straight*scale/2;
-    const finish=Math.min(straight, last.stretch_m || straight*.75);
-    function point(d,r) {
-      const turn=Math.PI*r, len=2*straight+2*turn;
-      d=((d%len)+len)%len;
-      if(d<straight) return [right-d*scale,cy+r*scale];
-      d-=straight;
-      if(d<turn) {const t=d/r;return [left-r*scale*Math.sin(t),cy+r*scale*Math.cos(t)];}
-      d-=turn;
-      if(d<straight) return [left+d*scale,cy-r*scale];
-      const t=(d-straight)/r;return [right+r*scale*Math.sin(t),cy-r*scale*Math.cos(t)];
-    }
+    const geometry=raceGeometry(last);
+    const {distance,straight,radius,laneWidth,outer,scale,width,height,cx,cy,left,right,finish,point}=geometry;
     function loopPath(r) {
       const y=r*scale;
       return "M"+right+" "+(cy+y)+" H"+left+" A"+y+" "+y+" 0 0 1 "+left+" "+(cy-y)+
@@ -127,7 +160,7 @@ export function createCityViews(ctx) {
     const marks=field.map((e,i)=>{
       const r=radius+i*laneWidth,start=finish-distance;
       const startPoint=point(start,r);
-      const length=2*straight+2*Math.PI*r, turn=Math.PI*r;
+      const length=geometry.laneLength(r), turn=Math.PI*r;
       const boundaries=[straight,straight+turn,2*straight+turn,length];
       // Exact line/arc segments, with the physical race distance measured
       // along this lane (rather than a shared angular progress percentage).
@@ -142,18 +175,19 @@ export function createCityViews(ctx) {
         path+=(section%2 ? " A"+r*scale+" "+r*scale+" 0 0 1 " : " L")+end.join(" ");
         if(d>=length-1e-7)d=0;
       }
-      const position=point(start+distance*frame.find(row=>row.id===e.id).progress,r);
-      return '<path data-race-path="'+esc(e.id)+'" d="'+path+'" fill="none" stroke="none"/>'+
-        '<g data-race-marker="'+esc(e.id)+'" transform="translate('+position.join(" ")+') scale(.8)"><title>'+esc(label(e))+'</title>'+racePin(colors[i])+'</g>';
-    }).join("");
+      const position=geometry.position(i,frame.find(row=>row.id===e.id).progress);
+      return {path:'<path data-race-path="'+esc(e.id)+'" d="'+path+'" fill="none" stroke="none"/>',
+        marker:'<g data-race-marker="'+esc(e.id)+'" transform="translate('+position.join(" ")+') scale('+racePinScale(e.id)+')"><title>'+esc(label(e))+'</title>'+racePin(colors[i])+'</g>'};
+    });
+    const layers=marks.map(m=>m.path).join("")+marks.slice(1).map(m=>m.marker).join("")+marks[0].marker;
     const finishX=right-finish*scale;
     return '<div data-race-presentation><p>'+esc(last.name+" is a "+last.furlongs+" furlong dirt track race requiring "+(courseQualities[last.course]||"balanced horse attributes")+" to excel. Race conditions are expected to be "+last.condition+", such that "+(conditionImpact[last.condition]||"horses adapt to the surface")+".")+'</p><p class="race-status" data-race-status>'+(elapsed<0?"Race starts in "+Math.ceil(-elapsed/1000)+"s":frame.every(e=>e.finished)?"Race complete":"Race in progress")+'</p><svg class="arena-race-svg" viewBox="0 0 '+width+' '+height+'" aria-label="Race replay">'+
       '<path d="'+loopPath(outer)+'" fill="#92744d" stroke="#c5ae79" stroke-width="1.5"/>'+
       '<path d="'+loopPath(radius-laneWidth*.6)+'" fill="#35452c" stroke="#c5ae79" stroke-width="1.5"/>'+
       Array.from({length:5},(_,i)=>'<path d="'+loopPath(radius+(i+.5)*laneWidth)+'" fill="none" stroke="#d2bd93" stroke-width=".45" stroke-dasharray="3 5"/>').join("")+
       '<path d="M'+finishX+' '+(cy+(radius-laneWidth*.6)*scale)+' V'+(cy+outer*scale)+'" stroke="#f5e7c7" stroke-width="2" stroke-dasharray="3 2"/>'+
-      '<text x="'+cx+'" y="'+cy+'" fill="#e9dcc0" text-anchor="middle" font-size="16">'+esc(last.name)+' · '+last.furlongs+'f</text>'+marks+'</svg>'+
-      '<div class="arena-stages" data-race-standings>'+frame.map((e,i)=>'<div data-race-row="'+esc(e.id)+'" class="arena-stage'+(e.id==="player"?" arena-cleared":"")+'"><span class="race-racer"><span data-race-rank>'+(elapsed<0?'—':(i+1)+'.')+'</span><svg viewBox="-7 -16 14 17" width="16" height="19" aria-hidden="true">'+racePin(colors[e.lane])+'</svg>'+esc(label(e))+'</span><strong data-race-value>'+raceTimeText(e)+'</strong></div>').join("")+'</div></div>';
+      '<text x="'+cx+'" y="'+cy+'" fill="#e9dcc0" text-anchor="middle" font-size="16">'+esc(last.name)+' · '+last.furlongs+'f</text>'+layers+'</svg>'+
+      '<div class="arena-stages" data-race-standings>'+frame.map((e,i)=>'<div data-race-row="'+esc(e.id)+'" class="arena-stage'+(e.id==="player"?" arena-cleared":"")+'"><span class="race-racer"><span data-race-rank>'+(elapsed<0?'—':(i+1)+'.')+'</span><svg viewBox="-7 -16 14 17" width="'+(e.id==="player"?20:16)+'" height="'+(e.id==="player"?23:19)+'" aria-hidden="true">'+racePin(colors[e.lane])+'</svg>'+esc(label(e))+'</span><strong data-race-value>'+raceTimeText(e)+'</strong></div>').join("")+'</div></div>';
   }
   function horseStats(arena,h) {
     return arena.attributes.map(a=>'<div class="arena-stat"><span>'+esc(pretty(a))+'</span><meter min="0" max="100" value="'+h.attributes[a]+'"></meter><b>'+h.attributes[a]+'</b></div>').join("");
@@ -188,18 +222,55 @@ export function createCityViews(ctx) {
       button("The Gauntlet",'data-ui="arena-section" data-section="gauntlet"',section==="gauntlet"?"gold":"secondary")+
       button("Archery",'data-ui="arena-section" data-section="archery"',section==="archery"?"gold":"secondary")+'</div>';
     if(section==="archery") {
-      const archery=arena.archery||{}, current=archery.active, last=archery.last;
-      const run=current||last, shots=run?.shots||[], locked=busy||Boolean(arena.pending_race);
-      const rings=["#e4dbba","#242d34","#417eaa","#b84e42","#e8bc53"];
-      const lastShot=shots.at(-1);
-      const targets='<svg viewBox="-120 -120 240 240" class="arena-archery-target" role="img" aria-label="Archery target with last shot">'+
-        rings.map((color,i)=>'<circle r="'+(65-i*13)+'" fill="'+color+'" stroke="#45392d" stroke-width=".7"/>').join("")+
-        (lastShot?'<g transform="translate('+lastShot.x*65+' '+lastShot.y*65+')"><circle r="3.8" fill="#fff" stroke="#161b1a" stroke-width="1.6"/><path d="M-5 -5 L5 5 M-5 5 L5 -5" stroke="#161b1a" stroke-width=".8"/></g>':"")+'</svg>';
-      const controls=current?'<p>Arrows remaining: '+(5-shots.length)+'</p><div class="combat-actions">'+[20,40,60].map(d=>button(d+" yd · "+(d/20*5)+" max points",'data-ui="archery-shoot" data-distance="'+d+'"'+disabled(locked),"secondary")).join("")+'</div>':
-        button("Enter archery contest",'data-ui="archery-start"'+disabled(locked),"gold");
-      const rows=shots.map((shot,i)=>'<div class="arena-stage"><span>Arrow '+(i+1)+' · '+shot.distance+' yards</span><strong>'+shot.points+' points</strong></div>').join("");
-      return heading("","Arena","")+tabs+panel("Target archery","",'<p>Take five shots. Longer distances earn more points but are harder to hit. Precision and Focus steady your aim.</p>'+
-        '<p><strong>Score: '+(run?.score||0)+'</strong> · Personal best: '+(archery.best?.score??"—")+'</p>'+targets+controls+'<div class="arena-stages">'+rows+'</div>');
+      const archery=arena.archery||{}, multi=arena.archery_multiplayer||{}, mode=ctx.getArcherySection?.()||"solo";
+      const match=multi.match, locked=busy||Boolean(arena.pending_race);
+      const subnav='<div class="combat-actions">'+button("Solo archery",'data-ui="archery-section" data-section="solo"',mode==="solo"?"gold":"secondary")+
+        button("2-player archery",'data-ui="archery-section" data-section="multiplayer"',mode==="multiplayer"?"gold":"secondary")+'</div>';
+      const prefix=heading("","Arena","")+tabs+subnav;
+      const target=shots=>{
+        const rings=["#e4dbba","#242d34","#417eaa","#b84e42","#e8bc53"], shot=shots.at(-1);
+        return '<svg viewBox="-120 -120 240 240" class="arena-archery-target" role="img" aria-label="Archery target with last shot">'+
+          rings.map((color,i)=>'<circle r="'+(65-i*13)+'" fill="'+color+'" stroke="#45392d" stroke-width=".7"/>').join("")+
+          (shot?'<g transform="translate('+shot.x*65+' '+shot.y*65+')"><circle r="3.8" fill="#fff" stroke="#161b1a" stroke-width="1.6"/><path d="M-5 -5 L5 5 M-5 5 L5 -5" stroke="#161b1a" stroke-width=".8"/></g>':"")+'</svg>';
+      };
+      const shotRows=shots=>shots.map((shot,i)=>'<div class="arena-stage"><span>Arrow '+(i+1)+' · '+shot.distance+' yards</span><strong>'+shot.points+' points</strong></div>').join("");
+      const distanceButtons=(attrs,off)=>'<div class="combat-actions">'+[20,40,60].map(d=>button(d+" yd · "+(d/20*5)+" max points",attrs+' data-distance="'+d+'"'+disabled(off),"secondary")).join("")+'</div>';
+      const description='<p>Take five shots. Longer distances earn more points but are harder to hit. Precision and Focus steady your aim.</p>';
+      if(mode==="multiplayer") {
+        if(!state.multiplayer) return prefix+panel("2-player archery","",'<p>Two-player matches require connected multiplayer accounts.</p>');
+        const renderMatch=(r,ended)=>{
+          const own=state.actor_id, other=r.players.find(id=>id!==own), names=r.names||{}, scores=r.scores||{}, shots=r.shots||{};
+          const name=id=>esc(names[id]||(id===own?state.name:"Opponent"));
+          const yourTurn=!ended&&r.players[r.turn_number%2]===own;
+          const status=ended?(r.winner===null?"Draw":r.winner===own?"You won!":"You lost")+(r.reason==="forfeit"?" · Forfeit":""):(yourTurn?"Your turn":"Waiting for "+name(other));
+          const latest=r.players[(r.turn_number+1)%2];
+          const lastShots=r.turn_number?(shots[latest]||[]):[];
+          const scoreCards='<div class="archery-match-scores">'+r.players.map(id=>'<div class="mini-card"><strong>'+name(id)+'</strong><p>'+scores[id]+' points · '+(shots[id]||[]).length+'/5 arrows</p></div>').join("")+'</div>';
+          const controls=ended?"":distanceButtons('data-ui="archery-match-shoot" data-match="'+r.id+'" data-turn="'+r.turn_number+'"',locked||!yourTurn)+
+            button("Forfeit match",'data-ui="archery-match-leave" data-match="'+r.id+'"'+disabled(busy),"secondary");
+          return scoreCards+'<p class="race-status" data-archery-turn>'+status+'</p>'+target(lastShots)+controls+
+            '<div class="archery-match-scores">'+r.players.map(id=>'<div><h3>'+name(id)+'</h3><div class="arena-stages">'+shotRows(shots[id]||[])+'</div></div>').join("")+'</div>';
+        };
+        if(match) {
+          if(match.players.length===1) return prefix+panel("Waiting for an opponent","",'<p>Your match is open to other players in this city.</p>'+
+            button("Cancel match",'data-ui="archery-match-leave" data-match="'+match.id+'"'+disabled(busy),"secondary"));
+          return prefix+panel("Head-to-head archery","",description+renderMatch(match,false));
+        }
+        const blocked=locked||Boolean(archery.active);
+        const lobbies=(multi.waiting||[]).map(l=>'<div class="equipment-item"><strong>'+esc(l.host)+'</strong>'+
+          button("Join match",'data-ui="archery-match-join" data-match="'+l.id+'"'+disabled(blocked),"gold")+'</div>').join("");
+        const landing=panel("Two-player matchmaking","",'<p>Create a match or join an open game in this city. Alternate five arrows each; the highest score wins. Ties are draws.</p>'+
+          (archery.active?'<p>Finish your solo contest before joining a match.</p>':"")+
+          button("Create match",'data-ui="archery-match-create"'+disabled(blocked),"gold"))+
+          panel("Open games","",lobbies||'<p>No open matches yet.</p>');
+        return prefix+landing+(multi.last?panel("Last match","",renderMatch(multi.last,true)):"");
+      }
+      const current=archery.active,last=archery.last,run=current||last,shots=run?.shots||[];
+      const controls=current?'<p>Arrows remaining: '+(5-shots.length)+'</p>'+distanceButtons('data-ui="archery-shoot"',locked||Boolean(match)):
+        button("Enter archery contest",'data-ui="archery-start"'+disabled(locked||Boolean(match)),"gold");
+      return prefix+panel("Target archery","",description+
+        (match?'<p>Finish or leave your two-player match first.</p>':"")+
+        '<p><strong>Score: '+(run?.score||0)+'</strong> · Personal best: '+(archery.best?.score??"—")+'</p>'+target(shots)+controls+'<div class="arena-stages">'+shotRows(shots)+'</div>');
     }
     if (section === "gauntlet") {
       const last = g.last_result;
@@ -225,13 +296,14 @@ export function createCityViews(ctx) {
       return prefix+panel("My horses","",horses?'<div class="card-grid">'+horses+'</div>':button("Visit Stables",'data-tab="stables"',"secondary"));
     }
     const replay=ctx.getRaceReplay?.();
-    const race=replay?.race || arena.pending_race || arena.last_result;
+    const displayedFinish=ctx.getFinishedRace?.();
+    const race=replay?.race || arena.pending_race || displayedFinish;
     const elapsed=replay?Date.now()-replay.start:arena.pending_race?Date.now()-arena.pending_race.start_at:Infinity;
     const mount=owned.find(h=>h.id===active);
     const controls='<p>Riding level '+arena.riding_level+' · '+arena.riding_xp+' XP</p>'+
       (mount?'<p>Active horse: <strong>'+esc(mount.name)+'</strong></p>'+
-        button("Race",'data-ui="horse-race"'+disabled(busy||Boolean(arena.pending_race)),"gold"):button("Visit Stables",'data-tab="stables"',"secondary"));
-    return prefix+panel("Horse racing","",controls)+(race?.standings?panel(replay?"Race replay":arena.pending_race?"Current race":"Latest race","",raceReplay(race,state,elapsed)):"");
+        button("Race",'data-ui="horse-race"'+disabled(busy||Boolean(arena.pending_race)||Boolean(arena.archery_multiplayer?.match)),"gold"):button("Visit Stables",'data-tab="stables"',"secondary"));
+    return prefix+panel("Horse racing","",controls)+(race?.standings?panel(replay?"Race replay":arena.pending_race?"Current race":"Race complete","",raceReplay(race,state,elapsed)):"");
   }
   function renderGuilds() {
     const state = ctx.getState();

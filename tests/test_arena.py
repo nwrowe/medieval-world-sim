@@ -125,6 +125,14 @@ class ArenaTests(TestCase):
         race=w.state.pending_races["hero"]
         self.assertEqual(receipt["start_at"],1060000)
         self.assertEqual(race["breed"],"valley_runner")
+        from medieval_world_sim.systems.track import COURSES
+        from math import ceil
+        original=COURSES[race["course"]]
+        self.assertEqual(race["furlongs"],2*original["furlongs"])
+        self.assertEqual(race["oval_furlongs"],original["oval_furlongs"])
+        for entry in race["standings"]:
+            self.assertEqual(len(entry["splits_ms"]),2*ceil(original["furlongs"]))
+            self.assertTrue(18 <= (race["furlongs"]/8)*3600000/entry["time_ms"] <= 42)
         self.assertEqual(actor.gold,wallet)
         self.assertEqual(actor.stamina,stamina)
         self.assertEqual(w.state.riding_xp.get("hero",0),0)
@@ -147,6 +155,103 @@ class ArenaTests(TestCase):
         self.assertNotIn(("hero","valley_runner"),w.state.horse_xp)
         self.assertEqual(w.total_gold,total)
         w.assert_invariants()
+
+    def test_old_scheduled_races_replay_after_long_distance_upgrade(self):
+        from medieval_world_sim.systems.track import COURSES
+        from medieval_world_sim.web.session import GameSession
+        import json
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/"old-race.json"
+            game=GameSession(path)
+            game.create("Old Racer")
+            game.action("buy_racehorse",{"breed":"moor_pony"},"horse")
+            game.world.track_system.legacy_scheduled_distance=True
+            game.action("start_race",{},"old")
+            old=game.world.state.pending_races["hero"]
+            self.assertEqual(old["furlongs"],COURSES[old["course"]]["furlongs"])
+            data=json.loads(path.read_text());data.pop("arena_long_races_after");path.write_text(json.dumps(data))
+            restored=GameSession(path)
+            self.assertEqual(restored.world.state.pending_races["hero"],old)
+            with patch("medieval_world_sim.web.session.time.time",return_value=old["finish_at"]/1000+.01):
+                self.assertEqual(restored.snapshot()["arena"]["last_result"]["furlongs"],old["furlongs"])
+                restored.action("start_race",{},"new")
+                new=restored.world.state.pending_races["hero"]
+                self.assertEqual(new["furlongs"],2*COURSES[new["course"]]["furlongs"])
+                self.assertEqual(GameSession(path).snapshot(),restored.snapshot())
+
+    def test_multiplayer_archery_turns_privacy_draw_forfeit(self):
+        w=WorldEngine([Actor("a","human"),Actor("b","human"),Actor("c","human")],modern_combat=True)
+        total=w.total_gold
+        before={p:(w.actors[p].gold,w.actors[p].stamina) for p in ("a","b")}
+        match=w.create_archery_match("a")["match_id"]
+        self.assertEqual(w.arena_system.multiplayer_archery_view("c",{"a":"Alice"})["waiting"],[{"id":match,"host":"Alice"}])
+        with self.assertRaises(ActionError): w.create_archery_match("a")
+        with self.assertRaises(ActionError): w.shoot_archery_match("a",match,0,20)
+        w.join_archery_match("b",match)
+        with self.assertRaises(ActionError): w.join_archery_match("c",match)
+        with self.assertRaises(ActionError): w.shoot_archery_match("b",match,0,20)
+        with self.assertRaises(ActionError): w.shoot_archery_match("c",match,0,20)
+        self.assertIsNone(w.arena_system.multiplayer_archery_view("c")["match"])
+        with patch.object(w.arena_system,"archery_shot",return_value={"distance":20,"points":3,"x":.2,"y":.4}):
+            for turn in range(10):
+                aid="b" if turn%2 else "a"
+                with self.assertRaises(ActionError): w.shoot_archery_match(aid,match,turn+2,20)
+                w.shoot_archery_match(aid,match,turn,20)
+        result=w.arena_system.multiplayer_archery_view("a")["last"]
+        self.assertEqual(result["scores"],{"a":15,"b":15})
+        self.assertIsNone(result["winner"])
+        self.assertEqual(result["reason"],"completed")
+        self.assertEqual(w.arena_system.multiplayer_archery_view("b")["last"],result)
+        self.assertIsNone(w.arena_system.multiplayer_archery_view("c")["last"])
+        self.assertEqual(w.total_gold,total)
+        self.assertEqual({p:(w.actors[p].gold,w.actors[p].stamina) for p in ("a","b")},before)
+        another=w.create_archery_match("b")["match_id"]
+        w.leave_archery_match("b",another)
+        self.assertIsNone(w.arena_system.match_for("b"))
+        another=w.create_archery_match("a")["match_id"]
+        w.join_archery_match("b",another)
+        w.leave_archery_match("a",another)
+        result=w.arena_system.multiplayer_archery_view("b")["last"]
+        self.assertEqual(result["winner"],"b")
+        self.assertEqual(result["reason"],"forfeit")
+        w.assert_invariants()
+
+    def test_multiplayer_archery_restart_and_live_projection(self):
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/"head-to-head.sqlite3"
+            game=MultiplayerGame(path,require_invites=False,dev_fast_forward=True,npc_enabled=False)
+            a=game.register("alice","secure test password","Alice")
+            b=game.register("bob","secure test password","Bob")
+            c=game.register("carol","secure test password","Carol")
+            match=game.action(a,"create_archery_match",{},"create")["match_id"]
+            self.assertEqual(game.snapshot(b)["arena"]["archery_multiplayer"]["waiting"],[{"id":match,"host":"Alice"}])
+            game.action(b,"join_archery_match",{"match_id":match},"join")
+            params={"match_id":match,"turn_number":0,"distance":40}
+            shot=game.action(a,"shoot_archery_match",params,"shot")
+            self.assertEqual(game.action(a,"shoot_archery_match",params,"shot"),shot)
+            before=game.snapshot(b)["arena"]["archery_multiplayer"]["match"]
+            self.assertEqual(before["turn_number"],1)
+            self.assertEqual(before["names"],{a:"Alice",b:"Bob"})
+            self.assertIsNone(game.snapshot(c)["arena"]["archery_multiplayer"]["match"])
+            game.create_checkpoint()
+            game.close()
+            game=MultiplayerGame(path,require_invites=False,dev_fast_forward=True,npc_enabled=False)
+            try:
+                self.assertEqual(game.snapshot(b)["arena"]["archery_multiplayer"]["match"],before)
+                for turn in range(1,10):
+                    game.action(b if turn%2 else a,"shoot_archery_match",{"match_id":match,"turn_number":turn,"distance":20},f"shot-{turn}")
+                final=game.snapshot(a)["arena"]["archery_multiplayer"]["last"]
+                scores=final["scores"]
+                self.assertEqual(final["winner"],a if scores[a]>scores[b] else b if scores[b]>scores[a] else None)
+                self.assertEqual(final,game.snapshot(b)["arena"]["archery_multiplayer"]["last"])
+                self.assertIsNone(game.snapshot(c)["arena"]["archery_multiplayer"]["last"])
+            finally:
+                game.close()
+            reopened=MultiplayerGame(path,require_invites=False,dev_fast_forward=True,npc_enabled=False)
+            try:
+                self.assertEqual(reopened.snapshot(a)["arena"]["archery_multiplayer"]["last"],final)
+            finally:
+                reopened.close()
 
     def test_archery_five_shots_and_personal_best(self):
         w=self.w

@@ -26,7 +26,7 @@ PROPERTY_EVENTS = {"home_purchased", "home_upgraded", "home_facility_built",
 MAGIC_EVENTS = {"magic_unlocked", "magic_practiced", "magic_attuned"}
 HEALTH_EVENTS = {"recovered", "consumed", "church_healed",
                  "tavern_room_rented", "tavern_mead_bought", "mana_restored"}
-RACING_EVENTS = {"archery_started", "archery_finished", "horse_sold", "arena_race_scheduled", "horse_purchased", "horse_raced", "horse_trained", "arena_race_completed", "gauntlet_started", "gauntlet_bout_won", "gauntlet_finished"}
+RACING_EVENTS = {"archery_started", "archery_finished", "archery_match_created", "archery_match_joined", "archery_match_cancelled", "archery_match_finished", "horse_sold", "arena_race_scheduled", "horse_purchased", "horse_raced", "horse_trained", "arena_race_completed", "gauntlet_started", "gauntlet_bout_won", "gauntlet_finished"}
 TRAINING_EVENTS = {"combat_trained"}
 PROGRESSION_EVENTS = {"bounty_accepted", "bounty_cancelled", "bounty_expired", "bounty_completed", "encounter_finished", "level_up", "merit_claimed", "merit_upgrade", "combat_attributes_allocated"}
 ECONOMY_EVENTS = {"regional_bought", "regional_sold", "gathered",
@@ -194,6 +194,10 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         "church_healed": f"Church healing restored {info.get('health_restored')} HP for {info.get('gold')} gold",
         "archery_started": "Entered the archery contest",
         "archery_finished": f"Archery contest · {info.get('score')} points",
+        "archery_match_created": "Opened a two-player archery match",
+        "archery_match_joined": "Joined a two-player archery match",
+        "archery_match_cancelled": "Cancelled the waiting archery match",
+        "archery_match_finished": f"Archery match · {str(info.get('outcome')).title()} · {info.get('score')}–{info.get('opponent_score')} points" + (" (forfeit)" if info.get("reason") == "forfeit" else ""),
         "horse_sold": f"Sold {str(info.get('breed')).replace('_', ' ')} for {info.get('gold')} gold",
         "arena_race_scheduled": f"Entered the {str(info.get('course')).title()} race",
         "horse_purchased": f"Purchased {info.get('breed')} racehorse for {info.get('gold')} gold",

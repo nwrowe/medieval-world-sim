@@ -19,6 +19,7 @@ class TrackSystem:
     def __init__(self, world):
         self.world = world
         self.legacy_rules = False
+        self.legacy_scheduled_distance = False
 
     def buy(self, actor_id: str, breed: str) -> dict:
         actor = self.world._actor(actor_id)
@@ -74,6 +75,8 @@ class TrackSystem:
         w.arena_system.local(actor)
         if actor_id in w.state.pending_races:
             raise ActionError("You already have a race underway")
+        if w.arena_system.match_for(actor_id):
+            raise ActionError("Finish or leave your archery match first")
         breed = self.active_horse(actor_id)
         if breed is None:
             raise ActionError("Choose a horse from Stables first")
@@ -184,6 +187,15 @@ COURSES = {
 }
 CONDITIONS = ("Fast", "Good", "Sloppy", "Muddy")
 
+
+def long_course(course):
+    # Double distance on the original oval at the original pace. Keep the
+    # established fatigue envelope and split size rather than halving speed
+    # or quadrupling fatigue solely because the race is twice as long.
+    return {**course, "furlongs": 2*course["furlongs"],
+            "pace_furlongs": course["furlongs"], "split_count": 2*ceil(course["furlongs"])}
+
+
 def race_condition(world, city, course_id):
     # Shared, stable and visible before entering; refreshing cannot change going.
     token = sha256(f"going:{world.seed}:{city}:{course_id}:{world.minute//1440}".encode()).digest()[0]
@@ -207,7 +219,7 @@ def pace_splits(stats, course, condition, riding_xp, horse_xp, merit, seed, priv
     form_key = seed + bytes([index, 255])
     form = hmac.digest(private, form_key, "sha256") if private is not None else sha256(form_key).digest()
     base += (int.from_bytes(form[:4], "big")/(2**32-1)*2-1)*(3.1-temperament*.018)
-    n = ceil(course["furlongs"])
+    n = course.get("split_count", ceil(course["furlongs"]))
     miles = course["furlongs"]/8/n
     splits = []
     for i in range(n):
@@ -215,7 +227,7 @@ def pace_splits(stats, course, condition, riding_xp, horse_xp, merit, seed, priv
         digest = hmac.digest(private, key, "sha256") if private is not None else sha256(key).digest()
         roll = int.from_bytes(digest[:4], "big") / (2**32-1)
         fraction = (i+.5)/n
-        fatigue = max(0, fraction-.25) * (100-endurance)*.13 * (course["furlongs"]/9)**2
+        fatigue = max(0, fraction-.25) * (100-endurance)*.13 * (course.get("pace_furlongs", course["furlongs"])/9)**2
         launch = (100-acceleration)*.035 if i == 0 else 0
         noise = (roll*2-1)*(2.6-temperament*.018)
         mph = max(18, min(42, base-fatigue-launch+noise))
@@ -262,6 +274,8 @@ def arena_race(world, actor_id, breed, course_id, *, scheduled=False, condition_
     xp = world.state.riding_xp.get(actor_id, 0)
     course = courses[course_id]
     legacy = world.track_system.legacy_rules
+    if scheduled and not world.track_system.legacy_scheduled_distance:
+        course = long_course(course)
     condition = None if legacy else condition_override or race_condition(world, actor.city, course_id)
     seed = f"arena:{world.seed}:{actor_id}:{breed}:{course_id}:{world.minute}:{xp}".encode()
     private = getattr(world, "_private_rng_key", None)
@@ -276,7 +290,7 @@ def arena_race(world, actor_id, breed, course_id, *, scheduled=False, condition_
             splits = pace_splits(stats, course, condition, xp if identifier == "player" else 0,
                                   world.state.horse_xp.get((actor_id, breed), 0) if identifier == "player" else 0,
                                   bonus, seed, private, index)
-            if scheduled:
+            if scheduled and world.track_system.legacy_scheduled_distance:
                 splits = [2 * ms for ms in splits]
             standings.append({"id": identifier, "name": name, "splits_ms": splits, "time_ms": sum(splits)})
             continue

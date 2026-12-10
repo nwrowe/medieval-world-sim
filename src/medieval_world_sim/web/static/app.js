@@ -2,7 +2,7 @@ import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome, gauntletDecisionMarkup } from "/community-views.mjs";
 import { isAtCity, mappedLocation, pendingCityArrival, renderCityOverview } from "/city-map.mjs";
-import { createCityViews, trainingFeedback, meadFeedback, paintRaceFrame } from "/city-views.mjs";
+import { createCityViews, trainingFeedback, meadFeedback, paintRaceFrame, raceCompletionMessage } from "/city-views.mjs";
 import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey } from "/world-views.mjs";
 import { installMapDrag } from "/map-interactions.mjs";
 import { createWildernessViews, wildernessLocationName, wildernessServiceLinks } from "/wilderness-views.mjs";
@@ -122,6 +122,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     if (combatNavigationLocked() && nextTab !== "duel") return;
     if (nextTab !== "duel") duelPreviewTarget = null;
     if (nextTab === "track" && state?.arena?.gauntlet?.active) arenaSection = "gauntlet";
+    if(nextTab!==tab) {finishedRaceView=null;raceReplay=null;}
     if (nextTab !== tab) {
       pageHistory.push(tab);
       if (pageHistory.length > 25) pageHistory.shift();
@@ -146,8 +147,31 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let guildLeaveIntent = null;
   let confirmationIntent = null;
   let companySection = "overview";
-  let arenaSection = "racing";
+  let arenaSection = "racing", archerySection = "solo";
+  let finishedRaceView = null;
+  const observedRaceIds = new Map();
   let raceSection = "race", raceReplay = null, raceRefreshAt = 0, raceRefreshPending = false;
+  function observeRaceCompletion() {
+    if(!state?.started||!state.arena) return;
+    const key="oathmere.pending-race."+state.actor_id+"."+String(state.notice_scope||"");
+    const active=state.arena.pending_race, result=state.arena.last_result;
+    if(active) {
+      const id=String(active.race_id);
+      if(observedRaceIds.get(key)!==id) {
+        observedRaceIds.set(key,id);
+        try {localStorage.setItem(key,id);} catch {}
+      }
+      return;
+    }
+    let observed=observedRaceIds.get(key);
+    try {observed=observed||localStorage.getItem(key);} catch {}
+    if(!result?.start_at||!observed||String(result.race_id)!==observed) return;
+    observedRaceIds.delete(key);
+    try {localStorage.removeItem(key);} catch {}
+    if(tab==="track" && arenaSection==="racing" && raceSection==="race" && !raceReplay)
+      finishedRaceView={actor:state.actor_id,race:result};
+    notify(raceCompletionMessage(result),false,{title:"Race complete",tone:"success"});
+  }
   async function refreshRaceSettlement() {
     const race=state?.arena?.pending_race;
     if(!race || race.finish_at>Date.now() || pending || raceRefreshPending || Date.now()<raceRefreshAt) return;
@@ -165,7 +189,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const arena=state?.arena, container=root.querySelector("[data-race-presentation]");
     if(!arena || !container) return;
     const replay=raceReplay?.actor===state?.actor_id ? raceReplay : null;
-    const race=replay?.race || arena.pending_race || arena.last_result;
+    const race=replay?.race || arena.pending_race || (finishedRaceView?.actor===state.actor_id?finishedRaceView.race:null);
     const elapsed=replay ? Date.now()-replay.start : arena.pending_race ? Date.now()-arena.pending_race.start_at : Infinity;
     if(race?.standings) paintRaceFrame(container,race,elapsed);
   }
@@ -645,9 +669,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       state = await request("/api/state");
       if (state.started && !state.player.lineage_selected && !pendingIntroduction()) markIntroductionPending();
       if (!preservePage)
-        tab = state.duel && state.duel.role !== "defender" ? "duel" : (state.arena?.gauntlet?.active || state.arena?.pending_race) ? "track" : "character";
+        tab = state.duel && state.duel.role !== "defender" ? "duel" : (state.arena?.gauntlet?.active || state.arena?.pending_race || state.arena?.archery_multiplayer?.match) ? "track" : "character";
       if (state.arena?.gauntlet?.active) arenaSection = "gauntlet";
       else if (state.arena?.pending_race && !preservePage) {arenaSection="racing";raceSection="race";raceReplay=null;}
+      else if (state.arena?.archery_multiplayer?.match && !preservePage) {arenaSection="archery";archerySection="multiplayer";}
+      if(!preservePage) finishedRaceView=null;
       offline = false;
       syncAttunements();
       initializeReadMarkers();
@@ -783,7 +809,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       // Every combat turn is already reported on the combat screen.
       if (combatAction) success = null;
        if (path === "/api/new") tab = "character";
-      if (body && ["start_race","race_horse","arena_race"].includes(body.action)) { tab = "track"; arenaSection = "racing"; raceSection = "race"; raceReplay = null; }
+      if (body && ["start_race","race_horse","arena_race"].includes(body.action)) { tab = "track"; arenaSection = "racing"; raceSection = "race"; raceReplay = null; finishedRaceView=null; }
       if (body && body.action === "claim_gauntlet") { tab = "track"; arenaSection = "gauntlet"; }
       if (body && ["start_gauntlet","continue_gauntlet"].includes(body.action)) arenaSection = "gauntlet";
       if (typeof success === "function") notify(success(result.result));
@@ -1656,6 +1682,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getState: () => state,
       getArenaSection: () => arenaSection,
       getRaceSection: () => raceSection,
+      getArcherySection: () => archerySection,
+      getFinishedRace: () => finishedRaceView?.actor===state?.actor_id ? finishedRaceView.race : null,
       getRaceReplay: () => raceReplay?.actor===state?.actor_id ? raceReplay : null,
       getExpandedUniversitySchool: () => expandedUniversitySchool,
       getPending: () => pending,
@@ -1802,6 +1830,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         state.economy.job_offers = update.employment_offers;
       if ("tavern" in update) state.tavern = update.tavern;
       const priorPendingRace=state.arena?.pending_race?.race_id;
+      const priorArchery=JSON.stringify(state.arena?.archery_multiplayer||{});
       if ("arena" in update) state.arena = update.arena;
       if ("bounties" in update) state.bounties = update.bounties;
       if ("wilderness" in update) state.wilderness = update.wilderness;
@@ -1879,7 +1908,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           render();
         });
       }
-      if (priorPendingRace !== state.arena?.pending_race?.race_id && ["track","stables"].includes(tab) && !pending) render();
+      observeRaceCompletion();
+      if (!pending && ((priorPendingRace !== state.arena?.pending_race?.race_id && ["track","stables"].includes(tab)) ||
+          (tab==="track" && arenaSection==="archery" && archerySection==="multiplayer" && priorArchery!==JSON.stringify(state.arena?.archery_multiplayer||{})))) render();
       refreshLiveSurfaces();
       refreshJourneyProgress();
       refreshCaravanMap();
@@ -2013,13 +2044,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function refreshLiveSurfaces() {
     if (!state || !state.started) return;
     observeDefensiveHits();
+    observeRaceCompletion();
     refreshCaravanNotices();
     refreshCombatOutcome();
     refreshGauntletDecision();
     if (tab === "track" && arenaSection === "racing" && state.arena) {
       const a=state.arena;
       for (const race of root.querySelectorAll('[data-ui="horse-race"]'))
-        race.disabled=Boolean(isBusy()||a.gauntlet.active||a.pending_race);
+        race.disabled=Boolean(isBusy()||a.gauntlet.active||a.pending_race||a.archery_multiplayer?.match);
       refreshRacePlayback();
     }
     refreshCityArrival();
@@ -2279,6 +2311,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   registerCharacterElement();
   function render() {
+    if(tab!=="track"||arenaSection!=="racing"||raceSection!=="race") finishedRaceView=null;
+    observeRaceCompletion();
     if (tab === "city" && !isAtCity(state) && !mappedLocation(state)) tab = "world";
     if (!state?.duel) combatProfileId = null;
     if (["gathering","investigation"].includes(tab) && !wildernessServiceLinks(state).some(link => link.id === tab)) tab = "world";
@@ -2976,15 +3010,28 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       case "horse-select":
         action("select_racehorse",{breed:element.dataset.breed},null); break;
       case "horse-race":
-        raceReplay=null; action("start_race",{},null); break;
+        raceReplay=null;finishedRaceView=null; action("start_race",{},null); break;
       case "arena-section":
-        arenaSection=element.dataset.section; raceReplay=null; render(); break;
+        arenaSection=element.dataset.section; raceReplay=null;finishedRaceView=null; render(); break;
       case "race-section":
-        raceSection=element.dataset.section; raceReplay=null; render(); break;
+        raceSection=element.dataset.section; raceReplay=null;finishedRaceView=null; render(); break;
       case "race-replay": {
         event.preventDefault();
         const race=state.events.find(e=>String(e.id)===element.dataset.event)?.race_replay;
-        if(race){raceReplay={race,start:Date.now(),actor:state.actor_id};tab="track";arenaSection="racing";raceSection="race";render();}
+        if(race){finishedRaceView=null;raceReplay={race,start:Date.now(),actor:state.actor_id};tab="track";arenaSection="racing";raceSection="race";render();}
+        break;
+      }
+      case "archery-section": archerySection=element.dataset.section; render(); break;
+      case "archery-match-create":
+        action("create_archery_match",{},null); break;
+      case "archery-match-join":
+        action("join_archery_match",{match_id:Number(element.dataset.match)},null); break;
+      case "archery-match-shoot":
+        action("shoot_archery_match",{match_id:Number(element.dataset.match),turn_number:Number(element.dataset.turn),distance:Number(element.dataset.distance)},null); break;
+      case "archery-match-leave": {
+        const id=Number(element.dataset.match), match=state.arena?.archery_multiplayer?.match;
+        if(match?.players.length===2) requestConfirmation({title:"Forfeit this match?",description:"Leaving awards the match to your opponent.",button:"Forfeit match",command:"leave_archery_match",params:{match_id:id},success:null});
+        else action("leave_archery_match",{match_id:id},null);
         break;
       }
       case "archery-start": action("start_archery",{},null); break;

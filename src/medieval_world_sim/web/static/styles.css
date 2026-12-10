@@ -1880,3 +1880,13 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
 [data-race-value] { font-variant-numeric:tabular-nums; }
 
 .arena-archery-target { display:block; width:min(100%, 250px); margin:8px auto; background:#725b40; border-radius:6px; }
+
+
+/* Dock controls: a clear inset highlight without layout shifts. */
+.chat-dock-actions :is(.chat-toggle,.chat-game-refresh):not(:disabled):is(:hover,:focus-visible) {
+  background:#4f705b; outline:2px solid #f6d77e; outline-offset:-3px;
+  box-shadow:inset 0 0 0 3px rgba(246,215,126,.18);
+}
+.archery-match-scores { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.archery-match-scores .mini-card p { margin:5px 0 0; }
+@media(max-width:480px) { .archery-match-scores { grid-template-columns:1fr; } }

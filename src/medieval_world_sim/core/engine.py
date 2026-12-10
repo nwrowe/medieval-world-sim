@@ -847,6 +847,22 @@ class WorldEngine:
         return self.arena_system.shoot_archery(actor_id, distance)
 
     @atomic_action
+    def create_archery_match(self, actor_id: str) -> dict:
+        return self.arena_system.create_archery_match(actor_id)
+
+    @atomic_action
+    def join_archery_match(self, actor_id: str, match_id: int) -> dict:
+        return self.arena_system.join_archery_match(actor_id, match_id)
+
+    @atomic_action
+    def shoot_archery_match(self, actor_id: str, match_id: int, turn_number: int, distance: int) -> dict:
+        return self.arena_system.shoot_archery_match(actor_id, match_id, turn_number, distance)
+
+    @atomic_action
+    def leave_archery_match(self, actor_id: str, match_id: int) -> dict:
+        return self.arena_system.leave_archery_match(actor_id, match_id)
+
+    @atomic_action
     def start_gauntlet(self, actor_id: str) -> dict:
         return self.arena_system.start(actor_id)
 

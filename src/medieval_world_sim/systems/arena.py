@@ -110,6 +110,8 @@ class ArenaSystem:
         self.local(actor)
         if actor_id in w.state.pending_races:
             raise ActionError("Finish your race before entering the Gauntlet")
+        if self.match_for(actor_id):
+            raise ActionError("Finish or leave your archery match first")
         if not w.state.combat_attributes_v2 or not actor.progression.combat_allocated:
             raise ActionError("Allocate your combat attributes first")
         if w.combat.legacy_swing_stamina and actor.stamina < 2:
@@ -249,6 +251,8 @@ class ArenaSystem:
         self.local(actor)
         if actor_id in w.state.pending_races:
             raise ActionError("Finish your race first")
+        if self.match_for(actor_id):
+            raise ActionError("Finish or leave your two-player match first")
         record = w.state.archery.setdefault(actor_id, {})
         if record.get("active"):
             raise ActionError("Finish your current archery round")
@@ -269,17 +273,8 @@ class ArenaSystem:
         if not run:
             raise ActionError("Start an archery round first")
         n = len(run["shots"])
-        key = f"archery:{w.seed}:{actor_id}:{run['id']}:{n}:{distance}".encode()
-        private = getattr(w, "_private_rng_key", None)
-        digest = hmac.digest(private, key, "sha256") if private is not None else sha256(key).digest()
-        u = int.from_bytes(digest[:4], "big") / (2**32-1)
-        angle = tau * int.from_bytes(digest[4:8], "big") / (2**32-1)
-        skill = .65*actor.progression.precision + .35*actor.progression.focus
-        bonus = min(.44, .12*log2(1+skill/25))
-        radius = sqrt(u) * {20:1.02, 40:1.37, 60:1.78}[distance] * (1-bonus)
-        points = max(0, 5-int(radius*5)) * (distance//20)
-        shot = {"distance": distance, "points": points, "x": round(radius*cos(angle),4),
-                "y": round(radius*sin(angle),4)}
+        shot = self.archery_shot(actor, run["id"], n, distance)
+        points = shot["points"]
         run["shots"].append(shot)
         run["score"] += points
         if len(run["shots"]) == 5:
@@ -290,8 +285,143 @@ class ArenaSystem:
             w._emit("archery_finished", actor_id, run["score"])
         return {**shot, "arrows_remaining": 5-n-1, "score": run["score"]}
 
-    def view(self, actor_id):
-        from .track import (HORSES, HORSE_ATTRIBUTES, COURSES, horse_attributes, riding_level)
+    def archery_shot(self, actor, match_id, n, distance, mode="archery"):
+        w = self.world
+        key = f"{mode}:{w.seed}:{actor.id}:{match_id}:{n}:{distance}".encode()
+        private = getattr(w, "_private_rng_key", None)
+        digest = hmac.digest(private, key, "sha256") if private is not None else sha256(key).digest()
+        u = int.from_bytes(digest[:4], "big") / (2**32-1)
+        angle = tau * int.from_bytes(digest[4:8], "big") / (2**32-1)
+        skill = .65*actor.progression.precision + .35*actor.progression.focus
+        bonus = min(.44, .12*log2(1+skill/25))
+        radius = sqrt(u) * {20:1.02, 40:1.37, 60:1.78}[distance] * (1-bonus)
+        points = max(0, 5-int(radius*5)) * (distance//20)
+        shot = {"distance": distance, "points": points, "x": round(radius*cos(angle),4),
+                "y": round(radius*sin(angle),4)}
+        return shot
+
+    def match_for(self, actor_id):
+        return next((match for match in self.world.state.archery_matches.values()
+                     if actor_id in match["players"]), None)
+
+    def _match_ready(self, actor):
+        self.local(actor)
+        w = self.world
+        if actor.id in w.state.pending_races or w.state.archery.get(actor.id, {}).get("active"):
+            raise ActionError("Finish your current race or solo archery round first")
+
+    def create_archery_match(self, actor_id):
+        w = self.world
+        actor = w._actor(actor_id)
+        self._match_ready(actor)
+        if self.match_for(actor_id):
+            raise ActionError("You already have an archery match")
+        match_id = len(w.events)+1
+        w.state.archery_matches[match_id] = {"id":match_id, "city":actor.city,
+            "players":[actor_id], "shots":{actor_id:[]}, "turn_number":0}
+        w._emit("archery_match_created", actor_id, match_id)
+        return {"match_id":match_id}
+
+    def join_archery_match(self, actor_id, match_id):
+        w = self.world
+        actor = w._actor(actor_id)
+        self._match_ready(actor)
+        if self.match_for(actor_id):
+            raise ActionError("You already have an archery match")
+        match = w.state.archery_matches.get(match_id) if type(match_id) is int else None
+        if not match or len(match["players"]) != 1 or match["city"] != actor.city:
+            raise ActionError("That match is not available in this city's Arena")
+        host = w._actor(match["players"][0])
+        self._match_ready(host)
+        if host.city != actor.city:
+            raise ActionError("The host has left this city")
+        match["players"].append(actor_id)
+        match["shots"][actor_id] = []
+        w._emit("archery_match_joined", actor_id, match_id)
+        return {"match_id":match_id}
+
+    def _active_match(self, actor_id, match_id):
+        match = self.match_for(actor_id)
+        if type(match_id) is not int or not match or match["id"] != match_id:
+            raise ActionError("You are not part of that archery match")
+        return match
+
+    @staticmethod
+    def match_score(match, actor_id):
+        return sum(shot["points"] for shot in match["shots"][actor_id])
+
+    def shoot_archery_match(self, actor_id, match_id, turn_number, distance):
+        w = self.world
+        actor = w._actor(actor_id)
+        self._match_ready(actor)
+        match = self._active_match(actor_id, match_id)
+        if actor.city != match["city"]:
+            raise ActionError("Return to the Arena where the match began")
+        if len(match["players"]) != 2:
+            raise ActionError("Wait for another archer to join")
+        if (type(turn_number) is not int or turn_number != match["turn_number"]
+                or match["players"][turn_number % 2] != actor_id):
+            raise ActionError("It is not your turn")
+        if type(distance) is not int or distance not in (20,40,60):
+            raise ActionError("Choose a 20, 40 or 60 yard target")
+        shots = match["shots"][actor_id]
+        shot = self.archery_shot(actor, match_id, len(shots), distance, "archery-match")
+        shots.append(shot)
+        match["turn_number"] += 1
+        if match["turn_number"] == 10:
+            first, second = match["players"]
+            a,b = self.match_score(match,first),self.match_score(match,second)
+            self._finish_match(match, first if a>b else second if b>a else None, "completed")
+        return {**shot, "score":self.match_score(match,actor_id), "arrows_remaining":5-len(shots)}
+
+    def _finish_match(self, match, winner, reason):
+        w = self.world
+        result = {**match, "winner":winner, "reason":reason}
+        for aid in match["players"]:
+            opponent = next(p for p in match["players"] if p != aid)
+            w.state.archery_match_results[aid] = result
+            outcome = "draw" if winner is None else "won" if winner == aid else "lost"
+            w._emit("archery_match_finished", aid, match["id"],
+                    self.match_score(match,aid), self.match_score(match,opponent), outcome, reason)
+        del w.state.archery_matches[match["id"]]
+
+    def leave_archery_match(self, actor_id, match_id):
+        w = self.world
+        match = self._active_match(actor_id, match_id)
+        if len(match["players"]) == 1:
+            del w.state.archery_matches[match_id]
+            w._emit("archery_match_cancelled", actor_id, match_id)
+        else:
+            self._finish_match(match, next(p for p in match["players"] if p != actor_id), "forfeit")
+        return {"match_id":match_id}
+
+    def multiplayer_archery_view(self, actor_id, names=None):
+        w = self.world
+        actor = w._actor(actor_id)
+        names = names or {}
+        def projected(match):
+            if not match:
+                return None
+            players = match["players"]
+            return {**match, "names":{p:names.get(p,p) for p in players},
+                    "scores":{p:self.match_score(match,p) for p in players}}
+        waiting = []
+        if not self.match_for(actor_id) and actor.destination is None and actor.wilderness_hex is None:
+            for match in w.state.archery_matches.values():
+                if len(match["players"]) != 1 or match["city"] != actor.city:
+                    continue
+                host = w._actor(match["players"][0])
+                try:
+                    self._match_ready(host)
+                except ActionError:
+                    continue
+                if host.city == actor.city:
+                    waiting.append({"id":match["id"],"host":names.get(host.id,host.id)})
+        return {"waiting":waiting, "match":projected(self.match_for(actor_id)),
+                "last":projected(w.state.archery_match_results.get(actor_id))}
+
+    def view(self, actor_id, names=None):
+        from .track import (HORSES, HORSE_ATTRIBUTES, COURSES, horse_attributes, riding_level, long_course)
         w = self.world
         actor = w._actor(actor_id)
         active = w.state.gauntlets.get(actor_id)
@@ -309,12 +439,13 @@ class ArenaSystem:
                             "owned": breed in w.state.horses.get(actor_id, []), "sale_price": spec["price"]//2,
                             "attributes": horse_attributes(w, actor_id, breed),
                             "xp": w.state.horse_xp.get((actor_id, breed), 0)} for breed, spec in HORSES.items()],
-                "attributes": list(HORSE_ATTRIBUTES), "courses": [{"id": key, **{k:v for k,v in spec.items() if k not in ("weights","surface")}}
+                "attributes": list(HORSE_ATTRIBUTES), "courses": [{"id": key, **{k:v for k,v in long_course(spec).items() if k not in ("weights","surface","pace_furlongs","split_count")}}
                                                                    for key,spec in COURSES.items()],
                 "riding_xp": xp, "riding_level": riding_level(xp), "race_cost": 0,
                 "entry_fee": 0, "purses": [0,0,0],
                 "active_horse": w.track_system.active_horse(actor_id), "pending_race": pending,
                 "archery": w.state.archery.get(actor_id, {}),
+                "archery_multiplayer": self.multiplayer_archery_view(actor_id,names),
                 "cooldown_remaining": 0,
                 "last_result": w.state.race_results.get(actor_id),
                 "gauntlet": {"opponents": [{"stage": i+1, "name": spec.enemy, "purse": spec.reward}
@@ -324,7 +455,7 @@ class ArenaSystem:
                              "cooldown_remaining": max(0, self.cooldown_until(actor_id)-w.minute),
                              "available": (w.state.combat_attributes_v2 and actor.progression.combat_allocated
                                            and not actor.destination and actor.wilderness_hex is None
-                                           and actor.hp>0 and actor.defeated_until is None and not active and actor_id not in w.state.pending_races
+                                           and actor.hp>0 and actor.defeated_until is None and not active and actor_id not in w.state.pending_races and not self.match_for(actor_id)
                                            and actor_id not in w.state.caravan_escorts and actor_id not in w.state.caravan_raid_orders
                                            and not any(actor_id in (d.attacker_id,d.defender_id,*d.assistants) for d in w.state.duels.values())
                                            and w.cities[actor.city].gold >= GAUNTLET_PURSE)}}

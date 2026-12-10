@@ -36,6 +36,8 @@ class WorldState:
     pending_races: dict[str, dict] = field(default_factory=dict)
     race_history: dict[tuple[str, int], dict] = field(default_factory=dict)
     archery: dict[str, dict] = field(default_factory=dict)
+    archery_matches: dict[int, dict] = field(default_factory=dict)
+    archery_match_results: dict[str, dict] = field(default_factory=dict)
     horse_training: dict[tuple[str, str], dict[str, int]] = field(default_factory=dict)
     horse_xp: dict[tuple[str, str], int] = field(default_factory=dict)
     gauntlets: dict[str, dict] = field(default_factory=dict)

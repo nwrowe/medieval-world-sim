@@ -175,11 +175,11 @@ class ClockAndRandomnessTests(unittest.TestCase):
             columns = {row[1] for row in game.db.execute(
                 "PRAGMA table_info(world_journal)")}
             self.assertNotIn("secure_roll", columns)
-            from medieval_world_sim.systems.track import pace_splits, COURSES, BREED_ATTRIBUTES
+            from medieval_world_sim.systems.track import pace_splits, COURSES, BREED_ATTRIBUTES, long_course
             seed = f"arena:42:{actor}:moor_pony:{race['course']}:0:0".encode()
-            expected = pace_splits(BREED_ATTRIBUTES["moor_pony"], COURSES[race["course"]],
+            expected = pace_splits(BREED_ATTRIBUTES["moor_pony"], long_course(COURSES[race["course"]]),
                                    race["condition"], 0, 0, 0, seed, game._rng_key, 0)
-            self.assertEqual(next(e for e in race["standings"] if e["id"]=="player")["splits_ms"], [2*ms for ms in expected])
+            self.assertEqual(next(e for e in race["standings"] if e["id"]=="player")["splits_ms"], expected)
             game.action(actor, "unlock_magic",
                         {"node_id": "enchantment.etch_rune"}, "learn")
             magic = game.action(actor, "practice_magic",

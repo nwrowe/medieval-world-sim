@@ -339,6 +339,23 @@ def validate_world(world: WorldEngine) -> None:
                     or (key == "active") != (len(shots) < 5)
                     or run["score"] != sum(s["points"] for s in shots)):
                 raise AssertionError("Invalid archery result")
+    participants = set()
+    for match_id, match in world.state.archery_matches.items():
+        players = match["players"]
+        turn = match["turn_number"]
+        if (match_id != match["id"] or match["city"] not in world.cities
+                or len(players) not in (1,2) or len(set(players)) != len(players)
+                or any(p not in world.actors or world.actors[p].kind != "human" for p in players)
+                or participants.intersection(players) or set(match["shots"]) != set(players)
+                or not 0 <= turn < 10 or (len(players)==1 and turn!=0)
+                or any(len(match["shots"][p]) != (turn+1-i)//2 for i,p in enumerate(players))):
+            raise AssertionError("Invalid active archery match")
+        participants.update(players)
+    for aid, match in world.state.archery_match_results.items():
+        if (aid not in match["players"] or len(match["players"]) != 2
+                or match["winner"] not in (*match["players"], None)
+                or match["reason"] not in ("completed","forfeit")):
+            raise AssertionError("Invalid archery match result")
     for aid, breed in world.state.active_racehorses.items():
         if aid not in world.actors or breed not in world.state.horses.get(aid, []):
             raise AssertionError("Invalid active horse")

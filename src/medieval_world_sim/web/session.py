@@ -80,6 +80,7 @@ class GameSession:
         self._training_060_after = 0
         self._arena_daily_after = 0
         self._racing_v2_after = 0
+        self._long_races_after = 0
         self._combat_entry_stamina_after = 0
         self.event_times: dict[int, str] = {}
         if self.save_path.exists():
@@ -150,6 +151,7 @@ class GameSession:
             "training_060_after": self._training_060_after,
             "arena_daily_after": self._arena_daily_after,
             "arena_racing_v2_after": self._racing_v2_after,
+            "arena_long_races_after": self._long_races_after,
             "combat_entry_stamina_after": self._combat_entry_stamina_after,
             "records": self.records,
         }
@@ -241,7 +243,11 @@ class GameSession:
             self._racing_v2_after = data.get("arena_racing_v2_after",len(data["records"]))
             if type(self._racing_v2_after) is not int or not 0 <= self._racing_v2_after <= len(data["records"]):
                 raise ValueError("Invalid racing rules cutover")
+            self._long_races_after = data.get("arena_long_races_after", len(data["records"]))
+            if type(self._long_races_after) is not int or not 0 <= self._long_races_after <= len(data["records"]):
+                raise ValueError("Invalid long race rules cutover")
             for i, record in enumerate(data["records"]):
+                self.world.track_system.legacy_scheduled_distance = i < self._long_races_after
                 self.world.track_system.legacy_rules = i < self._racing_v2_after
                 self.world.city_contracts.legacy_rules = i < self._racing_v2_after
                 self.world.combat.legacy_swing_stamina = i < self._combat_entry_stamina_after
@@ -260,6 +266,7 @@ class GameSession:
             activate_attributes(self.world, pending_hero=self._attributes_at_start)
             self.world.combat.legacy_swing_stamina = False
             self.world.track_system.legacy_rules = False
+            self.world.track_system.legacy_scheduled_distance = False
             self.world.city_contracts.legacy_rules = False
             self.world.arena_system.legacy_rules = False
             self.world.legacy_combat_training = False

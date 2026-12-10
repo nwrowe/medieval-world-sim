@@ -1,7 +1,7 @@
 /* Pure view-module checks; no DOM, network or browser globals required. */
 import assert from "node:assert/strict";
 import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome, gauntletDecisionMarkup } from "../src/medieval_world_sim/web/static/community-views.mjs";
-import { createCityViews, trainingFeedback, meadFeedback, raceFrame, paintRaceFrame } from "../src/medieval_world_sim/web/static/city-views.mjs";
+import { createCityViews, trainingFeedback, meadFeedback, raceFrame, paintRaceFrame, raceGeometry, raceCompletionMessage } from "../src/medieval_world_sim/web/static/city-views.mjs";
 import { groupCombatChronicle, groupChronicle } from "../src/medieval_world_sim/web/static/chronicle-views.mjs";
 import { createCharacterViews } from "../src/medieval_world_sim/web/static/character-views.mjs";
 import { createWorldViews } from "../src/medieval_world_sim/web/static/world-views.mjs";
@@ -461,17 +461,41 @@ state.arena.archery={active:{score:2,shots:[{distance:20,points:2,x:.2,y:.3}]}};
 assert.match(archeryCity.renderTrack(), /Arrows remaining: 4/);
 assert.match(archeryCity.renderTrack(), /60 yd · 15 max points/);
 assert.match(archeryCity.renderTrack(), /Arrow 1 · 20 yards/);
+const multiplayerArcheryCity=createCityViews({...helpers,getState:()=>state,getArenaSection:()=>"archery",getArcherySection:()=>"multiplayer"});
+state.arena.archery={};
+state.arena.archery_multiplayer={waiting:[{id:7,host:"Bob"}],match:null,last:null};
+assert.match(multiplayerArcheryCity.renderTrack(),/Two-player matchmaking/);
+assert.match(multiplayerArcheryCity.renderTrack(),/Bob/);
+assert.match(multiplayerArcheryCity.renderTrack(),/data-ui="archery-match-join" data-match="7"/);
+const alice=state.actor_id,bob="player:bob";
+state.arena.archery_multiplayer.match={id:8,players:[alice],names:{[alice]:"Alice"},scores:{[alice]:0},shots:{[alice]:[]},turn_number:0};
+assert.match(multiplayerArcheryCity.renderTrack(),/Waiting for an opponent/);
+assert.match(multiplayerArcheryCity.renderTrack(),/Cancel match/);
+state.arena.archery_multiplayer.match={id:8,players:[alice,bob],names:{[alice]:"Alice",[bob]:"Bob"},scores:{[alice]:0,[bob]:0},shots:{[alice]:[],[bob]:[]},turn_number:0};
+assert.match(multiplayerArcheryCity.renderTrack(),/Your turn/);
+assert.match(multiplayerArcheryCity.renderTrack(),/data-ui="archery-match-shoot" data-match="8" data-turn="0"/);
+state.arena.archery_multiplayer.match.turn_number=1;
+state.arena.archery_multiplayer.match.shots[alice]=[{distance:20,points:3,x:.2,y:.4}];
+state.arena.archery_multiplayer.match.scores[alice]=3;
+assert.match(multiplayerArcheryCity.renderTrack(),/Waiting for Bob/);
+assert.match(multiplayerArcheryCity.renderTrack(),/3 points · 1\/5 arrows/);
+state.arena.archery_multiplayer.last={...state.arena.archery_multiplayer.match,winner:alice,reason:"forfeit"};
+state.arena.archery_multiplayer.match=null;
+assert.match(multiplayerArcheryCity.renderTrack(),/You won! · Forfeit/);
 assert.match(city.renderStables(), /Your current horses/);
 assert.match(city.renderStables(), /Horses for sale at this location/);
 assert.match(city.renderStables(), /data-ui="horse-sell"/);
 // Each track's SVG path has the same measured length for every lane,
 // distinct staggered starts, a shared finish line, and real-time duration.
 for (const [id, furlongs, oval_furlongs, straight_fraction, stretch_m] of [
-  ["meadowring",9,9,.49,348.7], ["crownfield",10,8,.53,376.4],
-  ["flintcourse",9.5,8,.46,351.1], ["longreach",12,12,.47,334.4]
+  ["meadowring",18,9,.49,348.7], ["crownfield",20,8,.53,376.4],
+  ["flintcourse",19,8,.46,351.1], ["longreach",24,12,.47,334.4]
 ]) {
   const standings = Array.from({length:6},(_,i)=>({id:i?"rival-"+i:"player",name:"Horse "+i,time_ms:120000+i*1000,splits_ms:[60000+i*500,60000+i*500]}));
   state={...state,arena:{...state.arena,last_result:{name:id,course:id,furlongs,oval_furlongs,straight_fraction,stretch_m,standings,breed:"moor_pony",race_id:1,placing:1,prize:30,xp:5,condition:"Fast"}}};
+  assert.doesNotMatch(city.renderTrack(), /data-race-presentation|Latest race/);
+  const pending={...state.arena.last_result,start_at:Date.now()+60000,finish_at:Date.now()+200000};
+  state={...state,arena:{...state.arena,pending_race:pending}};
   const markup=city.renderTrack();
   const paths=[...markup.matchAll(/<path data-race-path="[^"]+" d="([^"]+)"/g)];
   assert.equal(paths.length,6);
@@ -492,16 +516,31 @@ for (const [id, furlongs, oval_furlongs, straight_fraction, stretch_m] of [
   assert.ok(Math.max(...measurements.map(p=>p.length))-Math.min(...measurements.map(p=>p.length))<.001);
   assert.ok(Math.max(...measurements.map(p=>p.end[0]))-Math.min(...measurements.map(p=>p.end[0]))<.001);
   assert.equal(new Set(measurements.map(p=>p.start[0])).size,6);
+  const geom=raceGeometry(pending);
+  assert.ok(measurements.every(p=>Math.abs(p.length-geom.distance*geom.scale)<.001));
+  assert.ok(Math.abs(geom.station(0,1)-geom.station(5,1))<1e-8);
+  assert.ok(geom.station(5,.2)>geom.station(0,.2));
+  // Stagger shifts the visible leader forward even though it has traveled
+  // slightly less distance. Rank must track the same position as the map.
+  const comparable={...pending,standings:[
+    {id:"player",name:"P",time_ms:100000,splits_ms:[100000]},
+    {id:"rival-0",name:"R",time_ms:100100,splits_ms:[100100]}]};
+  const frame=raceFrame(comparable,20000);
+  assert.equal(frame[0].id,"rival-0");
+  assert.ok(frame[0].progress<frame[1].progress);
+  assert.ok(frame[0].station>frame[1].station);
+  assert.equal(raceFrame(comparable,100001)[0].id,"player");
+  assert.match(markup,/data-race-marker="player"[^>]*scale\(1.12\)/);
+  assert.match(markup,/data-race-marker="rival-1"[^>]*scale\(0\.8\)/);
   assert.match(markup,/Alice \(Horse 0\)/);
   assert.doesNotMatch(markup,/arena-race-legend|Replace race|Replay race/);
-  const pending={...state.arena.last_result,start_at:Date.now()+60000,finish_at:Date.now()+200000};
-  state={...state,arena:{...state.arena,pending_race:pending}};
   const pre=city.renderTrack();
   assert.match(pre,/Race starts in/);
   assert.match(pre,/0.0%/);
   assert.doesNotMatch(pre,/120.00s/);
   state.arena.pending_race=null;
 }
+assert.match(raceCompletionMessage({name:"Crownfield",placing:2,standings:Array(6)}),/Crownfield race and finished 2nd of 6/);
 const race = {standings:[{id:"player",time_ms:100,splits_ms:[70,30]}, {id:"rival-0",time_ms:120,splits_ms:[30,90]}]};
 assert.equal(raceFrame(race,35)[0].id,"rival-0");
 assert.equal(raceFrame(race,101)[0].id,"player");

@@ -13,10 +13,10 @@ per-segment RNG prevent outcomes from being certain.
 
 | Course | Race distance | Oval circumference | Inspiration |
 |---|---:|---:|---|
-| Meadowring | 9f | 9f | Saratoga main dirt oval |
-| Crownfield | 10f | 8f | Churchill Downs / Derby |
-| Flintcourse | 9.5f | 8f | Pimlico / Preakness |
-| Longreach | 12f | 12f | Historic Belmont Park |
+| Meadowring | 18f | 9f | Saratoga main dirt oval |
+| Crownfield | 20f | 8f | Churchill Downs / Derby |
+| Flintcourse | 19f | 8f | Pimlico / Preakness |
+| Longreach | 24f | 12f | Historic Belmont Park |
 
 Sources: [NYRA media guide](https://assetsv2.nyra.com/filer_public/a4/3c/a43c3ce4-9409-43f1-8cb0-dcaa90f40643/mediaguide2025_web.pdf),
 [Churchill Downs media guide](https://www.kentuckyderby.com/wp-content/uploads/sites/2/2025/04/MKTG-1851_2025-Media-Guide_Phase-1_v1.2_pages_compressed_compressed-1.pdf),
@@ -39,10 +39,13 @@ horse is sold, the first remaining horse becomes active.
 Entry is free (no gold or stamina), with no purse or extra cooldown. One race
 may be underway per player. The race starts 60 real seconds after entry.
 Every lane starts its race distance before a common finish, compensating for
-the larger radius of outer lanes. The server generates equal-distance splits;
-the displayed race uses double the previous elapsed times. The markers and
-live standings share interpolated progress; times replace percentages only
-as each contestant finishes. No placing or XP appears in the Chronicle until
+the larger radius of outer lanes, including races spanning multiple laps.
+Races now cover twice the original distance at the original simulated pace.
+The server generates equal-distance splits; the markers and live standings
+use the same lap-aware track positions, with progress percentages showing
+distance covered. Finish times replace percentages as each contestant finishes.
+The racing landing page shows the active horse and rider level, not an old
+track. A completion notification displays course and place. No placing or XP appears in the Chronicle until
 the final racer finishes; experience is then awarded exactly once using a
 durable trusted-clock record. Completed races can be replayed from Chronicle.
 Previous paid race commands are replay-only. Custom races with other players
@@ -55,6 +58,15 @@ Concentric rings award up to 5, 10, or 15 points respectively. Longer targets
 are harder to hit; Precision and Focus reduce shot spread. The authoritative
 server rolls each shot, stores last and personal-best results, and records
 completed scores in the Chronicle. No gold or stamina cost, no monetary reward.
+
+Two-player archery uses a city-local matchmaking lobby: create an open game
+or join one hosted by another connected player. The host shoots first and
+players alternate five arrows each with the same target options as solo play.
+The server verifies turns and scores, and the higher total wins (equal totals
+are draws). The scoreboard and most recent shot update for both players.
+Hosts may cancel waiting games; leaving an active match forfeits it. Matches
+and the latest result persist across reconnects and server restarts. There is
+no entry cost or monetary reward.
 
 ## The Gauntlet
 

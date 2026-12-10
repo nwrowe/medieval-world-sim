@@ -583,7 +583,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
             "used_today": w.state.church_healed_day.get(actor_id) == now // 1440},
         "tavern": w.tavern_system.view(actor_id),
         "bounties": w.encounters.view(actor_id),
-        "arena": w.arena_system.view(actor_id),
+        "arena": w.arena_system.view(actor_id, human_names),
         "track": {"horses": [
             {"id": breed, "name": spec["name"], "price": spec["price"],
              "speed": spec["speed"], "stamina": spec["stamina"],
