@@ -116,8 +116,6 @@ class JourneyTests(unittest.TestCase):
         a.magic.school_xp["restoration"] = 80
         grow_mana_capacity(a)
         a.magic.mana = a.magic.max_mana
-        a.magic.insight_earned = 1
-        a.magic.insight = 1
         a.hp = a.max_hp - 10
         quote = self.option()
         w.explore_hex("hero",quote["x"],quote["y"])

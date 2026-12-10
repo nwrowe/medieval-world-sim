@@ -16,7 +16,7 @@ These are not quests and do not imply an autonomous live-world event system.
 | Lineage | Starting work aptitude | Physical combat | Unique level-3 trait |
 | --- | --- | --- | --- |
 | Human | +1 Manual, +1 Intelligence, +1 Endurance | baseline | Versatility: +1 XP for civic noncombat assignments |
-| Elf | +2 Intelligence | +1 Defense | Arcane Insight: +1 XP per spell practice (subject to training ceiling) |
+| Elf | +2 Intelligence | +1 Defense | Arcane Aptitude: +1 XP per spell practice (subject to training ceiling) |
 | Dwarf | +2 Manual | +1 Defense | Stoneguard: +1 further physical Defense |
 | Orc | +2 Endurance | +1 Attack | Battle Fury: +1 further physical Attack |
 

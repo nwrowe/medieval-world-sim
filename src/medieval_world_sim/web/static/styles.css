@@ -439,9 +439,6 @@ h1, h2, h3, .brand, .hero-title { font-family: Georgia, "Times New Roman", serif
 .school-banner small { color:#9db8ca; font-size:9px; letter-spacing:.16em; }
 .school-banner h3 { font:500 26px Georgia,serif; margin:5px 0 7px; }
 .school-banner p { font-size:12px; color:#c5d7dd; margin:0; line-height:1.6; }
-.insight-badge { background:#3c5262; color:#e6d4a3; border-radius:99px; padding:10px 15px;
-  font-weight:750; font-size:12px; white-space:nowrap;
-}
 .tier-track { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; margin-bottom:20px; }
 .tier-box { background:#f7f6ee; border:1px solid #d5d9d0; border-radius:11px; padding:13px; }
 .tier-box.active { background:#e6eee9; border-color:#779c91; }
@@ -570,11 +567,10 @@ h1, h2, h3, .brand, .hero-title { font-family: Georgia, "Times New Roman", serif
 .magic-context>div:first-child { display:flex; align-items:baseline; flex-wrap:wrap; gap:10px; }
 .magic-context strong { font:600 24px Georgia,serif; color:#314d3d; }
 .magic-context span { color:#78867b; font-size:12px; }
-.magic-context-stat { border:1px solid #d4c49a; background:#faf4e4; color:#8a6d3a; padding:7px 12px; border-radius:9px; font-weight:750; font-size:12px; }
 .magic-flow { color:#627466; font-size:11px; display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:17px; }
 .magic-flow>span:nth-child(even) { color:#b9a369; font-size:17px; }
 .magic-flow small { color:#a4835d; }
-.magic-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(215px,255px); gap:17px; align-items:start; }
+.magic-layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:17px; align-items:start; }
 .magic-progression { display:flex; flex-direction:column; gap:13px; min-width:0; }
 .spell-tier-block { border:1px solid #d2dace; background:#fafaf5; border-radius:11px; overflow:hidden; }
 .spell-tier-heading { display:flex; align-items:center; gap:10px; padding:10px 14px; background:#edf1e9; color:#536d5e; font-size:12px; font-weight:650; }
@@ -593,7 +589,11 @@ h1, h2, h3, .brand, .hero-title { font-family: Georgia, "Times New Roman", serif
 .spell-status { color:#987c4b; font-weight:700; }
 .spell-status.learned { color:#437e58; }
 .spell-action .button { min-width:95px; font-size:11px; padding:8px 9px; }
+.magic-specialization { padding:0 15px 15px; }
 .magic-specialization .panel { padding:17px; }
+.magic-practice { min-width:0; }
+.magic-practice .practice-report { margin:0; }
+.spell-summary { margin:0 0 5px; font-size:12px; line-height:1.5; color:var(--muted); }
 .magic-specialization .panel-head h3 { font-size:18px; }
 .attune-option { display:flex; align-items:center; gap:9px; border-top:1px solid #e3e5dc; padding:12px 0; cursor:pointer; font-size:12px; color:#345548; }
 .attune-option input { accent-color:#47765b; width:17px; height:17px; }

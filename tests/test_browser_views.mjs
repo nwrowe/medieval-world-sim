@@ -24,7 +24,7 @@ let state = {
   player: {
     hp: 24, max_hp: 24, defeated_until: null, city: "crownreach",
     destination: null, ready_minute: 0, inventory: {}, gold: 240,
-    mana: 100, insight: 0, school_xp: { restoration: 0 }, attuned_paths: [],
+    mana: 100, school_xp: { restoration: 0 }, attuned_paths: [],
   },
 };
 const views = createWorldViews({

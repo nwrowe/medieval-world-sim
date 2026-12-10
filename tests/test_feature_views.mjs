@@ -4,7 +4,7 @@ import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTim
 import { createCityViews, trainingFeedback, meadFeedback, raceFrame, paintRaceFrame, raceGeometry, raceCompletionMessage } from "../src/medieval_world_sim/web/static/city-views.mjs";
 import { groupCombatChronicle, groupChronicle } from "../src/medieval_world_sim/web/static/chronicle-views.mjs";
 import { createCharacterViews } from "../src/medieval_world_sim/web/static/character-views.mjs";
-import { createWorldViews } from "../src/medieval_world_sim/web/static/world-views.mjs";
+import { createWorldViews, learnedSpellMessage } from "../src/medieval_world_sim/web/static/world-views.mjs";
 
 let query = "", scope = "players", selected = "player:bob", travelIntent = null;
 let state = {
@@ -199,7 +199,14 @@ state = { ...state, duel: {
   impacts:[{id:"swing1",target:"player:bob",outcome:"hit",region:"left_arm",damage:4}],
   opponent_max_hp: 24, log: ["Alice strikes"], round: 1, max_rounds: 10
 } };
+const spellsForCombat = [
+  {node_id:"restoration.soothe_wounds", title:"Soothe Wounds", tier:1, unlocked:true, active:true, mastered:true, castable:true, mana_cost:8},
+  {node_id:"warding.minor_shield", title:"Minor Shield", tier:1, unlocked:true, active:true, mastered:false, castable:false, mana_cost:8}
+];
+state.magic_nodes=spellsForCombat;
 const inCombat = battleViews.renderDuel();
+assert.match(inCombat, /data-ui="duel-cast" data-node="restoration.soothe_wounds"/);
+assert.doesNotMatch(inCombat, /data-ui="duel-cast" data-node="warding.minor_shield"/);
 assert.match(inCombat, /24 \/ 24 HP/);
 assert.match(inCombat, /8 \/ 10 mana/);
 assert.doesNotMatch(inCombat, /24 \/ 24 HP · [^<]*stamina/);
@@ -249,6 +256,9 @@ assert.ok(completed.indexOf("<h4>Round 1") < completed.indexOf("<h4>Round 2"));
 assert.doesNotMatch(completed, /0 combat XP/);
 delete state.duel.report_log;
 const caravanCombat = battleViews.renderDuel();
+assert.match(caravanCombat, /data-ui="duel-cast" data-node="restoration.soothe_wounds"/);
+assert.doesNotMatch(caravanCombat, /data-ui="duel-cast" data-node="warding.minor_shield"/);
+state.magic_nodes=[];
 assert.match(caravanCombat, /id="caravan-raid-target"/);
 assert.match(caravanCombat, /<option value="guard-1" selected>/);
 assert.match(caravanCombat, /<option value="guard-2">/);
@@ -583,7 +593,7 @@ state = { ...state, name: "Alice", net_worth_estimate: 200,
   equipment_catalog: [], player: { ...state.player,
     max_stamina: 100, max_mana: 100, cargo: 0, cargo_limit: 12,
     stored_here: {}, storage_cities: {}, consumables: [], cooldowns: {},
-    school_xp: { restoration: 0 }, insight: 0, level: 1, level_xp: 0,
+    school_xp: { restoration: 0 }, level: 1, level_xp: 0,
     combat_xp: 0, strength: 1, defense: 1,
     work: { ...state.player.work, experience: {} } } };
 let equipmentCategory = "all";
@@ -667,9 +677,9 @@ const world = createWorldViews({
 });
 const novice = {
   node_id: "restoration.soothe_wounds", title: "Soothe wounds",
-  school: "restoration", tier: 1, role: "healing",
+  school: "restoration", tier: 1, role: "healing", description: "Mend minor injuries.",
   prerequisites: [], school_xp: 80, required_xp: 0,
-  insight_cost: 0, mana_cost: 8, unlocked: true,
+  mana_cost: 8, unlocked: true,
   eligible: false, active: true, mastered: true,
   can_practice: false, castable: true
 };
@@ -718,12 +728,27 @@ state = { ...state, magic_nodes: [
     school_xp: 30, castable: false },
   { ...novice, node_id: "restoration.field_healing", title: "Field Healing",
     tier: 2, unlocked: false, active: false, mastered: false,
-    eligible: false, insight_cost: 1, required_xp: 30,
+    eligible: false, required_xp: 30,
     prerequisites: ["restoration.soothe_wounds"] }
 ] };
-assert.match(world.renderMagic(), /Master previous tier to 100\/100/);
+assert.doesNotMatch(world.renderMagic(), /Field Healing|Tier 2|Specializations|Insight/);
+assert.match(world.renderMagic(), /Mend minor injuries/);
+state = {...state, player:{...state.player,school_xp:{restoration:80}},
+  magic_nodes:[novice, {...state.magic_nodes[1],eligible:true}]};
+assert.match(world.renderMagic(), /Field Healing/);
+assert.match(world.renderMagic(), /Begin study/);
+assert.doesNotMatch(world.renderMagic(), /Specializations|Tier 3/);
+const applied={...state.magic_nodes[1],unlocked:true,active:true,mastered:true,castable:true};
+const specialist={...applied,node_id:"restoration.revival",title:"Revival Arts",tier:3,eligible:true,unlocked:false,active:false,mastered:false,castable:false,prerequisites:[applied.node_id]};
+const advanced={...specialist,node_id:"restoration.master_healer",title:"Master Healer",tier:4,prerequisites:[specialist.node_id]};
+state={...state,player:{...state.player,school_xp:{restoration:180}},magic_nodes:[novice,applied,specialist,advanced]};
+let tierThree=world.renderMagic();
+assert.match(tierThree,/Tier 3[\s\S]*Revival Arts[\s\S]*magic-specialization[\s\S]*<aside class="magic-practice"/);
+assert.doesNotMatch(tierThree,/Master Healer|Tier 4/);
+assert.equal(learnedSpellMessage([novice.node_id],[novice]),"You have learned Soothe wounds!");
+assert.equal(learnedSpellMessage([],[novice]),"");
 assert.doesNotMatch(world.renderMagic(), /XP needed/);
-state = { ...state, minute: 0, magic_nodes: [{
+state = { ...state, minute: 0, player:{...state.player,school_xp:{restoration:30}}, magic_nodes: [{
   ...novice, mastered: false, can_practice: true,
   practice_ready_minute: 120, school_xp: 30
 }] };
@@ -752,8 +777,8 @@ state = { ...state, magic_nodes: [
   { ...novice, unlocked: true, active: true, castable: false, mastered: false }
 ] };
 const studying = character.renderCharacter();
-assert.match(studying, /Reach 100\/100 to cast/);
-assert.match(studying, /data-ui="field-cast" data-node="restoration.soothe_wounds" disabled/);
+assert.match(studying, /You have not learned any spells yet/);
+assert.doesNotMatch(studying, /data-ui="field-cast" data-node="restoration.soothe_wounds"/);
 state = { ...state, magic_nodes: [{ ...novice, castable: true }] };
 state = { ...state, player: { ...state.player, mana: 0 } };
 homeMagic = character.renderCharacter();
@@ -768,10 +793,11 @@ const practiceContext = createWorldViews({
   getLatestPractice: () => ({
     nodeId: "restoration.soothe_wounds", success: true,
     xp_gained: 1, mana_spent: 8, roll: 7, chance: 95,
-    insight_gained: 0
+    learned_spells: []
   })
 });
 const practiceResult = practiceContext.renderMagic();
+assert.match(practiceResult, /<aside class="magic-practice"><section class="practice-report"/);
 assert.match(practiceResult, /In the chapel infirmary/);
 assert.doesNotMatch(practiceResult, /practice-rewards|practice-note|\+1 XP|−8 mana|rolled \/|Practice has no wage/);
 console.log("Community, city, magic and storage view modules passed smoke tests");

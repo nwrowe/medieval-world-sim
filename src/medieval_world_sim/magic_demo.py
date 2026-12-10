@@ -14,7 +14,7 @@ def main() -> None:
         for node in world.magic_tree("apprentice", school):
             print(f"  Tier {node.tier} | {node.title} | "
                   f"{'available' if node.eligible else 'locked'} | "
-                  f"{node.insight_cost} Insight | {node.mana_cost} mana")
+                  f"{node.mana_cost} mana | {node.description}")
     apprentice = "restoration.soothe_wounds"
     world.execute("apprentice", "unlock_magic", {"node_id": apprentice}, "first-school")
     cast = world.execute("apprentice", "practice_magic", {"node_id": apprentice}, "first-practice")

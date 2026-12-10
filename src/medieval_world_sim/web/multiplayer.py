@@ -308,6 +308,15 @@ class MultiplayerGame:
         if count >= MAX_JOURNAL:
             raise ActionError("Development command journal is full")
 
+    @staticmethod
+    def _receipt_result(name, encoded):
+        result = json.loads(encoded)
+        if name == "practice_magic" and isinstance(result, dict):
+            # Old committed receipts are immutable; omit the retired currency
+            # from their public representation without changing replay.
+            result.pop("insight_gained", None)
+        return result
+
     def _existing_command(self, actor_id: str, request_id: str, kind: str,
                           action: str | None, payload: str):
         return self.db.execute(
@@ -471,7 +480,7 @@ class MultiplayerGame:
                 prev_kind, prev_action, prev_payload, prev_result = prior
                 if (prev_kind, prev_action, prev_payload) != (kind, name, payload):
                     raise ActionError("Request ID was reused with different parameters")
-                return json.loads(prev_result)
+                return self._receipt_result(name, prev_result)
         def perform():
             if actor_id not in self.names:
                 raise AuthError("Unknown player account")
@@ -480,7 +489,7 @@ class MultiplayerGame:
                 prev_kind, prev_action, prev_payload, prev_result = existing
                 if (prev_kind, prev_action, prev_payload) != (kind, name, payload):
                     raise ActionError("Request ID was reused with different parameters")
-                return json.loads(prev_result)
+                return self._receipt_result(name, prev_result)
             self._count_journal()
             self._check_journal_budget(actor_id, name)
             prior_events = len(self.world.events)

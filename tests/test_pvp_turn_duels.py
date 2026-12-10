@@ -230,8 +230,6 @@ class MultiplayerDuelTests(unittest.TestCase):
         magic.school_xp["warding"] = 80
         from medieval_world_sim.systems.magic import grow_mana_capacity
         grow_mana_capacity(self.game.world.actors[self.alice])
-        magic.insight_earned = 1
-        magic.insight = 1
         self.game.world.actors[self.alice].stamina = 20
         self.begin()
         before = self.game.snapshot(self.alice)

@@ -569,9 +569,9 @@ export function createCommunityViews(ctx) {
         esc(t.hp) + '/' + esc(t.max_hp) + ' HP</option>').join("");
       const targetRows = targets.map(t => '<div><strong>' + esc(t.name) + '</strong>' +
         progress(t.hp,t.max_hp) + '<span>' + esc(t.hp) + '/' + esc(t.max_hp) + ' HP</span></div>').join("");
-      const casts = (state.magic_nodes || []).filter(n => n.unlocked && n.active && n.tier > 0).map(n => {
+      const casts = (state.magic_nodes || []).filter(n => n.castable && n.tier > 0).map(n => {
         const cost = entryCost;
-        return button(n.title, 'data-ui="duel-cast" data-node="' + esc(n.node_id) + '"' +
+        return button(n.title, 'data-ui="duel-cast" data-node="' + esc(n.node_id) + '" title="' + esc(n.description || n.title) + '"' +
           disabled(blocked || p.mana < n.mana_cost || p.stamina < cost), "secondary");
       }).join("");
       return heading("", "Combat · " + duel.opponent_name, "") + combatTimer(duel) +
@@ -591,10 +591,10 @@ export function createCommunityViews(ctx) {
         panel("Defenders", "", '<div class="combat-defender-list">' + targetRows + '</div>') +
         '</div><div class="combat-round-chronicle">' + panel("Battle report", "", combatLog(duel, state)) + '</div></div>';
     }
-    const learned = state.magic_nodes.filter(n => n.unlocked && n.active && n.tier > 0);
+    const learned = state.magic_nodes.filter(n => n.castable && n.tier > 0);
     const casts = learned.map(n => {
       return button(n.title + ' · ' + n.mana_cost + ' mana',
-        'data-ui="duel-cast" data-node="' + esc(n.node_id) + '"' +
+        'data-ui="duel-cast" data-node="' + esc(n.node_id) + '" title="' + esc(n.description || n.title) + '"' +
         disabled(pending || p.mana < n.mana_cost ||
           !canPay), "secondary");
     }).join('');

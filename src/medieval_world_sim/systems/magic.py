@@ -11,7 +11,7 @@ import hmac
 
 from ..content.magic_tree import (
     NODES, ROOT_ID, SCHOOLS, MAX_ACTIVE_SPECIALIZATIONS,
-    ATTUNEMENT_COOLDOWN_MINUTES, INSIGHT_XP_INTERVAL,
+    ATTUNEMENT_COOLDOWN_MINUTES,
     PRACTICE_XP_CEILING, MAX_MANA, STARTING_MANA,
     MANA_PER_LEVEL, MAGIC_XP_PER_MANA, branch_for,
 )
@@ -28,7 +28,7 @@ class MagicNodeStatus:
     prerequisites: tuple[str, ...]
     school_xp: int
     required_xp: int
-    insight_cost: int
+    description: str
     mana_cost: int
     role: str
     unlocked: bool
@@ -50,7 +50,7 @@ class MagicPracticeResult:
     mana_spent: int
     xp_gained: int
     school_xp: int
-    insight_gained: int
+    learned_spells: tuple[str, ...] = ()
     level_xp_gained: int = 0
     levels_gained: int = 0
 
@@ -82,13 +82,15 @@ class MagicSystem:
             raise ActionError("Unknown magic node")
         return NODES[node_id]
 
+    @staticmethod
+    def _required_xp(node) -> int:
+        return 0 if node.tier <= 1 else PRACTICE_XP_CEILING[node.tier - 1]
+
     def _eligible(self, actor, node) -> bool:
         state = actor.magic
-        required_xp = (node.xp_required if node.tier <= 1 else
-                       PRACTICE_XP_CEILING[node.tier - 1])
+        required_xp = self._required_xp(node)
         return (node.id != ROOT_ID and node.id not in state.unlocked
                 and state.school_xp.get(node.school, 0) >= required_xp
-                and state.insight >= node.insight_cost
                 and all(pre in state.unlocked for pre in node.prerequisites))
 
     @staticmethod
@@ -129,10 +131,10 @@ class MagicSystem:
         return tuple(
             MagicNodeStatus(node.id, node.school, node.title, node.tier,
                             node.prerequisites, actor.magic.school_xp.get(node.school, 0),
-                            node.xp_required, node.insight_cost, node.mana_cost, node.role,
+                            self._required_xp(node), node.description, node.mana_cost, node.role,
                             node.id in actor.magic.unlocked, self._eligible(actor, node),
                             self._active(actor, node),
-                            self._mastered(actor, node) if node.tier > 0 else False,
+                            node.id in actor.magic.unlocked and self._mastered(actor, node) if node.tier > 0 else False,
                             node.tier > 0 and self._active(actor, node)
                             and not self._mastered(actor, node),
                             0, self._castable(actor, node))
@@ -144,11 +146,10 @@ class MagicSystem:
         self.world._at_city(actor)
         node = self._node(node_id)
         if not self._eligible(actor, node):
-            raise ActionError("Master the previous magic tier to 100/100 and meet prerequisites and Insight requirements")
-        actor.magic.insight -= node.insight_cost
+            raise ActionError("Master the previous magic tier to 100/100 and meet its prerequisites")
         actor.magic.unlocked.add(node.id)
         self.world._emit("magic_unlocked", actor.id, node.id, node.school,
-                         node.tier, node.insight_cost)
+                         node.tier)
 
     def attune(self, actor_id: str, paths: tuple[str, ...]) -> None:
         actor = self.world._actor(actor_id)
@@ -204,19 +205,22 @@ class MagicSystem:
                 max(0, ceiling - skill))
         state.school_xp[node.school] = skill + awarded
         grow_mana_capacity(actor)
-        earned_total = sum(state.school_xp.values()) // INSIGHT_XP_INTERVAL
-        gained = earned_total - state.insight_earned
-        state.insight_earned = earned_total
-        state.insight += gained
+        # A school shares XP between its branches. Report exactly the unlocked
+        # spells newly mastered by this particular practice, even if two
+        # specialist spells reach their shared threshold together.
+        learned = tuple(n.id for n in NODES.values()
+                        if n.school == node.school and n.tier > 0
+                        and n.id in state.unlocked
+                        and skill < PRACTICE_XP_CEILING[n.tier] <= state.school_xp[node.school])
         # At most half-rate character XP from low-risk school training.
         level_gain = max(1, awarded // 2) if awarded > 0 else 0
         levels = self.world.combat._award_level_xp(actor, level_gain)
         self.world._emit("magic_practiced", actor.id, node.id, node.school,
                          success, roll, chance, node.mana_cost,
-                         awarded, state.school_xp[node.school], gained)
+                         awarded, state.school_xp[node.school])
         return MagicPracticeResult(actor.id, node.id, success, roll, chance,
                                    node.mana_cost, awarded,
-                                   state.school_xp[node.school], gained,
+                                   state.school_xp[node.school], learned,
                                    level_gain, levels)
 
     @staticmethod
@@ -227,11 +231,9 @@ class MagicSystem:
                 or state.max_mana not in (earned_mana_capacity(actor), MAX_MANA)
                 or type(state.mana) is not int or not 0 <= state.mana <= state.max_mana
                 or type(state.attempts) is not int or state.attempts < 0
-                or type(state.insight) is not int or state.insight < 0
-                or type(state.insight_earned) is not int or state.insight_earned < 0
                 or type(state.road_charm) is not int or not 0 <= state.road_charm <= 40
                 or type(state.ward_charge) is not int or not 0 <= state.ward_charge <= 20):
-            raise AssertionError("Invalid mana or Insight balances")
+            raise AssertionError("Invalid mana or magic balances")
         if (not isinstance(state.school_xp, dict)
                 or any(s not in SCHOOLS or type(xp) is not int or xp < 0
                        for s, xp in state.school_xp.items())):
@@ -245,10 +247,6 @@ class MagicSystem:
             if (any(parent not in state.unlocked for parent in node.prerequisites)
                     or state.school_xp.get(node.school, 0) < node.xp_required):
                 raise AssertionError("Magic unlock without prerequisite or XP")
-        spent = sum(NODES[key].insight_cost for key in state.unlocked)
-        if (state.insight_earned != sum(state.school_xp.values()) // INSIGHT_XP_INTERVAL
-                or state.insight + spent != state.insight_earned):
-            raise AssertionError("Invalid Insight accounting")
         if (not isinstance(state.attuned_paths, tuple)
                 or len(state.attuned_paths) > MAX_ACTIVE_SPECIALIZATIONS
                 or state.attuned_paths != tuple(sorted(set(state.attuned_paths)))):

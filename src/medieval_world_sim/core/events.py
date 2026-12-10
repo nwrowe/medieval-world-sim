@@ -164,11 +164,11 @@ EVENT_FIELDS = {
     "home_facility_built": ["actor_id", "facility", "gold"],
     "vehicle_purchased": ["actor_id", "vehicle", "gold"],
     "vehicle_selected": ["actor_id", "vehicle"],
-    "magic_unlocked": ["actor_id", "node_id", "school", "tier", "insight_spent"],
+    "magic_unlocked": ["actor_id", "node_id", "school", "tier"],
     "magic_attuned": ["actor_id", "paths"],
     "magic_practiced": [
         "actor_id", "node_id", "school", "success", "roll", "chance",
-        "mana_spent", "xp_gained", "school_xp", "insight_gained"
+        "mana_spent", "xp_gained", "school_xp"
     ],
     "goods_stored": ["actor_id", "city", "item", "quantity"],
     "tavern_room_rented": ["actor_id", "gold", "boost_until"],
@@ -242,6 +242,10 @@ EVENT_FIELDS = {
 
 def event_payload(kind: str, details: tuple) -> dict[str, object]:
     labels = EVENT_FIELDS.get(kind)
+    # Retain old event IDs and timestamps but discard the retired currency
+    # from historical checkpoint events when constructing public payloads.
+    if kind in ("magic_unlocked", "magic_practiced") and len(details) == len(labels) + 1:
+        details = details[:-1]
     # New caravan reports carry their complete shared battle log. Historical
     # journal/checkpoint events retain the original payload and event IDs.
     if kind == "encounter_finished" and len(details) == len(labels) + 1:

@@ -159,13 +159,12 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
         "home_facility_built": f"Built {info.get('facility')}",
         "vehicle_purchased": f"Purchased {info.get('vehicle')}",
         "vehicle_selected": f"Travel vehicle: {info.get('vehicle') or 'walking'}",
-        "magic_unlocked": f"Unlocked {info.get('node_id')}",
+        "magic_unlocked": f"Began studying {str(info.get('node_id', '')).replace('_', ' ').replace('.', ' / ')}",
         "magic_practiced": (
             f"Practiced {str(info.get('node_id', '')).replace('_', ' ').replace('.', ' / ')} "
             f"— {'succeeded' if info.get('success') else 'attempted'} "
             f"(+{info.get('xp_gained', 0)} XP, "
-            f"-{info.get('mana_spent', 0)} mana"
-            f"{', +' + str(info.get('insight_gained')) + ' Insight' if info.get('insight_gained') else ''})"
+            f"-{info.get('mana_spent', 0)} mana)"
         ),
         "magic_attuned": "Updated advanced magic specializations",
         "consumed": f"Used {info.get('item')}",

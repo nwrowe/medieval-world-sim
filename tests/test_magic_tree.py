@@ -25,9 +25,6 @@ def grant_school_xp_for_fixture(w, school, xp):
     magic.school_xp[school] = xp
     grow_mana_capacity(w.actors["mage"])
     magic.mana = magic.max_mana  # Tests skip training time when directly seeding XP.
-    magic.insight_earned = sum(magic.school_xp.values()) // 50
-    magic.insight = magic.insight_earned - sum(
-        NODES[node_id].insight_cost for node_id in magic.unlocked)
 
 
 class MagicTreeArchitectureTests(unittest.TestCase):
@@ -41,6 +38,7 @@ class MagicTreeArchitectureTests(unittest.TestCase):
             self.assertEqual([n.tier for n in nodes], [1, 2, 3, 3, 4, 4])
             self.assertEqual(len([n for n in nodes if n.tier == 3]), 2)
             for node in nodes:
+                self.assertTrue(node.description.strip())
                 for parent in node.prerequisites:
                     self.assertIn(parent, NODES)
                     self.assertLess(NODES[parent].tier, node.tier)
@@ -109,7 +107,6 @@ class MagicTreeArchitectureTests(unittest.TestCase):
             w.execute("mage", "unlock_magic", {"node_id": node.id},
                       f"novice-{school}")
             self.assertIn(node.id, w.actors["mage"].magic.unlocked)
-        self.assertEqual(w.actors["mage"].magic.insight, 0)
         self.assertEqual(len(w.actors["mage"].magic.unlocked), 7)
         self.assertEqual(w.total_gold, w.initial_gold)
         w.assert_invariants()
@@ -148,7 +145,7 @@ class MagicTreeArchitectureTests(unittest.TestCase):
         a.assert_invariants()
         b.assert_invariants()
 
-    def test_school_gates_insight_prerequisites_and_no_free_mastery(self):
+    def test_school_gates_prerequisites_and_no_free_mastery(self):
         w = world()
         self.assertFalse(w.magic_tree("mage", "restoration")[1].eligible)
         with self.assertRaises(ActionError):
@@ -159,12 +156,11 @@ class MagicTreeArchitectureTests(unittest.TestCase):
             w.unlock_magic("mage", "restoration.field_healing")
         grant_school_xp_for_fixture(w, "restoration", 80)
         w.unlock_magic("mage", "restoration.field_healing")
-        self.assertEqual(w.actors["mage"].magic.insight, 0)
         with self.assertRaises(ActionError):
             w.unlock_magic("mage", "restoration.revival")
-        grant_school_xp_for_fixture(w, "restoration", 200)
+        grant_school_xp_for_fixture(w, "restoration", 180)
         w.unlock_magic("mage", "restoration.revival")
-        self.assertEqual(w.actors["mage"].magic.insight, 1)
+        w.unlock_magic("mage", "restoration.battle_medic")
         with self.assertRaises(ActionError):
             w.unlock_magic("mage", "restoration.master_healer")
         grant_school_xp_for_fixture(w, "restoration", 350)

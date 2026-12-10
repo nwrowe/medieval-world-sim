@@ -1,3 +1,9 @@
+export function learnedSpellMessage(ids, nodes) {
+  const names = [...new Set(ids || [])].map(id => nodes.find(n => n.node_id === id)?.title)
+    .filter(Boolean);
+  return names.length ? "You have learned " + names.join(" and ") + "!" : "";
+}
+
 import { terrainImage, terrainDecoration, roadPaths, riverPaths } from "./map-terrain.mjs";
 /* World, market, magic and property pages.
  * Pure markup generation over a read-only, on-demand UI context. No fetch,
@@ -735,23 +741,16 @@ export function createWorldViews(ctx) {
     elemental: "Elemental magic harnesses the forces of fire and matter. Learn to shape energy and turn raw materials into useful resources.",
     alchemy: "Alchemy blends herbs, reagents, and magical techniques into useful preparations. Experienced alchemists can brew remedies from gathered ingredients.",
   };
-  function spellRow(node, nodes, p) {
+  function spellRow(node, p) {
     const state = ctx.getState();
     const mastered = Boolean(node.mastered);
     const trainingBlocked = isBusy() || Boolean(state.world_map?.in_wilderness);
     // Training is limited by the character's mana and the server's mastery
     // rules, never by a separate waiting timer.
-    const needed = node.prerequisites.filter(id =>
-      !state.magic_nodes.some(n => n.node_id === id && n.unlocked) &&
-      id !== "arcane_fundamentals");
-    const earlierComplete = node.tier <= 1 ||
-      (p.school_xp[node.school] || 0) >= tierThresholds[node.tier - 1];
     const status = node.unlocked ? (
-      !node.active ? "Attunement required" :
-      node.castable ? "Mastered · Castable" : "Studying · Cast at 100/100") :
-      node.eligible ? "Ready to unlock" :
-      !earlierComplete ? "Master previous tier to 100/100" :
-      needed.length ? "Requires earlier spell" : "Requires Insight";
+      mastered ? (node.active ? "Learned · Castable" : "Learned · Attunement required") :
+      !node.active ? "Attunement required" : "Studying · Learn at 100/100") :
+      node.eligible ? "Ready to study" : "Requires earlier spell";
     let control;
     if (node.castable && mastered && (p.destination || state.world_map?.in_wilderness)) {
       control = button("Cast · " + node.mana_cost + " mana",
@@ -764,16 +763,17 @@ export function createWorldViews(ctx) {
         mastered ? "ghost" : "secondary");
     } else {
       control = button(node.eligible ?
-        "Unlock · " + node.insight_cost + " Insight" : "Locked",
+        "Begin study" : "Locked",
         'data-ui="unlock" data-node="' + esc(node.node_id) + '"' +
         disabled(!node.eligible || trainingBlocked), node.eligible ? "gold" : "ghost");
     }
-    return '<div class="spell-row ' + (node.unlocked ? 'is-learned' : 'is-locked') +
+    return '<div class="spell-row ' + (mastered ? 'is-learned' : node.unlocked ? 'is-studying' : 'is-locked') +
       '"><span class="spell-symbol" aria-hidden="true">' +
       (node.unlocked ? "✧" : "◇") + '</span><div class="spell-description">' +
       '<h4>' + esc(node.title) + '</h4>' +
+      '<p class="spell-summary">' + esc(node.description || '') + '</p>' +
       '<div class="spell-meta"><span class="' +
-      (node.unlocked ? "spell-status learned" : "spell-status") + '">' +
+      (mastered ? "spell-status learned" : "spell-status") + '">' +
       esc(status) + '</span></div>' +
       '</div><div class="spell-action">' + control + '</div></div>';
   }
@@ -794,7 +794,7 @@ export function createWorldViews(ctx) {
     const schools = state.magic_schools.map(name => {
       const xp = p.school_xp[name] || 0;
       const track = masteryTrack(xp);
-      const learned = all.filter(n => n.school === name && n.castable).length;
+      const learned = all.filter(n => n.school === name && n.unlocked && n.mastered).length;
       return '<button type="button" data-school="' + esc(name) +
         '" class="school-tile ' + (name === school ? 'selected' : '') +
         '" aria-pressed="' + (name === school) + '">' +
@@ -805,11 +805,28 @@ export function createWorldViews(ctx) {
         track.rank + '/100</strong></div>' +
         progress(track.rank, 100) + '</button>';
     }).join('');
-    const tiers = [1,2,3,4].map(tier => {
+    const specialist = all.filter(n => n.tier === 3 && n.unlocked && (p.school_xp[n.school] || 0) >= tierThresholds[2]);
+    const attune = specialist.length ? specialist.map(n =>
+      '<label class="attune-option"><input type="checkbox" data-attune="' +
+      esc(n.node_id) + '"' + (selectedAttunements.has(n.node_id) ? " checked" : "") +
+      '><span>' + esc(n.title) + ' <small>' + esc(pretty(n.school)) +
+      '</small></span></label>').join('') :
+      '<p class="small">Tier III branches appear here once you begin studying them.</p>';
+    const specializations = '<div class="magic-specialization">' +
+      panel("Specializations", "",
+        '<div class="mini-card-top"><span>Active paths</span><strong>' +
+        p.attuned_paths.length + ' / 2</strong></div>' +
+        attune + button("Apply", 'data-ui="apply-attune"' +
+          disabled(isBusy() || state.world_map?.in_wilderness || !specialist.length), "full secondary") +
+        '<p class="small mt-13">Changing paths has a 6-hour in-game cooldown.</p>') + '</div>';
+    const tiers = [1,2,3,4].filter(tier => tier === 1 || schoolXp >= tierThresholds[tier-1]).map(tier => {
       const floor = tierThresholds[tier - 1], ceiling = tierThresholds[tier];
       const rank = Math.min(100, Math.max(0,
         Math.floor((schoolXp - floor) / (ceiling - floor) * 100)));
-      const tierNodes = nodes.filter(n => n.tier === tier);
+      const tierNodes = nodes.filter(n => n.tier === tier &&
+        (tier === 1 || n.prerequisites.every(id => all.some(pre =>
+          pre.node_id === id && pre.unlocked && pre.mastered))));
+      if (!tierNodes.length) return "";
       return '<section class="spell-tier-block"><div class="spell-tier-heading">' +
         '<span class="tier-index">Tier ' + tier + '</span>' +
         '<span>' + (tier === 1 ? 'Foundations' : tier === 2 ?
@@ -817,33 +834,20 @@ export function createWorldViews(ctx) {
         '<div class="tier-inline-meter">' + progress(rank, 100) +
         '</div><strong>' + (schoolXp >= ceiling ? 100 : rank) +
         '/100</strong></div><div class="spell-rows">' +
-        tierNodes.map(n => spellRow(n, nodes, p)).join('') +
-        '</div></section>';
+        tierNodes.map(n => spellRow(n, p)).join('') +
+        '</div>' + (tier === 3 ? specializations : '') + '</section>';
     }).join('');
-    const specialist = all.filter(n => n.tier === 3 && n.unlocked);
-    const attune = specialist.length ? specialist.map(n =>
-      '<label class="attune-option"><input type="checkbox" data-attune="' +
-      esc(n.node_id) + '"' + (selectedAttunements.has(n.node_id) ? " checked" : "") +
-      '><span>' + esc(n.title) + ' <small>' + esc(pretty(n.school)) +
-      '</small></span></label>').join('') :
-      '<p class="small">Tier III branches appear here once learned.</p>';
     return heading("", "Magic", "") +
       '<div class="school-overview" aria-label="Magic schools">' + schools + '</div>' +
-      '<div class="magic-context"><div><strong>' + esc(pretty(school)) +
-      '</strong></div>' +
-      '<div class="magic-context-stat">✧ ' + p.insight + ' Insight</div></div>' +
+      '<div class="magic-context"><strong>' + esc(pretty(school)) + '</strong></div>' +
       '<p class="magic-school-description">' +
       esc(schoolDescriptions[school] || "") + '</p>' +
-      (latestPractice ? practiceStory(latestPractice) : '') +
       '<div class="magic-layout"><section class="magic-progression" ' +
       'aria-label="Spell progression">' + tiers + '</section>' +
-      '<aside class="magic-specialization">' +
-      panel("Specializations", "",
-        '<div class="mini-card-top"><span>Active paths</span><strong>' +
-        p.attuned_paths.length + ' / 2</strong></div>' +
-        attune + button("Apply", 'data-ui="apply-attune"' +
-          disabled(isBusy() || state.world_map?.in_wilderness || !specialist.length), "full secondary") +
-        '<p class="small mt-13">Changing paths has a 6-hour in-game cooldown.</p>') +
+      '<aside class="magic-practice">' +
+      (latestPractice ? practiceStory(latestPractice) :
+        '<section class="practice-report"><div class="section-kicker">Latest practice</div>' +
+        '<p>Practice a spell to see the result here.</p></section>') +
       '</aside></div>';
   }
 

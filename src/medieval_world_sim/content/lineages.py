@@ -27,7 +27,7 @@ LINEAGES = {
                      (1, 1, 1), 0, 0, "Versatility",
                      "Earn +1 extra work experience on civic assignments."),
     "elf": Lineage("Elf", "Observant scholars with a natural affinity for magic.",
-                   (0, 2, 0), 0, 1, "Arcane Insight",
+                   (0, 2, 0), 0, 1, "Arcane Aptitude",
                    "Earn +1 extra magical experience when practicing."),
     "dwarf": Lineage("Dwarf", "Resilient artisans who know stone and steel.",
                      (2, 0, 0), 0, 1, "Stoneguard",

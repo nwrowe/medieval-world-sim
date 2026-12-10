@@ -50,8 +50,6 @@ class MagicState:
     max_mana: int = STARTING_MANA
     school_xp: dict[str, int] = field(default_factory=dict)
     unlocked: set[str] = field(default_factory=lambda: {"arcane_fundamentals"})
-    insight: int = 0
-    insight_earned: int = 0
     attempts: int = 0
     attuned_paths: tuple[str, ...] = ()
     last_attunement_minute: int | None = None

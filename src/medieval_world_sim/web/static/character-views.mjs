@@ -66,20 +66,19 @@ export function createCharacterViews(ctx) {
 
   function homeMagicPanel(state) {
     const p = state.player;
-    // Show unlocked spells being studied; only tier-mastered spells can cast.
+    // Only mastered spells are learned; inactive specializations remain listed.
     // the same authenticated field-cast action handles all Home casts.
     const learned = (state.magic_nodes || []).filter(
-      node => node.tier > 0 && node.unlocked);
+      node => node.tier > 0 && node.unlocked && node.mastered);
     const spells = learned.length ? '<div class="home-spell-list">' +
       learned.map(node => {
         const usable = node.castable &&
           p.mana >= node.mana_cost && !isPersonalBusy();
         const note = !node.active ? pretty(node.school) + ' · Attunement required' :
-          !node.castable ? pretty(node.school) + ' · Reach 100/100 to cast' :
           pretty(node.school) + ' · ' + node.mana_cost + ' mana';
         return '<div class="home-spell"><div class="home-spell-description">' +
           '<strong>' + esc(node.title) + '</strong><small>' + esc(note) +
-          '</small></div>' +
+          '</small>' + (node.description ? '<small>'+esc(node.description)+'</small>' : '') + '</div>' +
           button("Cast", 'data-ui="field-cast" data-node="' + esc(node.node_id) +
             '"' + disabled(!usable), "secondary") +
           '</div>';
@@ -131,8 +130,7 @@ export function createCharacterViews(ctx) {
       panel("Assets", "",
         characterRow("Gold", money(p.gold)) +
         characterRow("Estimated net worth", money(state.net_worth_estimate)) +
-        characterRow("Residence", homeName) +
-        characterRow("Insight", p.insight)) +
+        characterRow("Residence", homeName)) +
       homeMagicPanel(state) + '</div>';
   }
   function renderEquipment() {

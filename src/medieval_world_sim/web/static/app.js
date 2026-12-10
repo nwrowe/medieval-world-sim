@@ -3,7 +3,7 @@ import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome, gauntletDecisionMarkup } from "/community-views.mjs";
 import { isAtCity, mappedLocation, pendingCityArrival, renderCityOverview } from "/city-map.mjs";
 import { createCityViews, trainingFeedback, meadFeedback, paintRaceFrame, raceCompletionMessage } from "/city-views.mjs";
-import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey } from "/world-views.mjs";
+import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey, learnedSpellMessage } from "/world-views.mjs";
 import { installMapDrag } from "/map-interactions.mjs";
 import { createWildernessViews, wildernessLocationName, wildernessServiceLinks } from "/wilderness-views.mjs";
 import { createEconomyViews } from "/economy-views.mjs";
@@ -797,6 +797,19 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       if (body && body.action === "practice_magic" && result.result) {
         latestPractice = { ...result.result, nodeId: body.params.node_id };
         tab = "magic";
+        const message = learnedSpellMessage(result.result.learned_spells, state.magic_nodes || []);
+        if (message) {
+          notify(message, false, {tone:"success"});
+          success = null;
+        }
+      }
+      if (body && body.action === "unlock_magic") {
+        const node = state.magic_nodes?.find(n => n.node_id === body.params.node_id);
+        // An alternate branch may already meet mastery through shared school XP.
+        if (node?.mastered) {
+          notify(learnedSpellMessage([node.node_id], state.magic_nodes), false, {tone:"success"});
+          success = null;
+        }
       }
       if (body && body.action === "send_chat") chatDraft = "";
       if (body && body.action === "flee_duel") {
@@ -3305,7 +3318,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         action("cast_spell", { node_id: node }, "Spell cast"); break;
       case "study-restoration":
         school = "restoration"; tab = "magic"; render(); break;
-      case "unlock": action("unlock_magic", { node_id: node }, "New magical ability unlocked"); break;
+      case "unlock": action("unlock_magic", { node_id: node }, "You began studying the spell"); break;
       case "apply-attune":
         if (selectedAttunements.size > 2) {
           notify("Only two advanced specializations can be active", true);

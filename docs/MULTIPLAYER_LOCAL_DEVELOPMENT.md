@@ -47,7 +47,7 @@ one point when training produces XP). It never adds combat XP and is
 not awarded by merely casting a spell. Magic school training is limited by **mana, not an additional cooldown**;
 each attempt gives one base school XP, with normal earned bonuses. The Magic
 page's 100/100 meter uses the server's real tier-practice ceiling, so mastered
-practice locks and the next eligible spell can be unlocked using Insight.
+practice locks and the next eligible spell becomes visible for free study.
 Historical saved magic commands replay with their original XP, cooldown and
 level rules. New practice commands do not create a cooldown. World-map pins and road cards now request confirmation with the
 **server-projected journey time** before any travel action is submitted. Gold is **not banked**

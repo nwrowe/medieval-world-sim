@@ -19,9 +19,7 @@ STARTING_MANA = 10
 MANA_PER_LEVEL = 2
 MAGIC_XP_PER_MANA = 20
 MANA_REGEN_MINUTES = 10
-INSIGHT_XP_INTERVAL = 50
 TIER_XP = {1: 0, 2: 30, 3: 120, 4: 350}
-TIER_INSIGHT_COST = {1: 0, 2: 1, 3: 2, 4: 3}
 TIER_MANA_COST = {1: 8, 2: 15, 3: 25, 4: 40}
 TIER_DIFFICULTY = {1: 20, 2: 32, 3: 45, 4: 55}
 # Low-tier practice eventually stops awarding XP. Higher-tier training is
@@ -38,7 +36,7 @@ class MagicNode:
     prerequisites: tuple[str, ...]
     role: str  # Future world-effect integration: recovery, trading, crafting, ...
     xp_required: int
-    insight_cost: int
+    description: str
     mana_cost: int
     difficulty: int
 
@@ -46,7 +44,7 @@ class MagicNode:
 def _node(school: str, name: str, title: str, tier: int,
           previous: tuple[str, ...], role: str) -> MagicNode:
     return MagicNode(f"{school}.{name}", title, school, tier, previous, role,
-                     TIER_XP[tier], TIER_INSIGHT_COST[tier],
+                     TIER_XP[tier], _DESCRIPTIONS[school][name],
                      TIER_MANA_COST[tier], TIER_DIFFICULTY[tier])
 
 
@@ -106,9 +104,62 @@ _BRANCHES = {
 }
 
 
+# Descriptions reflect the currently implemented school-based field and battle
+# effects. Higher tiers strengthen their school effect unless stated otherwise.
+_DESCRIPTIONS = {
+    "restoration": {
+        "soothe_wounds": "Mend minor injuries and restore your health in or out of battle.",
+        "field_healing": "Channel stronger restorative energy to heal more of your wounds.",
+        "revival": "Use advanced restorative techniques to recover substantial health.",
+        "battle_medic": "Channel advanced healing during a fight or while recovering afterward.",
+        "master_healer": "Harness the highest tier of restorative magic to mend your own wounds.",
+        "combat_restoration": "Restore health with powerful healing while under combat pressure.",
+    },
+    "divination": {
+        "read_omens": "Foresee nearby adventurers and their wealth, or anticipate a foe's retaliation.",
+        "trade_appraisal": "Read deeper omens about nearby purses and better anticipate incoming attacks.",
+        "merchant_foresight": "Discover patterns in nearby wealth and strengthen your foresight in battle.",
+        "pathfinder": "Prepare a charm shortening your next road journey by 20%, or anticipate retaliation in combat.",
+        "oracle": "Read nearby wealth and wield your strongest combat foresight.",
+        "wayfinder": "Prepare a charm shortening your next road journey by 30%, or anticipate a foe's retaliation.",
+    },
+    "enchantment": {
+        "etch_rune": "Use a simple rune to repair equipped gear or add magic to a weapon strike.",
+        "tool_improvement": "Restore more gear durability or empower a weapon strike with a stronger rune.",
+        "smith_runes": "Use advanced runes to repair equipped gear and reinforce weapon attacks.",
+        "combat_imbuement": "Imbue strikes with powerful rune magic; also repairs worn equipped gear.",
+        "runemaster": "Apply masterful runes to restore durability or deal extra magical strike damage.",
+        "battle_enchanter": "Empower weapon strikes with the strongest enchantment, or repair equipped gear.",
+    },
+    "warding": {
+        "minor_shield": "Raise a protective barrier to absorb damage, or prepare a ward for your next fight.",
+        "ward_goods": "Conjure a stronger protective barrier in battle or prepare one before combat.",
+        "caravan_protector": "Weave an advanced ward to absorb incoming damage.",
+        "combat_defender": "Raise a powerful ward against an opponent's attacks.",
+        "grand_warden": "Create the highest-tier protective ward before or during combat.",
+        "aegis_master": "Channel your strongest barrier to absorb incoming damage.",
+    },
+    "elemental": {
+        "kindle_flame": "Hurl a small elemental blast, or forge steel from two iron ore and one coal.",
+        "furnace_assistance": "Channel a stronger elemental blast or use magical heat to forge steel.",
+        "crafting_fire": "Shape advanced forge flames to make steel, or hurl stronger elemental energy in battle.",
+        "battle_magic": "Unleash advanced elemental damage in combat, or use its heat at the forge.",
+        "forge_elementalist": "Master elemental fire for forging steel and powerful elemental attacks.",
+        "stormcaller": "Unleash the highest-tier elemental blast or channel its energy to forge steel.",
+    },
+    "alchemy": {
+        "purify_reagents": "Brew a healing potion from two herbs, or launch an alchemical blast that also heals you slightly.",
+        "potion_enhancement": "Prepare healing potions or unleash a stronger alchemical blast with minor self-healing.",
+        "apothecary_art": "Brew remedies from herbs or channel advanced alchemical damage and self-healing.",
+        "resistance_elixirs": "Convert herbs into healing potions or attack with an advanced restorative alchemical blast.",
+        "master_alchemist": "Brew healing potions and wield the highest-tier alchemical blast with self-healing.",
+        "elixir_sage": "Channel powerful alchemical attacks that restore a little health, or brew healing potions.",
+    },
+}
+
 def _build_registry() -> dict[str, MagicNode]:
     nodes = {ROOT_ID: MagicNode(ROOT_ID, "Arcane Fundamentals", "arcane",
-                                0, (), "foundation", 0, 0, 0, 0)}
+                                0, (), "foundation", 0, "The common foundations of magical study.", 0, 0)}
     for school in SCHOOLS:
         for name, title, tier, parents, role in _BRANCHES[school]:
             references = tuple(p if p == ROOT_ID else f"{school}.{p}" for p in parents)

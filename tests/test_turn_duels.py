@@ -125,8 +125,6 @@ class DuelWebTests(unittest.TestCase):
         # not character progression or mana-pool growth.
         mage.max_mana = 100
         mage.mana = 100
-        mage.insight_earned = 3
-        mage.insight = 3
         ward = self.do("cast_spell", {"node_id": "warding.minor_shield"}, "ward-cast")
         self.assertEqual(ward["amount"], 5)
         self.do("start_duel", {"defender_id": foe}, "start-warded")
@@ -173,8 +171,6 @@ class FieldSpellTests(unittest.TestCase):
         actor.magic.school_xp.update({"alchemy": 80, "elemental": 80})
         actor.magic.max_mana = 100
         actor.magic.mana = 100
-        actor.magic.insight_earned = 3
-        actor.magic.insight = 3
         before_gold = world.total_gold
         world.cast_spell("hero", "alchemy.purify_reagents")
         world.cast_spell("hero", "elemental.kindle_flame")

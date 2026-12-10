@@ -41,7 +41,7 @@ ACHIEVEMENTS = {
     "first_steps": Achievement("First Steps", "Create your character"),
     "apprentice": Achievement("Apprentice", "Reach level 2"),
     "roadfarer": Achievement("Roadfarer", "Complete a journey"),
-    "spellbound": Achievement("Spellbound", "Unlock your first spell"),
+    "spellbound": Achievement("Spellbound", "Begin studying your first spell"),
     "challenger": Achievement("Challenger", "Win a turn-based duel"),
     "stablehand": Achievement("Stablehand", "Own a racehorse", category="Arena"),
     "rider": Achievement("Rider", "Complete your first race", category="Arena"),

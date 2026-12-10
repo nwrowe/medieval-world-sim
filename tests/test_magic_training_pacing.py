@@ -46,12 +46,12 @@ class MagicTrainingPacingTests(TestCase):
                 w.advance(80)  # Regenerate enough mana for the next session.
             result = w.practice_magic("mage", NOVICE)
             self.assertEqual(result.xp_gained, 1)
+            self.assertEqual(result.learned_spells, (NOVICE,) if i == 79 else ())
         novice, applied, *_ = w.magic_tree("mage", "restoration")
         self.assertEqual(novice.school_xp, 80)
         self.assertTrue(novice.mastered)
         self.assertFalse(novice.can_practice)
         self.assertTrue(applied.eligible)  # No extra novice practice needed.
-        self.assertEqual(w.actors["mage"].magic.insight, 1)
         with self.assertRaisesRegex(ActionError, "mastered"):
             w.practice_magic("mage", NOVICE)
         w.unlock_magic("mage", NEXT)
@@ -86,3 +86,21 @@ class MagicTrainingPacingTests(TestCase):
         with self.assertRaisesRegex(ValueError, "schema has changed"):
             _decode(damaged)
 
+
+    def test_retired_currency_checkpoint_migrates_without_losing_progress(self):
+        w = self.world()
+        w.practice_magic("mage", NOVICE)
+        old = _encode(w.actors["mage"].magic)
+        old["values"].update(insight=3, insight_earned=4)
+        restored = _decode(old)
+        self.assertEqual(restored, w.actors["mage"].magic)
+        self.assertNotIn("insight", _encode(restored)["values"])
+
+    def test_legacy_event_and_receipt_drop_retired_currency(self):
+        from medieval_world_sim.core.events import event_payload
+        from medieval_world_sim.web.multiplayer import MultiplayerGame
+
+        self.assertEqual(event_payload("magic_unlocked", ("mage", NOVICE, "restoration", 1, 0)),
+                         {"actor_id": "mage", "node_id": NOVICE, "school": "restoration", "tier": 1})
+        self.assertEqual(MultiplayerGame._receipt_result("practice_magic",
+                         '{"xp_gained":1,"insight_gained":1}'), {"xp_gained": 1})
