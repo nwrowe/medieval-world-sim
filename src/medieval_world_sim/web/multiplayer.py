@@ -85,6 +85,7 @@ class MultiplayerGame:
         self._activity_changed = threading.Condition(self._lock)
         self._revision = 0
         self._journal_count = 0
+        self._checkpoint_worker = checkpoint.CheckpointWorker(self)
         # The cache stores strictly actor-scoped activity at a committed
         # journal revision; presence changes are overlaid on fresh row copies.
         # It is non-durable and rebuilt after every process restart.
@@ -147,6 +148,7 @@ class MultiplayerGame:
         worker = self._npc_thread
         if worker is not None and worker is not threading.current_thread():
             worker.join(timeout=5)
+        self._checkpoint_worker.close()
         with self._lock:
             self.db.close()
 
@@ -239,10 +241,9 @@ class MultiplayerGame:
                 # The journal, durable receipts and current asset ownership
                 # commit together, or all roll back with the world state.
                 ledger.persist(self)
-                checkpoint.save(self)
                 # No database reads or changes should be needed after COMMIT.
-                revision = self.db.execute(
-                    "SELECT COUNT(*) FROM world_journal").fetchone()[0]
+                revision, seq = self.db.execute(
+                    "SELECT COUNT(*), COALESCE(MAX(seq),0) FROM world_journal").fetchone()
                 self.db.execute("COMMIT")
             except BaseException:
                 try:
@@ -264,6 +265,10 @@ class MultiplayerGame:
             if revision != self._journal_count:
                 self._journal_count = revision
                 self._revision += 1
+                try:
+                    self._checkpoint_worker.schedule(seq)
+                except Exception:
+                    logging.exception("Unable to schedule automatic checkpoint")
                 self._activity_changed.notify_all()
             return result
 

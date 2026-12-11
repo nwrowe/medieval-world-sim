@@ -157,35 +157,27 @@ class DurableCheckpointTests(TestCase):
             MultiplayerGame(self.path, require_invites=False, dev_fast_forward=True)
         self.game = None
 
-    def test_failure_after_snapshot_insert_rolls_back_all_records(self):
+    def test_background_checkpoint_failure_does_not_undo_committed_action(self):
         alice = self.player("Alice")
         self.game.create_checkpoint()
-        original = checkpoint.save
-        head_before = self.game.db.execute(
-            "SELECT COUNT(*) FROM world_journal").fetchone()[0]
-        snapshots_before = self.game.db.execute(
-            "SELECT COUNT(*) FROM world_checkpoints").fetchone()[0]
-
-        def fail_after_save(game, **kwargs):
-            original(game, force=True)
+        original = checkpoint._store
+        def fail_after_store(game, seq, serialized):
+            original(game, seq, serialized)
             raise OSError("checkpoint storage failure")
-
-        with patch("medieval_world_sim.web.multiplayer.checkpoint.save",
-                   side_effect=fail_after_save):
-            with self.assertRaisesRegex(OSError, "checkpoint storage"):
-                self.game.advance(alice, 3, "failed")
-        self.assertEqual(self.game.world.minute, 0)
+        with patch.object(checkpoint, "CHECKPOINT_INTERVAL", 1), patch.object(
+                checkpoint, "_store", side_effect=fail_after_store):
+            with self.assertLogs(checkpoint.LOGGER, level="ERROR"):
+                self.game.advance(alice, 3, "committed")
+                self.assertTrue(self.game._checkpoint_worker.wait_idle())
+        self.assertEqual(self.game.world.minute, 3)
         self.assertEqual(self.game.db.execute(
-            "SELECT COUNT(*) FROM world_journal").fetchone()[0], head_before)
-        self.assertEqual(self.game.db.execute(
-            "SELECT COUNT(*) FROM world_checkpoints").fetchone()[0],
-            snapshots_before)
-        self.assertIsNone(self.game.db.execute(
-            "SELECT 1 FROM durable_receipts WHERE request_id='failed'").fetchone())
+            "SELECT journal_seq FROM world_checkpoints").fetchall(), [(1,)])
+        self.assertIsNotNone(self.game.db.execute(
+            "SELECT 1 FROM durable_receipts WHERE request_id='committed'").fetchone())
         ledger.verify(self.game)
         self.restart()
-        self.assertEqual(self.game.world.minute, 0)
-        self.game.advance(alice, 3, "failed")
+        self.assertEqual(self.game.world.minute, 3)
+        self.game.advance(alice, 3, "committed")
         self.assertEqual(self.game.world.minute, 3)
 
     def test_checkpoint_retention_is_bounded_without_pruning_receipts(self):
@@ -193,6 +185,7 @@ class DurableCheckpointTests(TestCase):
         with patch("medieval_world_sim.web.checkpoint.CHECKPOINT_INTERVAL", 2):
             for i in range(6):
                 self.game.advance(alice, 1, f"clock-{i}")
+                self.assertTrue(self.game._checkpoint_worker.wait_idle())
         saved = self.game.db.execute(
             "SELECT journal_seq FROM world_checkpoints "
             "ORDER BY journal_seq").fetchall()
@@ -212,6 +205,7 @@ class DurableCheckpointTests(TestCase):
             self.assertEqual(self.game.db.execute(
                 "SELECT COUNT(*) FROM world_checkpoints").fetchone()[0], 0)
             self.game.advance(alice, 1, "second")  # sequence 3
+            self.assertTrue(self.game._checkpoint_worker.wait_idle())
         self.assertEqual(self.game.db.execute(
             "SELECT journal_seq FROM world_checkpoints").fetchone()[0], 3)
         self.restart()
@@ -229,10 +223,43 @@ class DurableCheckpointTests(TestCase):
                 checkpoint, "MAX_BYTES", 1):
             with self.assertLogs(checkpoint.LOGGER, level="WARNING"):
                 self.game.advance(alice, 1, "oversize")
+                self.assertTrue(self.game._checkpoint_worker.wait_idle())
             with self.assertRaisesRegex(ValueError, "exceeds size limit"):
                 self.game.create_checkpoint()
         self.assertEqual(self.game.db.execute(
             "SELECT journal_seq FROM world_checkpoints").fetchall(), [(old,)])
         self.restart()
         self.assertEqual(self.game.world.minute, 1)
+        ledger.verify(self.game)
+
+
+    def test_serialization_does_not_lock_gameplay_and_captures_committed_prefix(self):
+        from threading import Event
+        alice = self.player("Alice")
+        started, release = Event(), Event()
+        original = checkpoint._serialize
+        def slow(captured, digest, **kwargs):
+            started.set()
+            if not release.wait(5):
+                raise RuntimeError("test did not release checkpoint")
+            return original(captured, digest, **kwargs)
+        with patch.object(checkpoint, "CHECKPOINT_INTERVAL", 2), patch.object(
+                checkpoint, "_serialize", side_effect=slow):
+            try:
+                self.game.advance(alice, 1, "checkpoint-trigger")
+                self.assertTrue(started.wait(2))
+                # This action must finish even though serialization is blocked.
+                self.game.action(alice, "send_chat", {"kind":"global","target":"","message":"after"}, "after")
+                self.assertEqual(self.game.world.minute, 1)
+                self.assertEqual(len(self.game.world.state.chat_messages), 1)
+                self.assertIsNone(self.game.db.execute(
+                    "SELECT 1 FROM world_checkpoints WHERE journal_seq=2").fetchone())
+            finally:
+                release.set()
+            self.assertTrue(self.game._checkpoint_worker.wait_idle())
+        self.assertEqual(self.game.db.execute(
+            "SELECT journal_seq FROM world_checkpoints").fetchall(), [(2,)])
+        self.restart()
+        self.assertEqual(self.game.world.minute, 1)
+        self.assertEqual(len(self.game.world.state.chat_messages), 1)
         ledger.verify(self.game)

@@ -11,7 +11,9 @@ against the transactional asset ledger and receipts.
 """
 from __future__ import annotations
 
-from dataclasses import fields, is_dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass, replace
+from copy import deepcopy
+from threading import Condition, Thread
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -189,19 +191,69 @@ def _journal_digest(game: MultiplayerGame, seq: int) -> str:
     This scan is substantially cheaper than applying historic gameplay,
     though a future chained hash index can make it O(1) per checkpoint.
     """
+    return _digest_rows(game.db.execute(
+        JOURNAL_QUERY + " WHERE seq<=? ORDER BY seq", (seq,)))
+
+
+JOURNAL_QUERY = ("SELECT seq,kind,actor_id,action,payload,request_id,result_json,"
+                 "recorded_at,flee_success,server_clock FROM world_journal")
+
+
+def _digest_rows(rows):
     sha = hashlib.sha256()
-    for row in game.db.execute(
-            "SELECT seq,kind,actor_id,action,payload,request_id,result_json,"
-            "recorded_at,flee_success,server_clock "
-            "FROM world_journal WHERE seq<=? ORDER BY seq", (seq,)):
+    for row in rows:
         sha.update(json.dumps(row, separators=(",", ":"), ensure_ascii=False,
                               allow_nan=False).encode("utf-8"))
-        sha.update(b"\\n")
+        sha.update(b"\n")
     return sha.hexdigest()
 
 
+@dataclass(frozen=True)
+class CapturedCheckpoint:
+    seq: int
+    state: WorldState
+    event_times: dict
+
+
+def _capture(game, seq):
+    # The journal and chat records are immutable after commit. Copy their
+    # containers and live mutable state under the world lock; omit receipts.
+    state = replace(game.world.state, command_receipts={})
+    isolated = deepcopy(state, {id(state.events): list(state.events),
+                                id(state.chat_messages): list(state.chat_messages)})
+    return CapturedCheckpoint(seq, isolated, dict(game.event_times))
+
+
+def _serialize(captured, journal_digest, *, force=False):
+    snapshot = {"schema_version": CHECKPOINT_VERSION,
+                "seq": captured.seq, "state": _encode(captured.state),
+                "event_times": _encode(captured.event_times),
+                "journal_digest": journal_digest}
+    payload = json.dumps(snapshot, sort_keys=True, separators=(",", ":"),
+                         ensure_ascii=False, allow_nan=False)
+    encoded = payload.encode("utf-8")
+    if len(encoded) > MAX_BYTES:
+        if force:
+            raise ValueError("World checkpoint exceeds size limit")
+        LOGGER.warning("Skipping oversized automatic checkpoint at journal sequence %s",
+                       captured.seq)
+        return None
+    return payload, hashlib.sha256(encoded).hexdigest()
+
+
+def _store(game, seq, serialized):
+    payload, digest = serialized
+    game.db.execute(
+        "INSERT OR IGNORE INTO world_checkpoints(journal_seq,schema_version,payload,sha256,recorded_at)"
+        " VALUES(?,?,?,?,?)",
+        (seq, CHECKPOINT_VERSION, payload, digest, datetime.now(timezone.utc).isoformat()))
+    game.db.execute(
+        "DELETE FROM world_checkpoints WHERE journal_seq NOT IN "
+        "(SELECT journal_seq FROM world_checkpoints ORDER BY journal_seq DESC LIMIT 2)")
+
+
 def save(game: MultiplayerGame, *, force: bool = False) -> int | None:
-    """Write a checkpoint inside an already-open SQLite transaction."""
+    """Synchronous operator checkpoint inside an already-open transaction."""
     seq = game.db.execute(
         "SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
     interval = checkpoint_interval(seq, len(game.world.events))
@@ -210,36 +262,104 @@ def save(game: MultiplayerGame, *, force: bool = False) -> int | None:
     if game.db.execute(
             "SELECT 1 FROM world_checkpoints WHERE journal_seq=?", (seq,)).fetchone():
         return seq
-    # SQLite durable_receipts owns idempotency. Dropping in-memory receipt
-    # caches from checkpoints reduces size without weakening retry safety.
-    state = replace(game.world.state, command_receipts={})
-    snapshot = {"schema_version": CHECKPOINT_VERSION,
-                "seq": seq, "state": _encode(state),
-                "event_times": _encode(game.event_times),
-                "journal_digest": _journal_digest(game, seq)}
-    payload = json.dumps(snapshot, sort_keys=True, separators=(",", ":"),
-                         ensure_ascii=False, allow_nan=False)
-    if len(payload.encode("utf-8")) > MAX_BYTES:
-        if force:
-            raise ValueError("World checkpoint exceeds size limit")
-        # A derived recovery accelerator must not prevent a valid action or
-        # clock tick from committing. Retain the previous verified checkpoint
-        # and replay the longer journal tail on startup.
-        LOGGER.warning("Skipping oversized automatic checkpoint at journal sequence %s", seq)
+    captured = CapturedCheckpoint(seq, replace(game.world.state, command_receipts={}),
+                                  game.event_times)
+    serialized = _serialize(captured, _journal_digest(game, seq), force=force)
+    if serialized is None:
         return None
-    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    game.db.execute(
-        "INSERT INTO world_checkpoints(journal_seq,schema_version,payload,sha256,recorded_at)"
-        " VALUES(?,?,?,?,?)",
-        (seq, CHECKPOINT_VERSION, payload, digest,
-         datetime.now(timezone.utc).isoformat()))
-    # Bound snapshot storage: keep two recent recovery points, but never
-    # delete an audit journal entry, durable receipt, or asset holding.
-    game.db.execute(
-        "DELETE FROM world_checkpoints WHERE journal_seq NOT IN "
-        "(SELECT journal_seq FROM world_checkpoints "
-        "ORDER BY journal_seq DESC LIMIT 2)")
+    _store(game, seq, serialized)
     return seq
+
+
+class CheckpointWorker:
+    """One running job and at most one queued capture (latest wins).
+
+    The world deliberately owns an EXCLUSIVE SQLite connection. Read the
+    append-only committed prefix in small batches using that connection
+    under its lock; hash and encode outside the lock, then store atomically.
+    No background worker ever reads mutable world state.
+    """
+    def __init__(self, game):
+        self.game = game
+        self.condition = Condition()
+        self.pending = None
+        self.running = False
+        self.stopping = False
+        self.thread = None
+
+    def schedule(self, seq):
+        # Caller holds the world lock and has already committed the journal.
+        if not seq or seq % checkpoint_interval(seq, len(self.game.world.events)):
+            return
+        with self.condition:
+            if self.stopping:
+                return
+            self.pending = _capture(self.game, seq)
+            if self.thread is None:
+                self.thread = Thread(target=self._run, name="oathmere-checkpoint", daemon=True)
+                self.thread.start()
+            self.condition.notify_all()
+
+    def _rows(self, seq):
+        position = 0
+        while position < seq:
+            with self.game._lock:
+                rows = self.game.db.execute(
+                    JOURNAL_QUERY + " WHERE seq>? AND seq<=? ORDER BY seq LIMIT 256",
+                    (position, seq)).fetchall()
+            if not rows:
+                raise ValueError("Checkpoint journal prefix is missing")
+            yield from rows
+            position = rows[-1][0]
+
+    def _write(self, captured):
+        game = self.game
+        serialized = _serialize(captured, _digest_rows(self._rows(captured.seq)))
+        if serialized is None:
+            return
+        with game._lock:
+            latest = game.db.execute(
+                "SELECT COALESCE(MAX(journal_seq),0) FROM world_checkpoints").fetchone()[0]
+            if latest >= captured.seq:
+                return
+            game.db.execute("BEGIN IMMEDIATE")
+            try:
+                _store(game, captured.seq, serialized)
+                game.db.execute("COMMIT")
+            except BaseException:
+                game.db.execute("ROLLBACK")
+                raise
+
+    def _run(self):
+        while True:
+            with self.condition:
+                self.condition.wait_for(lambda: self.pending is not None or self.stopping)
+                if self.pending is None:
+                    return
+                captured, self.pending = self.pending, None
+                self.running = True
+            try:
+                self._write(captured)
+            except Exception:
+                # Checkpoints are derived. Never undo a committed action or
+                # stop the clock just because the replay accelerator failed.
+                LOGGER.exception("Automatic checkpoint failed at journal sequence %s", captured.seq)
+            finally:
+                with self.condition:
+                    self.running = False
+                    self.condition.notify_all()
+
+    def wait_idle(self, timeout=10):
+        with self.condition:
+            return self.condition.wait_for(lambda: not self.running and self.pending is None,
+                                           timeout=timeout)
+
+    def close(self):
+        with self.condition:
+            self.stopping = True
+            self.condition.notify_all()
+        if self.thread is not None:
+            self.thread.join()
 
 
 def restore_latest(game: MultiplayerGame) -> int:
@@ -258,13 +378,7 @@ def restore_latest(game: MultiplayerGame) -> int:
         raise ValueError("Unsupported world checkpoint version; "
                           "start a fresh world with a new --multiplayer-db path")
     if len(payload.encode("utf-8")) > MAX_BYTES:
-        if force:
-            raise ValueError("World checkpoint exceeds size limit")
-        # A derived recovery accelerator must not prevent a valid action or
-        # clock tick from committing. Retain the previous verified checkpoint
-        # and replay the longer journal tail on startup.
-        LOGGER.warning("Skipping oversized automatic checkpoint at journal sequence %s", seq)
-        return None
+        raise ValueError("World checkpoint exceeds size limit")
     if hashlib.sha256(payload.encode("utf-8")).hexdigest() != digest:
         raise ValueError("World checkpoint checksum mismatch")
     stored = json.loads(payload)
