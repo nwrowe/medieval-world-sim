@@ -16,6 +16,7 @@ from .entities import Actor, Company, Offer, Wage, WorldEvent, MagicState, Housi
 from .cities import CityState
 from .state import WorldState
 from .transactions import atomic_action
+from .history import HistoryIndex
 from ..content.combat_attributes import (ATTRIBUTES, STARTING_STATS, activate_attributes,
     validate_allocation, set_attributes, training_location, scaled_training, TRAINING_STAMINA,
     TRAINING_EXPONENT)
@@ -128,6 +129,7 @@ class WorldEngine:
         self.guild_system = GuildSystem(self)
         self.war_system = WarSystem(self)
         self.chat_system = ChatSystem(self)
+        self._history_index = HistoryIndex()
         self.merit_system = MeritSystem(self)
         self.curriculum_system = CurriculumSystem(self)
         self.consumables = ConsumableSystem(self)
@@ -162,6 +164,10 @@ class WorldEngine:
     @property
     def events(self) -> list[WorldEvent]:
         return self.state.events
+
+    @property
+    def history_index(self):
+        return self._history_index.sync(self.events)
 
     @property
     def minute(self) -> int:

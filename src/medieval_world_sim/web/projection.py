@@ -18,7 +18,8 @@ from ..equipment import GEAR, STARTER_PRICES, suggested_value, effective_attack,
 from ..content.combat_attributes import ATTRIBUTES, training_location
 from ..systems.cooldowns import MAX_COOLDOWN_MINUTES, FOOD_MINUTES, POTION_MINUTES, remaining
 from ..systems.track import HORSES
-from .chronicle import TRADE_EVENTS, COMBAT_EVENTS, _friendly_event
+from .chronicle import _friendly_event
+from ..core.history import NOTICE_EVENTS
 from .economy_projection import economy_projection
 
 def _named_duel_log(log: list[str], names: dict[str, str]) -> list[str]:
@@ -54,7 +55,7 @@ def duel_impacts(w, actor_id, opponent_id, round_number):
     if not round_number:
         return []
     pair = {actor_id, opponent_id}
-    for event in reversed(w.events):
+    for event in w.history_index.duel_events(actor_id):
         if event.kind not in ("duel_round", "duel_flee_attempt", "duel_started"):
             continue
         data = event.data
@@ -83,7 +84,7 @@ def last_duel_projection(w, actor_id, names):
         pair = {actor_id, result["opponent_id"]}
         # Use the durable resolution event, not a round count or HP value:
         # identical consecutive encounters must still notify independently.
-        for event in reversed(w.events):
+        for event in w.history_index.duel_events(actor_id):
             if event.kind == "duel_finished":
                 event_pair = {event.data.get("winner_id"), event.data.get("loser_id")}
             elif event.kind in ("duel_draw", "duel_fled", "duel_defender_fled"):
@@ -121,40 +122,10 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                          for legacy in (False, True) for i,spec in enumerate(GLADIATORS)})
     if w.state.combat_attributes_v2:
         public_names.update({enemy_id(s.id, actor_id): profile(w, s).enemy for s in w.geography.sites if profile(w, s)})
-    def visible(event):
-        # A player's Chronicle must never expose another account's private
-        # purchases, inventory changes, employment or other action history.
-        if multiplayer:
-            data = event.data
-            participants = (
-                (data.get("maker_id"), data.get("recipient_id"))
-                if event.kind in TRADE_EVENTS else
-                (data.get("actor_id"),) if event.kind in ("caravan_raid", "caravan_player_battle", "caravan_defensive_hit", "caravan_raid_move") else
-                (data.get("attacker_id"), data.get("defender_id"),
-                 data.get("winner_id"), data.get("loser_id"))
-                if event.kind in COMBAT_EVENTS else
-                (data.get("actor_id"),)
-            )
-            return actor_id in participants
-        return True
-    visible_events = [event for event in w.events if visible(event)]
-    cutoff = len(visible_events)
-    remaining = 500
-    while cutoff and remaining:
-        cutoff -= 1
-        if visible_events[cutoff].kind != "hex_journey_started":
-            remaining -= 1
-    notice_kinds = ("caravan_raid", "caravan_player_battle", "caravan_escort_completed",
-                    "caravan_escort_failed", "caravan_raid_cancelled")
-    context_kinds = {"starter_purchase", "gear_created", "equipped", "unequipped",
-                     "hex_journey_started", "hex_arrived", "travel_started", "travel_stopped"}
-    for index, event in enumerate(visible_events):
-        notice = (caravan_notices is not None and event.kind in notice_kinds
+    for recent, event in w.history_index.chronicle(actor_id, multiplayer, caravan_notices is not None):
+        notice = (caravan_notices is not None and event.kind in NOTICE_EVENTS
                   and event.data.get("actor_id") == actor_id)
-        recent = index >= cutoff
         render_event = recent or notice
-        if not render_event and event.kind not in context_kinds and not event.kind.startswith("duel_"):
-            continue
         info = event.data
         # Keep the journal intact; only completed hex journeys enter the Chronicle.
         # Match the scheduled arrival to avoid pairing a cancelled trip with a later visit.

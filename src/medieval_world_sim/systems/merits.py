@@ -116,49 +116,27 @@ def roadcraft_minutes(minutes, owned):
 def pve_progress(world, actor_id):
     """Derive lifetime credit from authoritative completed encounters, not starts."""
     from ..content.encounters import profile
-    wins, bounties, sites, tiers = 0, 0, set(), set()
-    legacy_tiers = None
-    for event in world.events:
-        data = event.data
-        if data.get("actor_id") != actor_id:
-            continue
-        if event.kind == "bounty_completed":
-            bounties += 1
-        elif event.kind == "encounter_finished" and data.get("outcome") == "won":
-            wins += 1
-            site_id = data["site_id"]
-            sites.add(site_id)
-            tier = data.get("tier")
-            if tier is None:
-                # Old journals didn't record the tier. Use their site catalog.
-                if legacy_tiers is None:
-                    legacy_tiers = {site.id: spec.tier for site in world.geography.sites
-                                    if (spec := profile(world, site))}
-                tier = legacy_tiers.get(site_id)
-            if tier is not None:
-                tiers.add(tier)
-    return {"victories": wins, "bounties": bounties, "sites": len(sites), "tier": tiers}
+    progress = world.history_index.progress[actor_id]
+    tiers = set(progress.tiers)
+    if progress.legacy_sites:
+        tiers.update(spec.tier for site in world.geography.sites
+                     if site.id in progress.legacy_sites and (spec := profile(world, site)))
+    return {"victories": progress.victories, "bounties": progress.bounties,
+            "sites": len(progress.sites), "tier": tiers}
 
 
 class MeritSystem:
     def __init__(self, world):
         self.world = world
 
-    def earned(self, actor_id: str, key: str, net_worth=None, pve_counts=None, events=None) -> bool:
+    def earned(self, actor_id: str, key: str, net_worth=None, pve_counts=None, history=None) -> bool:
         actor = self.world._actor(actor_id)
-        events = self.world.events if events is None else events
+        history = self.world.history_index.progress[actor_id] if history is None else history
         if key.startswith(("caravan_raid_", "caravan_protect_")):
             raid = key.startswith("caravan_raid_")
             threshold = int(key.rsplit("_", 1)[1])
-            # Count distinct consignments, not rounds or repeat event projections.
-            trips = {e.data["caravan_id"] for e in events
-                     if e.kind in ("caravan_raid", "caravan_player_battle")
-                     and e.data.get("actor_id") == actor_id
-                     and not e.data.get("draw_reason") and not e.data.get("withdrawn")
-                     and (not e.data.get("defeated") or (not raid and not self.world.caravans.legacy_escort_rules))
-                     and (e.data.get("damage", 0) > 0 or (not raid and not self.world.caravans.legacy_escort_rules and e.data.get("taken", 0) > 0))
-                     and ((raid and e.data.get("side") == "raid" and not e.data.get("survived"))
-                          or (not raid and e.data.get("side", "escort") == "escort" and e.data.get("survived")))}
+            trips = (history.raids if raid else history.legacy_protections
+                     if self.world.caravans.legacy_escort_rules else history.protections)
             return len(trips) >= threshold
         if key.startswith("pve_"):
             _, metric, threshold = key.split("_")
@@ -166,19 +144,15 @@ class MeritSystem:
             count = progress[metric]
             return int(threshold) in count if metric == "tier" else count >= int(threshold)
         if key == "run_the_gauntlet" or key.startswith("arena_gauntlets_"):
-            count = sum(e.kind == "gauntlet_finished" and e.data.get("actor_id") == actor_id
-                        and e.data.get("status") == "completed" and e.data.get("cleared") == 10 for e in events)
-            return count >= (1 if key == "run_the_gauntlet" else int(key.rsplit("_",1)[1]))
+            return history.gauntlets >= (1 if key == "run_the_gauntlet" else int(key.rsplit("_",1)[1]))
         if key == "gauntlet_contender":
-            return any(e.kind == "gauntlet_bout_won" and e.data.get("actor_id") == actor_id
-                       and e.data.get("stage") >= 5 for e in events)
+            return history.gauntlet_contender
         if key == "horse_trainer":
             return (any(aid == actor_id and xp >= 50 for (aid,_),xp in self.world.state.horse_xp.items())
                     or any(aid == actor_id for aid,_ in self.world.state.horse_training))
         if key.startswith(("arena_races_", "arena_wins_")):
             wins = key.startswith("arena_wins_")
-            return sum(e.kind in ("horse_raced","arena_race_completed") and e.data.get("actor_id") == actor_id
-                       and (not wins or e.data.get("placing") == 1) for e in events) >= int(key.rsplit("_",1)[1])
+            return (history.wins if wins else history.races) >= int(key.rsplit("_",1)[1])
         if key.startswith("wealth_"):
             if net_worth is None:
                 net_worth = net_worth_estimate(self.world, actor)
@@ -192,12 +166,12 @@ class MeritSystem:
             return observed * 100 >= threshold * total
         if key == "first_steps": return True
         if key == "apprentice": return actor.level >= 2
-        if key == "roadfarer": return any(e.kind == "arrived" and e.data.get("actor_id") == actor_id for e in events)
+        if key == "roadfarer": return history.arrived
         if key == "spellbound": return any(node != "arcane_fundamentals" for node in actor.magic.unlocked)
-        if key == "challenger": return any(e.kind == "duel_finished" and e.data.get("winner_id") == actor_id for e in events)
+        if key == "challenger": return history.challenger
         if key == "stablehand": return bool(self.world.state.horses.get(actor_id))
         if key == "rider": return self.world.state.riding_xp.get(actor_id, 0) > 0
-        if key == "guild_founder": return any(e.kind == "guild_founded" and e.data.get("actor_id") == actor_id for e in events)
+        if key == "guild_founder": return history.guild_founder
         return False
 
     def claim(self, actor_id: str, key: str) -> dict:
@@ -243,21 +217,12 @@ class MeritSystem:
         claimed = self.world.state.merit_claims.get(actor_id, set())
         upgrades = self.world.state.merit_upgrades.get(actor_id, set())
         pve_counts = pve_progress(self.world, actor_id)
-        # The merit grid evaluates many event-based achievements on every
-        # action response. Select the actor's relevant event types once,
-        # rather than scanning the entire realm journal for each threshold.
-        relevant_kinds = {"caravan_raid", "caravan_player_battle",
-                          "gauntlet_finished", "gauntlet_bout_won",
-                          "horse_raced", "arena_race_completed", "arrived",
-                          "duel_finished", "guild_founded"}
-        merit_events = tuple(e for e in self.world.events if e.kind in relevant_kinds
-                             and (e.data.get("actor_id") == actor_id
-                                  or e.data.get("winner_id") == actor_id))
+        history = self.world.history_index.progress[actor_id]
         return {"balance": self.world.state.merit_balance.get(actor_id, 0),
                 "total_earned": sum(ACHIEVEMENTS[k].award for k in claimed),
                 "achievements": [{
                     "id": k, "name": spec.name, "description": spec.description,
-                    "claimed": k in claimed, "eligible": k in claimed or self.earned(actor_id, k, net_worth, pve_counts, merit_events),
+                    "claimed": k in claimed, "eligible": k in claimed or self.earned(actor_id, k, net_worth, pve_counts, history),
                     **({"category": spec.category} if spec.category else {}),
                     "award": spec.award} for k, spec in ACHIEVEMENTS.items()
                     ],

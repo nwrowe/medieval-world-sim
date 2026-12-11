@@ -6,10 +6,7 @@ from __future__ import annotations
 
 from ..content.catalog import CITIES
 
-TRADE_EVENTS = {"trade_proposed", "trade_settled", "trade_closed"}
-COMBAT_EVENTS = {"duel_started", "duel_round",
-                 "duel_finished", "duel_fled", "duel_defender_fled",
-                 "duel_draw", "duel_flee_attempt", "combat", "spell_cast", "caravan_raid", "caravan_player_battle", "caravan_defensive_hit", "caravan_raid_move"}
+from ..core.history import TRADE_EVENTS, COMBAT_EVENTS
 UNIVERSITY_EVENTS = {"course_started", "course_tuition_paid", "course_completed",
                      "school_graduated", "school_capstone_perk", "school_martial_perk"}
 TRAVEL_EVENTS = {"travel_started", "arrived", "hex_explored",
