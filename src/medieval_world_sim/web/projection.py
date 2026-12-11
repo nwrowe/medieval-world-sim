@@ -432,7 +432,7 @@ def combat_projection(w, actor_id, active_duel):
 def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
                    npc_names: dict[str, str], human_names: dict[str, str],
                    event_times: dict[int, str], multiplayer: bool,
-                   age_days: int = 0) -> dict:
+                   age_days: int = 0, *, ongoing_duel_base: dict | None = None) -> dict:
     """Present one player's authorized view from a shared or single-player world.
 
     Never serialize another player's inventory, gold, work/battle stats or
@@ -445,21 +445,33 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
     housing = w.housing_view(actor_id)
     is_traveling = actor.destination is not None
     now = w.minute
-    # Advertise only discovered cities and known connected routes.
-    atlas = map_projection(w, actor)
-    route_quotes = {(step["x"], step["y"]): step for step in atlas["steps"]}
-    places = []
-    for town in atlas["towns"]:
-        quote = route_quotes.get((town["x"], town["y"]))
-        places.append({"id": town["id"], "name": town["name"],
-                       "discovered": True, "is_current": town["current"],
-                       "minutes": quote["minutes"] if quote else None,
-                       "reachable": quote is not None})
-    quote_list = [
-        {**asdict(w.regional_quote(actor.city, item)),
-         "locally_produced": item in CITIES[actor.city].deposits}
-        for item in RAW_RESOURCES
-    ]
+    # An ongoing ordinary duel cannot move the actor, discover terrain, or
+    # change city prices. Travel is locked until the duel ends. Refresh the
+    # caravan controls (which depend on player resources) even on this path.
+    if ongoing_duel_base is not None:
+        atlas = {**ongoing_duel_base["world_map"],
+                 "caravans": w.caravans.visible(actor),
+                 "escort": w.caravans.assignment(actor),
+                 "raid": w.caravans.raid_assignment(actor),
+                 "departures": w.caravans.upcoming(actor)}
+        places = ongoing_duel_base["cities"]
+        quote_list = ongoing_duel_base["quotes"]
+    else:
+        # Advertise only discovered cities and known connected routes.
+        atlas = map_projection(w, actor)
+        route_quotes = {(step["x"], step["y"]): step for step in atlas["steps"]}
+        places = []
+        for town in atlas["towns"]:
+            quote = route_quotes.get((town["x"], town["y"]))
+            places.append({"id": town["id"], "name": town["name"],
+                           "discovered": True, "is_current": town["current"],
+                           "minutes": quote["minutes"] if quote else None,
+                           "reachable": quote is not None})
+        quote_list = [
+            {**asdict(w.regional_quote(actor.city, item)),
+             "locally_produced": item in CITIES[actor.city].deposits}
+            for item in RAW_RESOURCES
+        ]
     magic_nodes = magic_projection(w, actor_id)
     owned_gear = [
         {
@@ -494,31 +506,34 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
     # Display all catalogued goods, not only currently stocked market items.
     # Unlisted crafted/consumable products have no merchant price; do not
     # invent supply or imply that NPC/player markets are live.
-    world_items = []
-    for item in sorted(GOODS | set(GEAR)):
-        if item in RAW_RESOURCES:
-            quotes = [w.regional_quote(city, item)
-                      for city in sorted(actor.discovered_cities)]
-            buys = [q for q in quotes if q.sell_capacity > 0]
-            sells = [q for q in quotes if q.buy_capacity > 0
-                     and w.cities[q.city].gold >= q.player_sell_price]
-            cheapest = min(buys, key=lambda q: (q.player_buy_price, q.city)) if buys else None
-            highest = max(sells, key=lambda q: (q.player_sell_price, q.city)) if sells else None
-            buy_data = ({"city": cheapest.city, "price": cheapest.player_buy_price}
-                        if cheapest else None)
-            sell_data = ({"city": highest.city, "price": highest.player_sell_price}
-                         if highest else None)
-        elif item in GEAR:
-            buy_data = {"city": CAPITAL, "price": GEAR[item].base_value}
-            sell_data = None
-        else:
-            buy_data = sell_data = None
-        world_items.append({"id": item, "category": (
-            "Equipment" if item in GEAR else
-            "Processed" if item in PROCESSED_RESOURCES else
-            "Consumable" if item in CONSUMABLES else "Resource"),
-            "lowest_buy": buy_data, "highest_sell": sell_data,
-            "market_value": None})
+    if ongoing_duel_base is not None:
+        world_items = ongoing_duel_base["world_items"]
+    else:
+        world_items = []
+        for item in sorted(GOODS | set(GEAR)):
+            if item in RAW_RESOURCES:
+                quotes = [w.regional_quote(city, item)
+                          for city in sorted(actor.discovered_cities)]
+                buys = [q for q in quotes if q.sell_capacity > 0]
+                sells = [q for q in quotes if q.buy_capacity > 0
+                         and w.cities[q.city].gold >= q.player_sell_price]
+                cheapest = min(buys, key=lambda q: (q.player_buy_price, q.city)) if buys else None
+                highest = max(sells, key=lambda q: (q.player_sell_price, q.city)) if sells else None
+                buy_data = ({"city": cheapest.city, "price": cheapest.player_buy_price}
+                            if cheapest else None)
+                sell_data = ({"city": highest.city, "price": highest.player_sell_price}
+                             if highest else None)
+            elif item in GEAR:
+                buy_data = {"city": CAPITAL, "price": GEAR[item].base_value}
+                sell_data = None
+            else:
+                buy_data = sell_data = None
+            world_items.append({"id": item, "category": (
+                "Equipment" if item in GEAR else
+                "Processed" if item in PROCESSED_RESOURCES else
+                "Consumable" if item in CONSUMABLES else "Resource"),
+                "lowest_buy": buy_data, "highest_sell": sell_data,
+                "market_value": None})
     resale_prices = {q["item"]: q["player_sell_price"] for q in quote_list}
     net_worth = net_worth_estimate(w, actor, resale_prices)
     housing_data = {

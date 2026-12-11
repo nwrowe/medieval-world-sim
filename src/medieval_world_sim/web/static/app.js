@@ -1,4 +1,4 @@
-import { mergeActionProjection, applyProjectionPatch } from "/state-delta.mjs";
+import { ActionBaselines, applyProjectionPatch } from "/state-delta.mjs";
 import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,prewarmCombatPortrait,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome, gauntletDecisionMarkup } from "/community-views.mjs";
@@ -87,6 +87,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     { id: "people", icon: "⌕", title: "Search" },
   ];
   let state = null;
+  const actionBaselines = new ActionBaselines();
   let duelPreviewTarget = null;
   let caravanRaidTarget = null;
   let combatMarkup = null;
@@ -606,8 +607,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         url !== "/api/auth/login" && url !== "/api/auth/register") {
       headers["X-CSRF-Token"] = csrfToken;
     }
-    if (multiMode && url === "/api/action" && state?.projection_base)
+    if (multiMode && url === "/api/action" && state?.projection_base &&
+        actionBaselines.has(state.projection_base)) {
       headers["X-Oathmere-Projection"] = state.projection_base;
+      headers["X-Oathmere-Projection-Catchup"] = "1";
+    }
     const options = { method: body === undefined ? "GET" : "POST", headers };
     if (body !== undefined) {
       headers["Content-Type"] = "application/json";
@@ -634,9 +638,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         projection.map_clock = reconcileMapClock(priorClock, projection.map_clock, receivedAt);
       }
     }
-    if (response.status === 401) authNeeded = true;
+    if (response.status === 401) { authNeeded = true; actionBaselines.clear(); }
     if (!response.ok) throw Error(data.error || "Request failed");
     authNeeded = false;
+    if (data.state?.projection_base) actionBaselines.remember(data.state);
+    else if (data.projection_base && !Object.hasOwn(data, "patch"))
+      actionBaselines.remember(data);
     return data;
   }
 
@@ -653,12 +660,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       secureWorldClock = multiMode && (health.automatic_clock ?? !manualWorldAdvance);
       if (multiMode) {
         if (emailAuth && emailLink) {
-          authNeeded = true; offline = false; state = null;
+          authNeeded = true; offline = false; state = null; actionBaselines.clear();
           if (emailLink.purpose === "verify") await confirmEmailLink(); else render();
           return;
         }
         if (emailAuth && firstLoginProof) {
-          authNeeded = true; offline = false; state = null; render(); return;
+          authNeeded = true; offline = false; state = null; actionBaselines.clear(); render(); return;
         }
         const account = await request("/api/auth/session");
         csrfToken = account.csrf || "";
@@ -666,6 +673,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           authNeeded = true;
           offline = false;
           state = null;
+          actionBaselines.clear();
           render();
           return;
         }
@@ -775,7 +783,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       // A live event may arrive after a command commits but before its HTTP
       // response. Never overwrite a newer pushed state with an older result.
       if (Object.hasOwn(result, "patch")) {
-        try { state = mergeActionProjection(state, result); }
+        try { state = actionBaselines.merge(state, result); }
         catch { state = await request("/api/state"); }
       } else {
         state = (multiMode && state && result.state &&
@@ -2788,6 +2796,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
             stopLiveEvents();
             stopPresence();
             state = null;
+            actionBaselines.clear();
             combatNoticeAccount = null;
             seenCombatResolution = null;
             document.querySelector(".combat-outcome-notice")?.remove();

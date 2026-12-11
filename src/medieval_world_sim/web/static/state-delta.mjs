@@ -36,3 +36,35 @@ export function mergeActionProjection(state, response) {
     next_world_tick_seconds: response.next_world_tick_seconds,
     map_clock: response.map_clock};
 }
+
+// Action baselines must never be mutated by intervening SSE packets. The
+// large collections are shared read-only; these four nested objects are the
+// ones the live UI edits in place. Keep only a few recent HTTP revisions.
+export class ActionBaselines {
+  constructor(limit = 3) {
+    this.limit = limit;
+    this.views = new Map();
+  }
+  remember(view) {
+    if (!view?.projection_base) return;
+    const saved = {...view};
+    for (const key of ["player", "world_map", "economy", "training_hall"])
+      if (view[key]) saved[key] = {...view[key]};
+    this.views.delete(view.projection_base);
+    this.views.set(view.projection_base, saved);
+    while (this.views.size > this.limit) this.views.delete(this.views.keys().next().value);
+  }
+  has(token) { return this.views.has(token); }
+  clear() { this.views.clear(); }
+  merge(live, response) {
+    if (!live || response.actor_id !== live.actor_id ||
+        response.base_revision !== live.projection_base ||
+        response.activity_revision < (live.activity_revision || 0))
+      throw Error("Stale projection base");
+    const base = this.views.get(response.base_revision);
+    if (!base) throw Error("Missing HTTP projection baseline");
+    const result = mergeActionProjection(base, response);
+    this.remember(result);
+    return result;
+  }
+}

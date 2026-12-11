@@ -44,15 +44,32 @@ parameters, chat content, session credentials or world state. Report generation
 runs on the server's accept-loop maintenance hook, outside gameplay and metrics
 locks. There are no per-request log lines.
 
-## Combat decision
+## Combat partial responses
 
-Watch `duel_turn`, `engage_duel`, `start_encounter`, `start_gauntlet`, and
-`flee_duel` during playtesting. Compare their count, response sizes, p95 total,
-and mean projection + encoding time against execution. Prioritize combat
-partial projections if the response-building portion or aggregate bytes is
-material relative to action processing; if lock wait or execution dominates,
-investigate that path instead. A local run does not measure production
-contention, bandwidth, or browser paint.
+Combat commands (duel starts, attacks, guards, combat spells, fleeing,
+Gauntlet, PvE and caravan combat, and supported guild-war combat actions)
+now use the same revision-bound patch protocol as training and chat. Terminal
+rounds and commands with broader side effects compute the complete authorized
+projection before comparing it with the cached HTTP baseline. An ongoing
+ordinary duel at an unchanged revision reuses surveyed map geometry, travel
+quotes and regional market calculations; all potentially changed combat,
+equipment, economy, bounty, Renown and caravan controls are reprojected.
+
+A capable browser retains independent, shallow copy-on-write HTTP baselines
+so combat can catch up across clock/presence changes that precede the command
+(including accelerated-clock playtesting). The server requires an exact
+cached actor/epoch/base match. Missing or evicted bases, command retries,
+or revisions advancing during the command still recover with a full response.
+Older clients retain the strict-current-base behavior. The server caches at
+most 32 authorized views with an additional aggregate surveyed-tile budget;
+it does not copy raw world history. The browser retains at most three views,
+sharing the large read-only collections.
+
+Watch `duel_turn`, `engage_duel`, `start_encounter`, `start_gauntlet`,
+`caravan_raid_turn`, and `flee_duel` during playtesting. Compare the
+partial and fallback counts, response size, p95 total and mean projection +
+encoding against execution. A local benchmark does not measure production
+contention, internet bandwidth, or browser paint.
 
 For a reproducible disposable-world comparison (fresh versus 40,000 synthetic
 events), run:

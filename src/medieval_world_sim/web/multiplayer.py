@@ -50,16 +50,24 @@ MAX_GLOBAL_COMMANDS_PER_DAY = 4000
 # for public hosting. Keep this entire mode loopback-only.
 # Multiplayer exposure is declared per command.
 MULTI_ACTIONS = MULTIPLAYER_ACTIONS
-# Only commands whose affected projections are understood opt into patches.
-# Anything that can change the shared economy/map/clock uses the full view.
+# Only explicitly supported commands opt into patches. Combat uses the same
+# authoritative full projection composer, with narrow reuse for ongoing duels.
 PROJECTION_GROUPS = {
     "unlock_magic": "progression", "practice_magic": "progression",
     "attune_magic": "progression", "train_combat": "progression",
     "send_chat": "chat", "create_chat_room": "chat",
+    **dict.fromkeys(("start_duel", "engage_duel", "duel_turn", "flee_duel",
+                     "start_encounter", "start_gauntlet", "continue_gauntlet",
+                     "claim_gauntlet", "raid_caravan", "caravan_raid_turn",
+                     "abandon_raid", "start_war_practice", "assist_war_attack",
+                     "use_field_dressing", "cast_war_restoration"), "combat"),
 }
 PROGRESSION_FIELDS = ("player", "magic_nodes", "merits", "events", "users", "wilderness",
                       "combat_stamina_cost", "guard_stamina_cost", "magic_stamina_cost", "combat_moves")
 MAX_PROJECTION_BASES = 32
+# Rough bound on the dominant variable-size cached structure. A fully
+# explored map can use the entire tile budget, without retaining 32 copies.
+MAX_PROJECTION_TILES = 40_320
 
 
 def _jsonable(value):
@@ -661,14 +669,25 @@ class MultiplayerGame:
             "SELECT created_at FROM accounts WHERE actor_id=?", (actor_id,)).fetchone()
         return max(0, (int(time.time()) - birth[0]) // 86400)
 
-    def _remember_projection(self, actor_id, token, groups):
-        # Only scoped wire projections, not another copy of WorldState.
-        self._projection_bases[actor_id] = (token, groups)
+    def _remember_projection(self, actor_id, token, view, *, changed=None):
+        # Only the authorized browser projection, never WorldState. Most
+        # projection rows are freshly allocated; detach the handful of
+        # sections containing nested references to mutable game records.
+        frozen = dict(view)
+        for key in ("arena", "track", "guilds", "duel", "last_duel", "bounties",
+                    "caravan_notices", "trades", "chat"):
+            if key in frozen and (changed is None or key in changed):
+                frozen[key] = deepcopy(frozen[key])
+        self._projection_bases[actor_id] = (token, frozen)
         self._projection_bases.move_to_end(actor_id)
-        while len(self._projection_bases) > MAX_PROJECTION_BASES:
+        while (len(self._projection_bases) > MAX_PROJECTION_BASES or
+               sum(len(v["world_map"]["tiles"]) for _, v in self._projection_bases.values())
+               > MAX_PROJECTION_TILES):
             self._projection_bases.popitem(last=False)
 
-    def _action_projection(self, actor_id, group):
+    def _action_projection(self, actor_id, group, *, ongoing_duel_base=None):
+        if group == "combat":
+            return self._wire_projection(actor_id, ongoing_duel_base=ongoing_duel_base)
         if group == "chat":
             return {"chat": social.chat_projection(self, actor_id)}
         w = self.world
@@ -684,12 +703,14 @@ class MultiplayerGame:
         self._annotate_presence(view)
         return view
 
-    def action_response(self, actor_id, name, params, request_id, base_revision=None, *, timing=None):
+    def action_response(self, actor_id, name, params, request_id, base_revision=None, *, timing=None, catch_up=False):
         """Opt-in projected response, with full-state recovery for stale bases.
 
         Hold the existing world lock across base validation, command commit,
         and projection. A clock tick, presence change, concurrent command,
-        restart, unsupported action, or retry invalidates the incremental path.
+        restart, unsupported action, or retry invalidates the narrow path.
+        Combat clients holding an independent HTTP baseline may catch up
+        after earlier clock ticks using a complete projected diff instead.
         """
         group = PROJECTION_GROUPS.get(name) if isinstance(name, str) else None
         with self._lock:
@@ -697,15 +718,21 @@ class MultiplayerGame:
             self._refresh_presence()
             cached = self._projection_bases.get(actor_id)
             reason = None
+            # Only an explicitly capable client can patch against an older
+            # HTTP projection that has not been mutated by intermediate SSE.
+            known_older_combat_base = (catch_up and group == "combat" and
+                cached is not None and base_revision == cached[0] and
+                base_revision != self._projection_base(actor_id))
             if group is None:
                 pass  # Full response by design, not a failed partial response.
             elif base_revision is None:
                 reason = "no_base"
             elif actor_id not in self.names or cached is None:
                 reason = "base_evicted"
-            elif base_revision != cached[0] or base_revision != self._projection_base(actor_id):
+            elif base_revision != cached[0] or (base_revision != self._projection_base(actor_id)
+                                               and not known_older_combat_base):
                 reason = "stale_base"
-            elif cached[1]["progression"]["player"]["age_days"] != self._age_days(actor_id):
+            elif cached[1]["player"]["age_days"] != self._age_days(actor_id):
                 reason = "age_changed"
             if group is None or reason is not None:
                 if timing is not None:
@@ -717,7 +744,9 @@ class MultiplayerGame:
                     timing.executed()
                 return {"result": result, "state": self.snapshot(actor_id, wire=True)}
             revision, journal_count, minute = self._revision, self._journal_count, self.world.minute
-            before = cached[1][group]
+            base = cached[1]
+            fields = PROGRESSION_FIELDS if group == "progression" else ("chat",)
+            before = base if group == "combat" else {key: base[key] for key in fields}
             if timing is not None:
                 timing.mode = "partial"
                 timing.begin()
@@ -732,13 +761,24 @@ class MultiplayerGame:
                 if timing is not None:
                     timing.fallback("intervening_change")
                 return {"result": result, "state": self.snapshot(actor_id, wire=True)}
-            after = self._action_projection(actor_id, group)
+            # Reuse only stable map/market sections for a nonterminal ordinary
+            # duel turn. Starts, final rounds, caravans and war actions use the
+            # complete authoritative projection, still emitting only a patch.
+            ongoing = (group == "combat" and not known_older_combat_base and name == "duel_turn"
+                       and result.get("outcome") == "ongoing"
+                       and base.get("duel") and not base["duel"].get("caravan")
+                       and base["duel"].get("role") == "attacker"
+                       and base["world_map"]["steps"] == [])
+            after = self._action_projection(actor_id, group,
+                                            ongoing_duel_base=base if ongoing else None)
             if self._revision != revision + 1:
                 if timing is not None:
                     timing.fallback("intervening_change")
                 return {"result": result, "state": self.snapshot(actor_id, wire=True)}
             token = self._projection_base(actor_id)
-            self._remember_projection(actor_id, token, {**cached[1], group: after})
+            # Merge changes into one shared baseline, so subsequent combat,
+            # progression and chat patches all compare against the same view.
+            self._remember_projection(actor_id, token, {**base, **after}, changed=after)
             return {"result": result, "patch": state_delta.diff(before, after),
                     "actor_id": actor_id, "base_revision": base_revision,
                     "projection_base": token,
@@ -746,27 +786,26 @@ class MultiplayerGame:
                     "next_world_tick_seconds": self._next_world_tick_seconds(),
                     "map_clock": self._map_clock()}
 
+    def _wire_projection(self, actor_id, *, ongoing_duel_base=None):
+        result = world_snapshot(self.world, actor_id, self.names[actor_id],
+                                self.npc_names, self.names, self.event_times, True,
+                                age_days=self._age_days(actor_id),
+                                ongoing_duel_base=ongoing_duel_base)
+        result["actor_id"] = actor_id
+        result["chat"], result["trades"] = social.account_social(self, actor_id, result)
+        return result
+
     def snapshot(self, actor_id: str, *, wire=False):
         self._tick_world_clock()
         with self._lock:
             if actor_id not in self.names:
                 raise AuthError("Unknown account")
-            result = world_snapshot(self.world, actor_id, self.names[actor_id],
-                                    self.npc_names, self.names,
-                                    self.event_times, True,
-                                    age_days=self._age_days(actor_id))
-            result["actor_id"] = actor_id
-            # The full snapshot already contains the arena, curriculum,
-            # wilderness, caravan and character projections. Do not compute
-            # the entire SSE payload just to retrieve chat and trades.
-            result["chat"], result["trades"] = social.account_social(self, actor_id, result)
+            result = self._wire_projection(actor_id)
+            if wire:
+                token = self._projection_base(actor_id)
+                self._remember_projection(actor_id, token, result)
+                result["projection_base"] = token
             result["activity_revision"] = self._revision
             result["next_world_tick_seconds"] = self._next_world_tick_seconds()
             result["map_clock"] = self._map_clock()
-            if wire:
-                result["projection_base"] = self._projection_base(actor_id)
-                self._remember_projection(actor_id, result["projection_base"], {
-                    "progression": {key: result[key] for key in PROGRESSION_FIELDS},
-                    "chat": {"chat": result["chat"]},
-                })
             return result

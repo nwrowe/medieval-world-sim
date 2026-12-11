@@ -477,7 +477,8 @@ class GameHandler(BaseHTTPRequestHandler):
                     return
                 self._json(200, self.server.multiplayer.action_response(
                     identity.actor_id, data["action"], data["params"], data["id"],
-                    self.headers.get("X-Oathmere-Projection"), timing=timing))
+                    self.headers.get("X-Oathmere-Projection"), timing=timing,
+                    catch_up=self.headers.get("X-Oathmere-Projection-Catchup") == "1"))
                 return
             elif route == "/api/advance":
                 if set(data) != {"minutes", "id"}:

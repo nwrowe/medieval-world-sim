@@ -14,6 +14,7 @@ from medieval_world_sim.content.combat_attributes import STARTING_STATS
 from medieval_world_sim.core.entities import WorldEvent
 from medieval_world_sim.web.multiplayer import MultiplayerGame
 from medieval_world_sim.web.server import GameHTTPServer
+from medieval_world_sim.web.state_delta import apply
 
 
 def sample(history):
@@ -27,7 +28,8 @@ def sample(history):
             game.world.events.append(WorldEvent(
                 i, "combat_trained", (), len(game.world.events) + 1,
                 data={"actor_id": aid, "attribute": "precision", "gain": 1, "stamina": 5}))
-        base = game.snapshot(aid, wire=True)["projection_base"]
+        state = game.snapshot(aid, wire=True)
+        base = state["projection_base"]
         server = GameHTTPServer(("127.0.0.1", 0), None, multiplayer=game)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -35,7 +37,7 @@ def sample(history):
         serial = 0
         try:
             def action(name, params):
-                nonlocal base, serial
+                nonlocal base, serial, state
                 serial += 1
                 connection.request("POST", "/api/action",
                     body=json.dumps({"action": name, "params": params, "id": f"bench-{serial}"}),
@@ -45,15 +47,21 @@ def sample(history):
                 body = json.loads(response.read())
                 if response.status != 200:
                     raise RuntimeError(f"{name}: {response.status} {body}")
-                base = (body["state"] if "state" in body else body)["projection_base"]
-                return body
+                if "state" in body:
+                    state = body["state"]
+                else:
+                    state = apply(state, body["patch"])
+                    state = {**state, **{k: body[k] for k in ("projection_base",
+                        "activity_revision", "next_world_tick_seconds", "map_clock")}}
+                base = state["projection_base"]
+                return state
 
             action("unlock_magic", {"node_id": "restoration.soothe_wounds"})
             action("practice_magic", {"node_id": "restoration.soothe_wounds"})
-            state = action("start_gauntlet", {})["state"]
+            state = action("start_gauntlet", {})
             # Use actual combat commands and stop at the end of the encounter.
             while state["duel"] and serial < 20:
-                state = action("duel_turn", {"move": "fists", "node_id": ""})["state"]
+                state = action("duel_turn", {"move": "fists", "node_id": ""})
         finally:
             connection.close()
             server.shutdown()

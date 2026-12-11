@@ -102,7 +102,7 @@ class PerformanceHTTPTests(TestCase):
                 start, _ = action("start_gauntlet", {}, "gauntlet")
                 result, combat_size = action("duel_turn", {"move": "fists", "node_id": ""},
                                              "turn", start["state"]["projection_base"])
-                self.assertIn("state", result)
+                self.assertIn("patch", result)
                 action("duel_turn", {"move": "SECRET INVALID MOVE", "node_id": ""},
                        "bad-turn", expected=400)
                 action("PRIVATE SECRET INVALID ACTION", {}, "invalid", expected=400)
@@ -115,7 +115,7 @@ class PerformanceHTTPTests(TestCase):
                     sleep(.01)
                 self.assertEqual(snap["unlock_magic"]["fallback"]["fallback_reasons"], {"no_base": 1})
                 self.assertEqual(snap["practice_magic"]["partial"]["total_bytes"], partial_size)
-                combat = snap["duel_turn"]["full"]
+                combat = snap["duel_turn"]["partial"]
                 self.assertEqual(combat["total_bytes"], combat_size)
                 self.assertEqual(combat["count"], 1)
                 for phase in ("prepare_ms", "execute_ms", "project_ms", "encode_ms", "write_ms"):
