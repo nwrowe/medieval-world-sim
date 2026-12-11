@@ -326,6 +326,109 @@ from ..content.lineages import LINEAGES, active_trait
 from ..content.appearance import appearance_for
 
 
+def player_projection(w, actor_id, age_days=0, housing=None):
+    actor = w.actors[actor_id]
+    now = w.minute
+    housing = w.housing_view(actor_id) if housing is None else housing
+    cargo = sum(actor.inventory.values()) + len(actor.gear_ids)
+    return {
+        "lineage": actor.lineage, "lineage_selected": actor.lineage_selected,
+        "appearance": appearance_for(actor),
+        "lineage_trait_unlocked": active_trait(actor),
+        "discovered_cities": sorted(actor.discovered_cities),
+        "city": actor.city, "destination": ("caravan" if actor.destination is not None and ((actor.id in w.state.caravan_escorts and w.state.caravan_escorts[actor.id].phase != "reserved") or actor.id in w.state.caravan_raid_orders) else actor.destination),
+        "arrival_minute": actor.arrival_minute,
+        "hex_target": (list(actor.travel.hex_target)
+                       if actor.travel.hex_target is not None else None),
+        "gold": actor.gold, "hp": actor.hp, "max_hp": actor.max_hp,
+        "stamina": actor.stamina, "max_stamina": actor.max_stamina,
+        "hunger": actor.vitals.hunger, "level": actor.level,
+        "age_days": age_days,
+        "combat_xp": actor.combat_xp,
+        "level_xp": actor.level_xp,
+        **{key: getattr(actor.progression, key) for key in ATTRIBUTES},
+        "combat_allocated": actor.progression.combat_allocated,
+        "combat_training_location": training_location(w, actor),
+        "effective_combat_stats": {key: round(w.combat.effective_attribute(actor,key), 2) for key in ATTRIBUTES},
+        "critical_rate": w.combat.critical_rate(actor),
+        "work": {
+            "manual": actor.work.manual,
+            "intelligence": actor.work.intelligence,
+            "endurance": actor.work.endurance,
+            "shifts": actor.work.shifts,
+            "experience": dict(actor.work.experience),
+        },
+        "mana": actor.magic.mana, "max_mana": actor.magic.max_mana,
+        "school_xp": dict(actor.magic.school_xp),
+        "attuned_paths": list(actor.magic.attuned_paths),
+        "inventory": dict(actor.inventory),
+        "stored_here": dict(actor.storage.get(actor.city, {})),
+        "stored_gear_cities": {
+            city: len(ids) for city, ids in actor.stored_gear.items()
+        },
+        "storage_cities": {
+            city: sum(contents.values())
+            for city, contents in actor.storage.items()
+        },
+        "cargo": cargo, "cargo_limit": housing.travel_cargo_limit,
+        "ready_minute": actor.ready_minute,
+        "cooldowns": {
+            kind: {
+                "remaining_minutes": remaining(actor, kind, now),
+                "max_minutes": MAX_COOLDOWN_MINUTES,
+            }
+            for kind in ("job", "food", "potion")
+        },
+        "consumables": [
+            {"item": item, "quantity": actor.inventory.get(item, 0),
+             "channel": ("food" if item in FOOD_MINUTES else "potion"),
+             "cooldown_minutes": FOOD_MINUTES.get(item, POTION_MINUTES.get(item, 0))}
+            for item in (*FOOD_MINUTES, *POTION_MINUTES)
+        ],
+        "defeated_until": actor.defeated_until,
+        "road_charm": actor.magic.road_charm,
+        "ward_charge": actor.magic.ward_charge,
+        # Durations are whole simulation minutes. The multiplayer client
+        # subtracts the trusted server clock's partial minute for tooltips.
+        "stamina_next_sim_seconds": (
+            (5 - now % 5) * 60 if actor.stamina < actor.max_stamina else None),
+        "mana_next_sim_seconds": (
+            (10 - now % 10) * 60 if actor.magic.mana < actor.magic.max_mana else None),
+        "health_next_sim_seconds": (
+            (5 - now % 5) * 60 if actor.hp < actor.max_hp else None),
+
+    }
+
+
+def magic_projection(w, actor_id):
+    return [{**asdict(node), "prerequisites": list(node.prerequisites)}
+            for node in w.magic_tree(actor_id)]
+
+
+def combat_projection(w, actor_id, active_duel):
+    actor = w.actors[actor_id]
+    combat_moves = []
+    from ..systems.combat import ATTACK_STAMINA_COST
+    entry_cost = active_duel.get("entry_stamina", ATTACK_STAMINA_COST) if active_duel else ATTACK_STAMINA_COST
+    for move in ("strike", "dagger", "fists"):
+        if move == "strike" and "weapon" not in actor.equipped:
+            continue
+        if move == "dagger" and "secondary" not in actor.equipped:
+            continue
+        label, _, _ = w.combat.melee_option(actor, move)
+        cost = entry_cost
+        combat_moves.append({
+            "move": move, "label": "Primary: " + label if move == "strike" else label,
+            "stamina": cost, "available": actor.stamina >= cost,
+        })
+    return {
+        "combat_stamina_cost": entry_cost,
+        "guard_stamina_cost": entry_cost,
+        "magic_stamina_cost": entry_cost,
+        "combat_moves": combat_moves,
+    }
+
+
 def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
                    npc_names: dict[str, str], human_names: dict[str, str],
                    event_times: dict[int, str], multiplayer: bool,
@@ -342,7 +445,6 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
     housing = w.housing_view(actor_id)
     is_traveling = actor.destination is not None
     now = w.minute
-    cargo = sum(actor.inventory.values()) + len(actor.gear_ids)
     # Advertise only discovered cities and known connected routes.
     atlas = map_projection(w, actor)
     route_quotes = {(step["x"], step["y"]): step for step in atlas["steps"]}
@@ -358,10 +460,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
          "locally_produced": item in CITIES[actor.city].deposits}
         for item in RAW_RESOURCES
     ]
-    magic_nodes = [
-        {**asdict(node), "prerequisites": list(node.prerequisites)}
-        for node in w.magic_tree(actor_id)
-    ]
+    magic_nodes = magic_projection(w, actor_id)
     owned_gear = [
         {
             "id": gid, "kind": w.gear[gid].kind,
@@ -430,20 +529,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
     caravan_notices = []
     rendered_events, active_duel, characters = activity_projection(
         w, actor_id, name, npc_names, human_names, event_times, multiplayer, caravan_notices)
-    combat_moves = []
-    from ..systems.combat import ATTACK_STAMINA_COST
-    entry_cost = active_duel.get("entry_stamina", ATTACK_STAMINA_COST) if active_duel else ATTACK_STAMINA_COST
-    for move in ("strike", "dagger", "fists"):
-        if move == "strike" and "weapon" not in actor.equipped:
-            continue
-        if move == "dagger" and "secondary" not in actor.equipped:
-            continue
-        label, _, _ = w.combat.melee_option(actor, move)
-        cost = entry_cost
-        combat_moves.append({
-            "move": move, "label": "Primary: " + label if move == "strike" else label,
-            "stamina": cost, "available": actor.stamina >= cost,
-        })
+    combat = combat_projection(w, actor_id, active_duel)
     guild_view = w.guild_system.view(actor_id)
     if guild_view["my_guild"]:
         guild_view["my_guild"]["member_names"] = {
@@ -479,73 +565,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
         "training_hall": w.curriculum_system.view(actor_id),
         "chat": w.chat_system.view(actor_id),
         "equipped": dict(actor.equipped),
-        "player": {
-            "lineage": actor.lineage, "lineage_selected": actor.lineage_selected,
-            "appearance": appearance_for(actor),
-            "lineage_trait_unlocked": active_trait(actor),
-            "discovered_cities": sorted(actor.discovered_cities),
-            "city": actor.city, "destination": ("caravan" if actor.destination is not None and ((actor.id in w.state.caravan_escorts and w.state.caravan_escorts[actor.id].phase != "reserved") or actor.id in w.state.caravan_raid_orders) else actor.destination),
-            "arrival_minute": actor.arrival_minute,
-            "hex_target": (list(actor.travel.hex_target)
-                           if actor.travel.hex_target is not None else None),
-            "gold": actor.gold, "hp": actor.hp, "max_hp": actor.max_hp,
-            "stamina": actor.stamina, "max_stamina": actor.max_stamina,
-            "hunger": actor.vitals.hunger, "level": actor.level,
-            "age_days": age_days,
-            "combat_xp": actor.combat_xp,
-            "level_xp": actor.level_xp,
-            **{key: getattr(actor.progression, key) for key in ATTRIBUTES},
-            "combat_allocated": actor.progression.combat_allocated,
-            "combat_training_location": training_location(w, actor),
-            "effective_combat_stats": {key: round(w.combat.effective_attribute(actor,key), 2) for key in ATTRIBUTES},
-            "critical_rate": w.combat.critical_rate(actor),
-            "work": {
-                "manual": actor.work.manual,
-                "intelligence": actor.work.intelligence,
-                "endurance": actor.work.endurance,
-                "shifts": actor.work.shifts,
-                "experience": dict(actor.work.experience),
-            },
-            "mana": actor.magic.mana, "max_mana": actor.magic.max_mana,
-            "school_xp": dict(actor.magic.school_xp),
-            "attuned_paths": list(actor.magic.attuned_paths),
-            "inventory": dict(actor.inventory),
-            "stored_here": dict(actor.storage.get(actor.city, {})),
-            "stored_gear_cities": {
-                city: len(ids) for city, ids in actor.stored_gear.items()
-            },
-            "storage_cities": {
-                city: sum(contents.values())
-                for city, contents in actor.storage.items()
-            },
-            "cargo": cargo, "cargo_limit": housing.travel_cargo_limit,
-            "ready_minute": actor.ready_minute,
-            "cooldowns": {
-                kind: {
-                    "remaining_minutes": remaining(actor, kind, now),
-                    "max_minutes": MAX_COOLDOWN_MINUTES,
-                }
-                for kind in ("job", "food", "potion")
-            },
-            "consumables": [
-                {"item": item, "quantity": actor.inventory.get(item, 0),
-                 "channel": ("food" if item in FOOD_MINUTES else "potion"),
-                 "cooldown_minutes": FOOD_MINUTES.get(item, POTION_MINUTES.get(item, 0))}
-                for item in (*FOOD_MINUTES, *POTION_MINUTES)
-            ],
-            "defeated_until": actor.defeated_until,
-            "road_charm": actor.magic.road_charm,
-            "ward_charge": actor.magic.ward_charge,
-            # Durations are whole simulation minutes. The multiplayer client
-            # subtracts the trusted server clock's partial minute for tooltips.
-            "stamina_next_sim_seconds": (
-                (5 - now % 5) * 60 if actor.stamina < actor.max_stamina else None),
-            "mana_next_sim_seconds": (
-                (10 - now % 10) * 60 if actor.magic.mana < actor.magic.max_mana else None),
-            "health_next_sim_seconds": (
-                (5 - now % 5) * 60 if actor.hp < actor.max_hp else None),
-
-        },
+        "player": player_projection(w, actor_id, age_days, housing),
         "cities": places,
         "contracts": w.city_contracts.view(actor_id),
         "active_contract": w.city_contracts.active(actor_id),
@@ -553,10 +573,7 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
         "multiplayer": multiplayer,
         "duel": active_duel,
         "last_duel": last_duel_projection(w, actor_id, {**npc_names, **human_names, actor_id: name}),
-        "combat_stamina_cost": entry_cost,
-        "guard_stamina_cost": entry_cost,
-        "magic_stamina_cost": entry_cost,
-        "combat_moves": combat_moves,
+        **combat,
         "church": {"price": 20, "available": (
             actor.hp > 0 and actor.defeated_until is None
             and actor.hp < actor.max_hp and

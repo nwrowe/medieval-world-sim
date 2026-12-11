@@ -5,7 +5,10 @@ top-level fields plus actor ID and strictly increasing revision. Never put
 the underlying WorldState or another actor's private assets on the stream.
 """
 
-def activity_delta(previous: dict | None, current: dict) -> dict:
+from . import state_delta
+
+
+def activity_delta(previous: dict | None, current: dict, *, compact_events=False) -> dict:
     if previous is None:
         return dict(current)
     if current["actor_id"] != previous["actor_id"]:
@@ -36,6 +39,14 @@ def activity_delta(previous: dict | None, current: dict) -> dict:
             changed.pop("users")
             if changes:
                 changed["presence_updates"] = changes
+    if compact_events and "events" in changed:
+        event_patch = state_delta.diff(previous.get("events", []), current["events"])
+        # A Chronicle row is substantially larger than an ID in its order
+        # list. Avoid serializing the full response just to compare sizes.
+        if ("upsert" in event_patch and len(current["events"]) >= 8
+                and len(event_patch["upsert"]) * 4 < len(current["events"]) * 3):
+            changed.pop("events")
+            changed["events_patch"] = event_patch
     return {"actor_id": current["actor_id"], "revision": current["revision"],
             "delta": True, **changed}
 
@@ -47,7 +58,11 @@ def apply_activity_delta(previous: dict, delta: dict) -> dict:
     if delta.get("revision", 0) <= previous.get("revision", 0):
         raise ValueError("Stale activity delta")
     output = {**previous, **{key: value for key, value in delta.items()
-                             if key not in ("delta", "presence_updates")}}
+                             if key not in ("delta", "presence_updates", "events_patch")}}
+    if "events_patch" in delta:
+        if "events" in delta:
+            raise ValueError("Conflicting Chronicle delta")
+        output["events"] = state_delta.apply(previous["events"], delta["events_patch"])
     patches = delta.get("presence_updates")
     if patches is not None:
         if "users" in delta or not isinstance(patches, list):

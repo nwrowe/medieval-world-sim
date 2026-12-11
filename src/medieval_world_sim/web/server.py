@@ -46,6 +46,7 @@ ASSETS = {
     "/caravan-notices.mjs": ("caravan-notices.mjs", "application/javascript; charset=utf-8"),
     "/chronicle-views.mjs": ("chronicle-views.mjs", "application/javascript; charset=utf-8"),
     "/live-transitions.mjs": ("live-transitions.mjs", "application/javascript; charset=utf-8"),
+    "/state-delta.mjs": ("state-delta.mjs", "application/javascript; charset=utf-8"),
     "/activity-state.mjs": ("activity-state.mjs", "application/javascript; charset=utf-8"),
     "/economy-views.mjs": ("economy-views.mjs", "application/javascript; charset=utf-8"),
     "/economy-actions.mjs": ("economy-actions.mjs", "application/javascript; charset=utf-8"),
@@ -274,7 +275,8 @@ class GameHandler(BaseHTTPRequestHandler):
                     self.wfile.write(b": heartbeat\n\n")
                 else:
                     payload = game.social_snapshot(identity.actor_id)
-                    update = activity_delta(previous_payload, payload)
+                    update = activity_delta(previous_payload, payload,
+                                            compact_events=urlsplit(self.path).query == "compact=1")
                     output = json.dumps(update, separators=(",", ":"), ensure_ascii=False)
                     event_kind = "activity-delta" if previous_payload is not None else "activity"
                     self.wfile.write(("event: " + event_kind + "\ndata: " + output +
@@ -308,7 +310,7 @@ class GameHandler(BaseHTTPRequestHandler):
         elif route == "/api/state":
             identity = self._multi_auth()
             if identity:
-                self._json(200, self.server.multiplayer.snapshot(identity.actor_id))
+                self._json(200, self.server.multiplayer.snapshot(identity.actor_id, wire=True))
         elif route == "/api/events":
             self._multi_events()
         elif route.startswith(ART_PREFIX):
@@ -383,7 +385,7 @@ class GameHandler(BaseHTTPRequestHandler):
                     data.get("invite"))
                 identity = self.server.multiplayer.identity(token)
                 self._json(200, {"result": {"registered": True}, "csrf": csrf,
-                                 "state": self.server.multiplayer.snapshot(identity.actor_id)},
+                                 "state": self.server.multiplayer.snapshot(identity.actor_id, wire=True)},
                            {"Set-Cookie": self._session_cookie(token)})
                 return
             if route in ("/api/auth/verify", "/api/auth/forgot", "/api/auth/reset"):
@@ -411,7 +413,7 @@ class GameHandler(BaseHTTPRequestHandler):
                     raise ActionError("Invalid sign-in fields")
                 identity = self.server.multiplayer.identity(token)
                 self._json(200, {"result": {"logged_in": True}, "csrf": csrf,
-                                 "state": self.server.multiplayer.snapshot(identity.actor_id)},
+                                 "state": self.server.multiplayer.snapshot(identity.actor_id, wire=True)},
                            {"Set-Cookie": self._session_cookie(token)})
                 return
             identity = self._multi_auth(csrf=True)
@@ -439,8 +441,10 @@ class GameHandler(BaseHTTPRequestHandler):
                             ("chat", identity.actor_id), 12, 60.0)):
                     self._json(429, {"error": "Chat message rate limit reached"})
                     return
-                result = self.server.multiplayer.action(
-                    identity.actor_id, data["action"], data["params"], data["id"])
+                self._json(200, self.server.multiplayer.action_response(
+                    identity.actor_id, data["action"], data["params"], data["id"],
+                    self.headers.get("X-Oathmere-Projection")))
+                return
             elif route == "/api/advance":
                 if set(data) != {"minutes", "id"}:
                     raise ActionError("Advancement requires minutes and request ID")
@@ -450,7 +454,7 @@ class GameHandler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "Not found"})
                 return
             self._json(200, {"result": result,
-                             "state": self.server.multiplayer.snapshot(identity.actor_id)})
+                             "state": self.server.multiplayer.snapshot(identity.actor_id, wire=True)})
         except AuthError:
             self._json(401, {"error": "Invalid username or password"})
         except (ActionError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:

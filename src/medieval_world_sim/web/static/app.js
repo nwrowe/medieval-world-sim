@@ -1,3 +1,4 @@
+import { mergeActionProjection, applyProjectionPatch } from "/state-delta.mjs";
 import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,prewarmCombatPortrait,playerVisual,characterMarkup,appearanceForm,refreshOnboardingAppearance} from "/character-renderer/adapter.mjs";
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome, gauntletDecisionMarkup } from "/community-views.mjs";
@@ -605,6 +606,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         url !== "/api/auth/login" && url !== "/api/auth/register") {
       headers["X-CSRF-Token"] = csrfToken;
     }
+    if (multiMode && url === "/api/action" && state?.projection_base)
+      headers["X-Oathmere-Projection"] = state.projection_base;
     const options = { method: body === undefined ? "GET" : "POST", headers };
     if (body !== undefined) {
       headers["Content-Type"] = "application/json";
@@ -621,7 +624,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     let data;
     try { data = await response.json(); } catch { throw Error("The server sent an invalid response"); }
     if ((url === "/api/state" && data.next_world_tick_seconds !== undefined) ||
-        (data.state && data.state.next_world_tick_seconds !== undefined)) {
+        (data.state && data.state.next_world_tick_seconds !== undefined) ||
+        (Object.hasOwn(data, "patch") && data.next_world_tick_seconds !== undefined)) {
       clockSyncedAt = Date.now();
     }
     for (const projection of [data, data.state]) {
@@ -770,10 +774,15 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       } : { hp: 0, strength: 0, defense: 0, mana: 0 };
       // A live event may arrive after a command commits but before its HTTP
       // response. Never overwrite a newer pushed state with an older result.
-      state = (multiMode && state && result.state &&
-               (state.activity_revision || 0) >
-               (result.state.activity_revision || 0)) ?
-        await request("/api/state") : result.state;
+      if (Object.hasOwn(result, "patch")) {
+        try { state = mergeActionProjection(state, result); }
+        catch { state = await request("/api/state"); }
+      } else {
+        state = (multiMode && state && result.state &&
+                 (state.activity_revision || 0) >
+                 (result.state.activity_revision || 0)) ?
+          await request("/api/state") : result.state;
+      }
       if (state && state.started && state.player.level > oldLevel) {
         levelCelebration = { from: oldLevel, to: state.player.level,
           hp: state.player.max_hp - oldStats.hp,
@@ -1831,7 +1840,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function startLiveEvents() {
     if (!multiMode || !state || !state.started ||
         typeof EventSource === "undefined" || liveEvents) return;
-    const stream = new EventSource("/api/events");
+    const stream = new EventSource("/api/events?compact=1");
     liveEvents = stream;
     const receiveActivity = event => {
       if (stream !== liveEvents || !state || !state.started) return;
@@ -1840,6 +1849,21 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       try { update = JSON.parse(event.data); } catch { return; }
       if (update.actor_id !== state.actor_id ||
           update.revision < (state.activity_revision || 0)) return;
+      if (Object.hasOwn(update, "events_patch")) {
+        try { update.events = applyProjectionPatch(state.events, update.events_patch); }
+        catch {
+          // The HTTP response may have advanced our Chronicle beyond the
+          // stream's base. Recover authoritatively instead of dropping rows.
+          void request("/api/state").then(latest => {
+            if (state?.actor_id === latest.actor_id &&
+                latest.activity_revision >= (state.activity_revision || 0)) {
+              state = latest;
+              render();
+            }
+          }).catch(() => {});
+          return;
+        }
+      }
       const priorGroup = !pending && !combatPresentation && state.duel?.group_rounds ?
         {...state, player:{...state.player}, duel:state.duel} : null;
       state.activity_revision = update.revision;

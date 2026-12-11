@@ -8,6 +8,7 @@ multiplayer host or a substitute for a row-locked production database.
 from __future__ import annotations
 
 from copy import deepcopy
+from collections import OrderedDict
 from dataclasses import asdict, is_dataclass
 from datetime import datetime, timezone, timedelta
 import hashlib
@@ -31,7 +32,8 @@ from ..errors import ActionError
 from ..systems.cooldowns import remaining
 from .session import (GameSession, NPC_NAMES, START_CITY, INITIAL_GOLD,
                       ADVANCE_LIMIT, UI_ACTIONS, world_snapshot)
-from . import social, accounts, journal, ledger, checkpoint, npc_runtime
+from . import social, accounts, journal, ledger, checkpoint, npc_runtime, state_delta
+from .projection import player_projection, magic_projection, combat_projection, activity_projection
 from .accounts import (AuthError, Identity, _digest, _password_hash,
                        MAX_ACCOUNTS, INVITE_VALID_SECONDS, MAX_INVITES_PER_BATCH,
                        SESSION_SECONDS, PASSWORD_N, PASSWORD_R, PASSWORD_P,
@@ -48,6 +50,16 @@ MAX_GLOBAL_COMMANDS_PER_DAY = 4000
 # for public hosting. Keep this entire mode loopback-only.
 # Multiplayer exposure is declared per command.
 MULTI_ACTIONS = MULTIPLAYER_ACTIONS
+# Only commands whose affected projections are understood opt into patches.
+# Anything that can change the shared economy/map/clock uses the full view.
+PROJECTION_GROUPS = {
+    "unlock_magic": "progression", "practice_magic": "progression",
+    "attune_magic": "progression", "train_combat": "progression",
+    "send_chat": "chat", "create_chat_room": "chat",
+}
+PROGRESSION_FIELDS = ("player", "magic_nodes", "merits", "events", "users", "wilderness",
+                      "combat_stamina_cost", "guard_stamina_cost", "magic_stamina_cost", "combat_moves")
+MAX_PROJECTION_BASES = 32
 
 
 def _jsonable(value):
@@ -84,6 +96,8 @@ class MultiplayerGame:
         self._lock = threading.RLock()
         self._activity_changed = threading.Condition(self._lock)
         self._revision = 0
+        self._projection_epoch = secrets.token_hex(12)
+        self._projection_bases = OrderedDict()
         self._journal_count = 0
         self._checkpoint_worker = checkpoint.CheckpointWorker(self)
         # The cache stores strictly actor-scoped activity at a committed
@@ -639,18 +653,84 @@ class MultiplayerGame:
     def release_event_slot(self):
         self._event_slots.release()
 
-    def snapshot(self, actor_id: str):
+    def _projection_base(self, actor_id):
+        return f"{self._projection_epoch}:{actor_id}:{self._revision}"
+
+    def _age_days(self, actor_id):
+        birth = self.db.execute(
+            "SELECT created_at FROM accounts WHERE actor_id=?", (actor_id,)).fetchone()
+        return max(0, (int(time.time()) - birth[0]) // 86400)
+
+    def _remember_projection(self, actor_id, token, groups):
+        # Only scoped wire projections, not another copy of WorldState.
+        self._projection_bases[actor_id] = (token, groups)
+        self._projection_bases.move_to_end(actor_id)
+        while len(self._projection_bases) > MAX_PROJECTION_BASES:
+            self._projection_bases.popitem(last=False)
+
+    def _action_projection(self, actor_id, group):
+        if group == "chat":
+            return {"chat": social.chat_projection(self, actor_id)}
+        w = self.world
+        events, duel, users = activity_projection(
+            w, actor_id, self.names[actor_id], self.npc_names, self.names,
+            self.event_times, True)
+        view = {"player": player_projection(w, actor_id, self._age_days(actor_id)),
+                "magic_nodes": magic_projection(w, actor_id),
+                "merits": w.merit_system.view(actor_id),
+                "events": events, "users": users,
+                "wilderness": w.wilderness.view(actor_id),
+                **combat_projection(w, actor_id, duel)}
+        self._annotate_presence(view)
+        return view
+
+    def action_response(self, actor_id, name, params, request_id, base_revision=None):
+        """Opt-in projected response, with full-state recovery for stale bases.
+
+        Hold the existing world lock across base validation, command commit,
+        and projection. A clock tick, presence change, concurrent command,
+        restart, unsupported action, or retry invalidates the incremental path.
+        """
+        group = PROJECTION_GROUPS.get(name) if isinstance(name, str) else None
+        with self._lock:
+            self._tick_world_clock()
+            self._refresh_presence()
+            cached = self._projection_bases.get(actor_id)
+            if (group is None or actor_id not in self.names or cached is None
+                    or base_revision != cached[0] or base_revision != self._projection_base(actor_id)
+                    or cached[1]["progression"]["player"]["age_days"] != self._age_days(actor_id)):
+                result = self.action(actor_id, name, params, request_id)
+                return {"result": result, "state": self.snapshot(actor_id, wire=True)}
+            revision, journal_count, minute = self._revision, self._journal_count, self.world.minute
+            before = cached[1][group]
+            result = self.action(actor_id, name, params, request_id)
+            # Any unexpected intervening world change uses the ordinary
+            # authoritative snapshot instead of a potentially incomplete patch.
+            self._refresh_presence()
+            if (self._revision != revision + 1 or self._journal_count != journal_count + 1
+                    or self.world.minute != minute):
+                return {"result": result, "state": self.snapshot(actor_id, wire=True)}
+            after = self._action_projection(actor_id, group)
+            if self._revision != revision + 1:
+                return {"result": result, "state": self.snapshot(actor_id, wire=True)}
+            token = self._projection_base(actor_id)
+            self._remember_projection(actor_id, token, {**cached[1], group: after})
+            return {"result": result, "patch": state_delta.diff(before, after),
+                    "actor_id": actor_id, "base_revision": base_revision,
+                    "projection_base": token,
+                    "activity_revision": self._revision,
+                    "next_world_tick_seconds": self._next_world_tick_seconds(),
+                    "map_clock": self._map_clock()}
+
+    def snapshot(self, actor_id: str, *, wire=False):
         self._tick_world_clock()
         with self._lock:
             if actor_id not in self.names:
                 raise AuthError("Unknown account")
-            birth = self.db.execute(
-                "SELECT created_at FROM accounts WHERE actor_id=?",
-                (actor_id,)).fetchone()
             result = world_snapshot(self.world, actor_id, self.names[actor_id],
                                     self.npc_names, self.names,
                                     self.event_times, True,
-                                    age_days=max(0, (int(time.time()) - birth[0]) // 86400))
+                                    age_days=self._age_days(actor_id))
             result["actor_id"] = actor_id
             # The full snapshot already contains the arena, curriculum,
             # wilderness, caravan and character projections. Do not compute
@@ -659,4 +739,10 @@ class MultiplayerGame:
             result["activity_revision"] = self._revision
             result["next_world_tick_seconds"] = self._next_world_tick_seconds()
             result["map_clock"] = self._map_clock()
+            if wire:
+                result["projection_base"] = self._projection_base(actor_id)
+                self._remember_projection(actor_id, result["projection_base"], {
+                    "progression": {key: result[key] for key in PROGRESSION_FIELDS},
+                    "chat": {"chat": result["chat"]},
+                })
             return result

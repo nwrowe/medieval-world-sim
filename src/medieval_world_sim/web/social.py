@@ -74,16 +74,22 @@ def annotate_presence(game: MultiplayerGame, projection: dict) -> None:
         if user["kind"] == "human":
             user["presence"] = game._presence_status.get(user["id"], "offline")
 
-def account_social(game: MultiplayerGame, actor_id: str, projection: dict) -> tuple[dict, list]:
-    """Only the social additions missing from a full world snapshot."""
-    game._annotate_presence(projection)
-    chat = game.world.chat_system.view(actor_id)
+def chat_projection(game, actor_id, chat=None):
+    if chat is None:
+        chat = game.world.chat_system.view(actor_id)
     for channel in chat["channels"]:
         if channel["kind"] == "direct":
             channel["label"] = game.names.get(channel["target"], "Player")
     for message in chat["messages"]:
         message["sender_name"] = game.names.get(
             message["sender"], message["sender"])
+    return chat
+
+
+def account_social(game: MultiplayerGame, actor_id: str, projection: dict) -> tuple[dict, list]:
+    """Only the social additions missing from a full world snapshot."""
+    game._annotate_presence(projection)
+    chat = chat_projection(game, actor_id, projection.get("chat"))
     trades = game.world.trades_system.list_for(actor_id)
     for proposal in trades:
         proposal["maker_name"] = game.names.get(proposal["maker"], "Player")
@@ -118,7 +124,7 @@ def social_view(game: MultiplayerGame, actor_id: str,
             "last_duel": activity["last_duel"],
             "player": {
                 "health_next_sim_seconds": (
-                    (3 - now % 3) * 60 if actor_state.hp < actor_state.max_hp else None),
+                    (5 - now % 5) * 60 if actor_state.hp < actor_state.max_hp else None),
                 "stamina_next_sim_seconds": (
                     (5 - now % 5) * 60 if actor_state.stamina < actor_state.max_stamina else None),
                 "mana_next_sim_seconds": (
