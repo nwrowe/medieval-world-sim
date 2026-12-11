@@ -686,12 +686,12 @@ export function createWorldViews(ctx) {
   }
   const practiceScenes = {
     restoration: {
-      setting: "In the chapel infirmary, you place your hands above a patient's bandaged arm and guide a thread of warmth into the wounded flesh.",
+      setting: "In the church infirmary, you place your hands above a patient's bandaged arm and guide a thread of warmth into the wounded flesh.",
       success: "The ache softens under your touch. An attending healer nods and quietly asks you to return for further study.",
       failure: "The warmth disperses before it settles. The healer shows you where your focus faltered.",
     },
     divination: {
-      setting: "In the archive tower, you lay a handful of old coins beneath a candle and search their shifting shadows for a pattern.",
+      setting: "You lay a handful of old coins beneath a candle and search their shifting shadows for a pattern.",
       success: "For one clear instant, the pattern holds. You record what you saw before it fades.",
       failure: "The shadows scatter into unrelated shapes. You mark the mistake and try to understand it.",
     },

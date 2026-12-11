@@ -115,14 +115,13 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
     active_encounters = {}
     encounter_outcomes = {}
     hex_departures = {}
-    public_names = {**npc_names, **human_names, actor_id: name}
     from ..content.encounters import enemy_id, profile
     from ..systems.arena import enemy_id as arena_enemy_id, GLADIATORS
     public_names.update({arena_enemy_id(i+1, actor_id, legacy=legacy): spec.enemy
                          for legacy in (False, True) for i,spec in enumerate(GLADIATORS)})
     if w.state.combat_attributes_v2:
         public_names.update({enemy_id(s.id, actor_id): profile(w, s).enemy for s in w.geography.sites if profile(w, s)})
-    for event in w.events:
+    def visible(event):
         # A player's Chronicle must never expose another account's private
         # purchases, inventory changes, employment or other action history.
         if multiplayer:
@@ -136,8 +135,26 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                 if event.kind in COMBAT_EVENTS else
                 (data.get("actor_id"),)
             )
-            if actor_id not in participants:
-                continue
+            return actor_id in participants
+        return True
+    visible_events = [event for event in w.events if visible(event)]
+    cutoff = len(visible_events)
+    remaining = 500
+    while cutoff and remaining:
+        cutoff -= 1
+        if visible_events[cutoff].kind != "hex_journey_started":
+            remaining -= 1
+    notice_kinds = ("caravan_raid", "caravan_player_battle", "caravan_escort_completed",
+                    "caravan_escort_failed", "caravan_raid_cancelled")
+    context_kinds = {"starter_purchase", "gear_created", "equipped", "unequipped",
+                     "hex_journey_started", "hex_arrived", "travel_started", "travel_stopped"}
+    for index, event in enumerate(visible_events):
+        notice = (caravan_notices is not None and event.kind in notice_kinds
+                  and event.data.get("actor_id") == actor_id)
+        recent = index >= cutoff
+        render_event = recent or notice
+        if not render_event and event.kind not in context_kinds and not event.kind.startswith("duel_"):
+            continue
         info = event.data
         # Keep the journal intact; only completed hex journeys enter the Chronicle.
         # Match the scheduled arrival to avoid pairing a cancelled trip with a later visit.
@@ -149,25 +166,18 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             hex_departures.pop(info.get("actor_id"), None)
         if event.kind in ("starter_purchase", "gear_created"):
             gear_kinds[info.get("gear_id")] = info.get("item")
+        rendered = (_friendly_event(
+            event, gear_kinds=gear_kinds, equipped_kinds=equipped_kinds,
+            recorded_at=event_times.get(event.event_id), human_names=public_names)
+            if render_event else {})
         if event.kind == "equipped":
             prior_slot = info.get("slot")
-            rendered = _friendly_event(
-                event, gear_kinds=gear_kinds,
-                equipped_kinds=equipped_kinds,
-                recorded_at=event_times.get(event.event_id),
-                human_names=public_names)
             equipped_kinds[prior_slot] = gear_kinds.get(info.get("gear_id"), prior_slot)
-        else:
-            rendered = _friendly_event(
-                event, gear_kinds=gear_kinds,
-                equipped_kinds=equipped_kinds,
-                recorded_at=event_times.get(event.event_id),
-                human_names=public_names)
-            if event.kind == "unequipped":
-                equipped_kinds.pop(info.get("slot"), None)
+        elif event.kind == "unequipped":
+            equipped_kinds.pop(info.get("slot"), None)
         # Gate notices are based on actual, account-scoped arrivals, including
         # journeys made by clicking a settlement on the hex map.
-        if info.get("actor_id") == actor_id and event.kind in ("arrived", "hex_arrived"):
+        if render_event and info.get("actor_id") == actor_id and event.kind in ("arrived", "hex_arrived"):
             town = (w.geography_settlements.get(info.get("city")) if event.kind == "arrived"
                     else next((s for s in w.geography.settlements
                                if (s.x, s.y) == (info.get("x"), info.get("y"))), None))
@@ -214,6 +224,8 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                     if outcome:
                         encounter_outcomes[identifier] = outcome
                         del active_encounters[pair]
+        if not render_event:
+            continue
         # Only the targeted, auto-defending account receives private HUD
         # playback samples. The latest server snapshot stays authoritative.
         hits = ()
@@ -238,10 +250,9 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                     replay = last
             if replay and replay.get("furlongs"):
                 rendered["race_replay"] = replay
-        rendered_events.append(rendered)
-        if caravan_notices is not None and event.kind in (
-                "caravan_raid", "caravan_player_battle", "caravan_escort_completed",
-                "caravan_escort_failed", "caravan_raid_cancelled") and info.get("actor_id") == actor_id:
+        if recent:
+            rendered_events.append(rendered)
+        if notice:
             caravan_notices.append(rendered)
     for item in rendered_events:
         if "encounter_id" in item:

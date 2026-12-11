@@ -21,6 +21,7 @@ from ..content.combat_attributes import (ATTRIBUTES, STARTING_STATS, activate_at
     TRAINING_EXPONENT)
 from .events import event_payload
 from threading import RLock
+from copy import deepcopy
 
 HOUR = 60
 CARRY_LIMIT = 20
@@ -224,9 +225,12 @@ class WorldEngine:
                 + sum(t.offer.gold for t in self.state.trades.values()))
 
     def _emit(self, kind: str, *details: object) -> None:
+        # History is append-only. Capture mutable payloads at emission so
+        # subsequent changes to combat logs, offers, etc. cannot rewrite it.
+        captured = deepcopy(details)
         self.events.append(WorldEvent(
-            self.minute, kind, tuple(details), len(self.events) + 1,
-            self._current_action_id, 1, event_payload(kind, tuple(details))
+            self.minute, kind, captured, len(self.events) + 1,
+            self._current_action_id, 1, event_payload(kind, captured)
         ))
 
     def _actor(self, actor_id: str) -> Actor:
@@ -978,7 +982,7 @@ class WorldEngine:
             if existing is not None:
                 if existing[0] != signature:
                     raise ActionError("Action ID reused for a different command")
-                return existing[1]
+                return deepcopy(existing[1])
             # Duplicate requests must return their receipt even after a duel begins.
             if (any(principal_id in (d.attacker_id, d.defender_id, *d.assistants)
                      for d in self.state.duels.values())
@@ -997,7 +1001,10 @@ class WorldEngine:
             self._current_action_id = action_id
             try:
                 result = getattr(self, method_name)(principal_id, *(params[field] for field in fields))
-                self.state.command_receipts[action_id] = (signature, result)
+                # Results can contain mutable game state (e.g. race results).
+                # Freeze the historical receipt by detaching it; retries must
+                # not change its value or expose the stored object to callers.
+                self.state.command_receipts[action_id] = (signature, deepcopy(result))
                 return result
             finally:
                 self._current_action_id = previous_id

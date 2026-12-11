@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections import Counter, deque
 from copy import deepcopy
+from ..core.transactions import history_memo
 from dataclasses import asdict, fields, replace
 from hashlib import sha256
 import json
@@ -283,7 +284,7 @@ def step(game: MultiplayerGame, journal_seq: int) -> int:
             if target is None or target.kind != "npc":
                 raise RuntimeError("Automated NPC combat cannot attack a human account")
         engine_id = f"npc-live:{journal_seq}:{npc_id}"
-        snapshot = deepcopy(game.world.state)
+        snapshot = deepcopy(game.world.state, history_memo(game.world.state))
         first_event = len(game.world.events)
         error = ""
         result = None

@@ -208,6 +208,17 @@ def create_schema(game: MultiplayerGame) -> None:
     game.db.execute(
         "CREATE INDEX IF NOT EXISTS journal_player_command_budget "
         "ON world_journal(seq) WHERE COALESCE(server_clock,0)=0")
+    game.db.execute(
+        "CREATE INDEX IF NOT EXISTS journal_player_account_day "
+        "ON world_journal(actor_id, recorded_at) "
+        "WHERE COALESCE(server_clock,0)=0 AND kind IN ('action','advance')")
+    game.db.execute(
+        "CREATE INDEX IF NOT EXISTS journal_player_world_day "
+        "ON world_journal(recorded_at) "
+        "WHERE COALESCE(server_clock,0)=0 AND kind IN ('action','advance')")
+    game.db.execute(
+        "CREATE INDEX IF NOT EXISTS journal_chat_account_day "
+        "ON world_journal(actor_id, recorded_at) WHERE action='send_chat'")
     game._rng_key = game.db.execute(
         "SELECT value FROM world_meta WHERE name='rng_key'").fetchone()[0]
     game.db.execute(

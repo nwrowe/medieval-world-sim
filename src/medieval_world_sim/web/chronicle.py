@@ -94,48 +94,65 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
     gear_kind = gear_kinds.get(info.get("gear_id"))
     bounty_city = CITIES.get(info.get("city"))
     bounty_origin = f" in {bounty_city.name}" if bounty_city else ""
-    readable = {
-        "bounty_accepted": f"Bounty accepted{bounty_origin}: {info.get('name')} · {info.get('reward')}g",
-        "bounty_cancelled": f"Bounty cancelled: {info.get('name')}",
-        "bounty_expired": f"Bounty expired: {info.get('name')}",
-        "bounty_completed": f"Bounty completed: {info.get('name')} · +{info.get('reward')}g",
-        "encounter_finished": f"{info.get('name')} · encounter {info.get('outcome')}",
-        "trade_proposed": (
-            f"Trade #{info.get('trade_id')}: "
+    # Format only the matching event; most templates are irrelevant.
+    match event.kind:
+        case 'bounty_accepted':
+            text = (f"Bounty accepted{bounty_origin}: {info.get('name')} · {info.get('reward')}g")
+        case 'bounty_cancelled':
+            text = (f"Bounty cancelled: {info.get('name')}")
+        case 'bounty_expired':
+            text = (f"Bounty expired: {info.get('name')}")
+        case 'bounty_completed':
+            text = (f"Bounty completed: {info.get('name')} · +{info.get('reward')}g")
+        case 'encounter_finished':
+            text = (f"{info.get('name')} · encounter {info.get('outcome')}")
+        case 'trade_proposed':
+            text = (f"Trade #{info.get('trade_id')}: "
             f"{who(info.get('maker_id'))} offered to {who(info.get('recipient_id'))}: "
             f"offered {_trade_assets_text(info.get('offer'))}; "
-            f"requested {_trade_assets_text(info.get('request'))}"
-        ),
-        "trade_settled": (
-            f"Trade #{info.get('trade_id')} completed: "
+            f"requested {_trade_assets_text(info.get('request'))}")
+        case 'trade_settled':
+            text = (f"Trade #{info.get('trade_id')} completed: "
             f"{who(info.get('maker_id'))} offered {_trade_assets_text(info.get('offer'))}; "
-            f"{who(info.get('recipient_id'))} provided {_trade_assets_text(info.get('request'))}"
-        ),
-        "trade_closed": (
-            f"Trade #{info.get('trade_id')} canceled by {who(info.get('actor_id'))}: "
-            f"escrow returned to {who(info.get('maker_id'))}"
-        ),
-        "recovered": "Recovered from injuries",
-        "level_up": f"Reached level {info.get('level')}",
-        "combat_attributes_allocated": "Allocated starting combat attributes",
-        "combat_trained": f"Trained {info.get('attribute', '').title()} · +{info.get('gain')} · {info.get('stamina')} stamina spent",
-        "gear_broken": f"{info.get('item')} broke",
-        "gathered": f"Gathered {info.get('quantity')} {info.get('item')}",
-        "caravan_escort_accepted": f"Accepted caravan escort · payment {info.get('reward')}g on delivery",
-        "caravan_escort_joined": "Rendezvoused with caravan and began escorting",
-        "caravan_escort_completed": f"Safely delivered caravan · earned {info.get('reward')}g",
-        "caravan_escort_abandoned": "Abandoned caravan escort · payment forfeited",
-        "caravan_escort_failed": (
-            "Caravan escort failed · " + ("defeated in battle" if info.get("reason") == "defeated"
+            f"{who(info.get('recipient_id'))} provided {_trade_assets_text(info.get('request'))}")
+        case 'trade_closed':
+            text = (f"Trade #{info.get('trade_id')} canceled by {who(info.get('actor_id'))}: "
+            f"escrow returned to {who(info.get('maker_id'))}")
+        case 'recovered':
+            text = ("Recovered from injuries")
+        case 'level_up':
+            text = (f"Reached level {info.get('level')}")
+        case 'combat_attributes_allocated':
+            text = ("Allocated starting combat attributes")
+        case 'combat_trained':
+            text = (f"Trained {info.get('attribute', '').title()} · +{info.get('gain')} · {info.get('stamina')} stamina spent")
+        case 'gear_broken':
+            text = (f"{info.get('item')} broke")
+        case 'gathered':
+            text = (f"Gathered {info.get('quantity')} {info.get('item')}")
+        case 'caravan_escort_accepted':
+            text = (f"Accepted caravan escort · payment {info.get('reward')}g on delivery")
+        case 'caravan_escort_joined':
+            text = ("Rendezvoused with caravan and began escorting")
+        case 'caravan_escort_completed':
+            text = (f"Safely delivered caravan · earned {info.get('reward')}g")
+        case 'caravan_escort_abandoned':
+            text = ("Abandoned caravan escort · payment forfeited")
+        case 'caravan_escort_failed':
+            text = ("Caravan escort failed · " + ("defeated in battle" if info.get("reason") == "defeated"
                                        else "rendezvous interrupted by raid" if info.get("reason") == "raid interrupted rendezvous"
                                        else "missed departure" if info.get("reason") == "missed departure"
-                                       else "convoy destroyed") + " · payment forfeited"),
-        "caravan_defensive_hit": f"Caravan defense · {info.get('strike', {}).get('damage', 0)} damage taken",
-        "caravan_raid_move": f"Caravan raid · Round {info.get('round')} · {info.get('move')}",
-        "caravan_raid_committed": "Committed to a caravan raid",
-        "caravan_raid_cancelled": f"Raid cancelled ({info.get('reason')})",
-        "caravan_player_battle": (
-            f"{info.get('name')} · {'Raider' if info.get('side') == 'raid' else 'Defender'} · "
+                                       else "convoy destroyed") + " · payment forfeited")
+        case 'caravan_defensive_hit':
+            text = (f"Caravan defense · {info.get('strike', {}).get('damage', 0)} damage taken")
+        case 'caravan_raid_move':
+            text = (f"Caravan raid · Round {info.get('round')} · {info.get('move')}")
+        case 'caravan_raid_committed':
+            text = ("Committed to a caravan raid")
+        case 'caravan_raid_cancelled':
+            text = (f"Raid cancelled ({info.get('reason')})")
+        case 'caravan_player_battle':
+            text = (f"{info.get('name')} · {'Raider' if info.get('side') == 'raid' else 'Defender'} · "
             + ("convoy defended" if info.get("survived") else "convoy seized")
             + (" · draw: time expired" if info.get("draw_reason") == "timeout" else " · draw: round limit reached" if info.get("draw_reason") else "")
             + (" · you were defeated" if info.get("defeated") else "")
@@ -144,101 +161,158 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
               f"{info.get('damage')} damage dealt, {info.get('taken')} taken, "
               f"{info.get('stamina')} stamina spent · {info.get('gold')}g reward "
               f"({info.get('fairness')}% difficulty multiplier)"
-            + (" · repeat-opponent reward reduced" if info.get("repeated") else "")),
-        "caravan_raid": (
-            f"{info.get('name')} ambushed · "
+            + (" · repeat-opponent reward reduced" if info.get("repeated") else ""))
+        case 'caravan_raid':
+            text = (f"{info.get('name')} ambushed · "
             + ("caravan defended" if info.get("survived") else "caravan destroyed")
             + (" · you were defeated" if info.get("defeated") else "")
             + f" · {info.get('escorts')} player escorts, {info.get('rounds')} rounds · "
               f"{info.get('guards')}/{info.get('guards_before')} guards survived · "
               f"{info.get('raiders_before', 0) - info.get('raiders', 0)}/{info.get('raiders_before')} raiders defeated · "
               f"{info.get('damage')} damage dealt, {info.get('taken')} taken, "
-              f"{info.get('stamina')} stamina spent"),
-        "travel_started": f"Departed for {info.get('destination')}",
-        "arrived": f"Arrived in {info.get('city')}",
-        "hex_explored": f"Explored hex {info.get('x')}, {info.get('y')}",
-        "hex_journey_started": (
-            f"Began exploring hex {info.get('x')}, {info.get('y')}"),
-        "travel_cancelled": "Cancelled interrupted journey",
-        "travel_stopped": f"Stopped traveling at ({info.get('x')}, {info.get('y')})",
-        "hex_arrived": f"Arrived at hex {info.get('x')}, {info.get('y')}",
-        "regional_bought": f"Bought {info.get('quantity')} {info.get('item')} for {info.get('total')}g",
-        "regional_sold": f"Sold {info.get('quantity')} {info.get('item')} for {info.get('total')}g",
-        "home_purchased": f"Purchased a {info.get('tier')}",
-        "home_upgraded": f"Upgraded home to {info.get('tier')}",
-        "home_facility_built": f"Built {info.get('facility')}",
-        "vehicle_purchased": f"Purchased {info.get('vehicle')}",
-        "vehicle_selected": f"Travel vehicle: {info.get('vehicle') or 'walking'}",
-        "magic_unlocked": f"Began studying {str(info.get('node_id', '')).replace('_', ' ').replace('.', ' / ')}",
-        "magic_attuned": "Updated advanced magic specializations",
-        "consumed": f"Used {info.get('item')}",
-        "starter_purchase": f"Purchased {str(info.get('item', 'equipment')).replace('_', ' ')} for {info.get('price', 0)}g",
-        "equipped": f"Equipped {str(gear_kind or info.get('slot', 'gear')).replace('_', ' ')}",
-        "unequipped": f"Unequipped {str(equipped_kinds.get(info.get('slot')) or info.get('slot') or 'gear').replace('_', ' ')}",
-        "goods_stored": f"Stored {info.get('quantity')} {str(info.get('item')).replace('_',' ')} in {info.get('city')}",
-        "tavern_room_rented": f"Rented room for {info.get('gold')}g",
-        "tavern_mead_bought": f"Bought mead for {info.get('gold')}g",
-        "goods_discarded": f"Discarded {info.get('quantity')} {str(info.get('item')).replace('_',' ')}",
-        "gear_discarded": f"Discarded {str(info.get('item')).replace('_',' ')} #{info.get('gear_id')}",
-        "goods_retrieved": f"Retrieved {info.get('quantity')} {str(info.get('item')).replace('_',' ')} from {info.get('city')}",
-        "guild_founded": f"Founded the guild {info.get('name')}",
-        "guild_invited": f"Guild invitation sent to {info.get('candidate_id')}",
-        "guild_joined": f"Joined guild {info.get('guild_id')}",
-        "guild_role_changed": f"Appointed {info.get('member_id')} as {info.get('role')}",
-        "guild_left": f"Left guild {info.get('guild_id')}",
-        "course_tuition_paid": f"Paid {info.get('gold')} gold to study {info.get('school')}",
-        "course_started": f"Enrolled in {info.get('school')} course #{info.get('course_index', 0) + 1}",
-        "course_completed": f"Finished {info.get('school')} course; +{info.get('bonus')} {info.get('stat')}",
-        "school_graduated": f"Graduated from {info.get('school')}",
-        "school_capstone_perk": f"{info.get('school')} capstone: +{info.get('bonus')} {info.get('stat')}",
-        "school_martial_perk": f"{info.get('school')} martial training: +{info.get('bonus')} {info.get('stat')}",
-        "merit_claimed": f"Renown earned: {info.get('achievement')}",
-        "merit_upgrade": f"Renown improvement purchased: {info.get('perk')}",
-        "church_healed": f"Church healing restored {info.get('health_restored')} HP for {info.get('gold')} gold",
-        "archery_started": "Entered the archery contest",
-        "archery_finished": f"Archery contest · {info.get('score')} points",
-        "archery_match_created": "Opened a two-player archery match",
-        "archery_match_joined": "Joined a two-player archery match",
-        "archery_match_cancelled": "Cancelled the waiting archery match",
-        "archery_match_finished": f"Archery match · {str(info.get('outcome')).title()} · {info.get('score')}–{info.get('opponent_score')} points" + (" (forfeit)" if info.get("reason") == "forfeit" else ""),
-        "horse_sold": f"Sold {str(info.get('breed')).replace('_', ' ')} for {info.get('gold')} gold",
-        "arena_race_scheduled": f"Entered the {str(info.get('course')).title()} race",
-        "horse_purchased": f"Purchased {info.get('breed')} racehorse for {info.get('gold')} gold",
-        "horse_trained": f"Trained {info.get('breed')} · +{info.get('gain')} {info.get('attribute')} · {info.get('stamina')} stamina",
-        "arena_race_completed": f"{str(info.get('course') or '').title()} race · {info.get('breed')} placed #{info.get('placing')} · +{info.get('xp')} riding XP" + (f" · {info.get('prize')}g" if info.get('prize') else ""),
-        "gauntlet_started": f"Entered the Gauntlet in {CITIES[info['city']].name if event.kind == 'gauntlet_started' else ''}",
-        "gauntlet_bout_won": f"Gauntlet · defeated {info.get('name')} ({info.get('stage')}/10)",
-        "gauntlet_finished": f"Gauntlet {info.get('status')} · {info.get('cleared')}/10 opponents · {info.get('prize')}g",
-        "horse_raced": f"Raced {info.get('breed')}: place {info.get('placing')}, earned {info.get('xp')} riding XP and {info.get('prize')} gold",
-        "duel_started": f"Challenge begun against {who(info.get('defender_id'))}",
-        "duel_round": (
-            f"Combat round {info.get('round')}: {info.get('move')} "
-            f"({info.get('damage')} damage, {info.get('retaliation')} returned)"
-        ),
-        "duel_finished": (
-            f"{who(info.get('winner_id'))} defeated {who(info.get('loser_id'))} "
-            f"and claimed {info.get('gold')} gold"
-        ),
-        "duel_flee_attempt": (
-            f"{'Successful' if info.get('success') else 'Failed'} escape attempt "
-            f"in combat round {info.get('round')}"
-        ),
-        "duel_fled": "Attacker retreated from combat",
-        "duel_defender_fled": "Defending player withdrew from combat",
-        "duel_draw": ("Combat ended in a draw · Time expired" if info.get("draw_reason") == "timeout" else f"Combat ended in a draw after {info.get('round')} rounds"),
-        "spell_cast": f"Cast {info.get('node_id')}: {info.get('message')}",
-        "city_contract_started": f"Started assignment {str(info.get('contract_id')).replace('_',' ')}",
-        "city_contract_completed": (
-            f"Completed {str(info.get('contract_id', '')).replace('_', ' ')} "
-            f"(+{info.get('gold')}g, +{info.get('xp')} XP)"
-        ),
-    }
+              f"{info.get('stamina')} stamina spent")
+        case 'travel_started':
+            text = (f"Departed for {info.get('destination')}")
+        case 'arrived':
+            text = (f"Arrived in {info.get('city')}")
+        case 'hex_explored':
+            text = (f"Explored hex {info.get('x')}, {info.get('y')}")
+        case 'hex_journey_started':
+            text = (f"Began exploring hex {info.get('x')}, {info.get('y')}")
+        case 'travel_cancelled':
+            text = ("Cancelled interrupted journey")
+        case 'travel_stopped':
+            text = (f"Stopped traveling at ({info.get('x')}, {info.get('y')})")
+        case 'hex_arrived':
+            text = (f"Arrived at hex {info.get('x')}, {info.get('y')}")
+        case 'regional_bought':
+            text = (f"Bought {info.get('quantity')} {info.get('item')} for {info.get('total')}g")
+        case 'regional_sold':
+            text = (f"Sold {info.get('quantity')} {info.get('item')} for {info.get('total')}g")
+        case 'home_purchased':
+            text = (f"Purchased a {info.get('tier')}")
+        case 'home_upgraded':
+            text = (f"Upgraded home to {info.get('tier')}")
+        case 'home_facility_built':
+            text = (f"Built {info.get('facility')}")
+        case 'vehicle_purchased':
+            text = (f"Purchased {info.get('vehicle')}")
+        case 'vehicle_selected':
+            text = (f"Travel vehicle: {info.get('vehicle') or 'walking'}")
+        case 'magic_unlocked':
+            text = (f"Began studying {str(info.get('node_id', '')).replace('_', ' ').replace('.', ' / ')}")
+        case 'magic_attuned':
+            text = ("Updated advanced magic specializations")
+        case 'consumed':
+            text = (f"Used {info.get('item')}")
+        case 'starter_purchase':
+            text = (f"Purchased {str(info.get('item', 'equipment')).replace('_', ' ')} for {info.get('price', 0)}g")
+        case 'equipped':
+            text = (f"Equipped {str(gear_kind or info.get('slot', 'gear')).replace('_', ' ')}")
+        case 'unequipped':
+            text = (f"Unequipped {str(equipped_kinds.get(info.get('slot')) or info.get('slot') or 'gear').replace('_', ' ')}")
+        case 'goods_stored':
+            text = (f"Stored {info.get('quantity')} {str(info.get('item')).replace('_',' ')} in {info.get('city')}")
+        case 'tavern_room_rented':
+            text = (f"Rented room for {info.get('gold')}g")
+        case 'tavern_mead_bought':
+            text = (f"Bought mead for {info.get('gold')}g")
+        case 'goods_discarded':
+            text = (f"Discarded {info.get('quantity')} {str(info.get('item')).replace('_',' ')}")
+        case 'gear_discarded':
+            text = (f"Discarded {str(info.get('item')).replace('_',' ')} #{info.get('gear_id')}")
+        case 'goods_retrieved':
+            text = (f"Retrieved {info.get('quantity')} {str(info.get('item')).replace('_',' ')} from {info.get('city')}")
+        case 'guild_founded':
+            text = (f"Founded the guild {info.get('name')}")
+        case 'guild_invited':
+            text = (f"Guild invitation sent to {info.get('candidate_id')}")
+        case 'guild_joined':
+            text = (f"Joined guild {info.get('guild_id')}")
+        case 'guild_role_changed':
+            text = (f"Appointed {info.get('member_id')} as {info.get('role')}")
+        case 'guild_left':
+            text = (f"Left guild {info.get('guild_id')}")
+        case 'course_tuition_paid':
+            text = (f"Paid {info.get('gold')} gold to study {info.get('school')}")
+        case 'course_started':
+            text = (f"Enrolled in {info.get('school')} course #{info.get('course_index', 0) + 1}")
+        case 'course_completed':
+            text = (f"Finished {info.get('school')} course; +{info.get('bonus')} {info.get('stat')}")
+        case 'school_graduated':
+            text = (f"Graduated from {info.get('school')}")
+        case 'school_capstone_perk':
+            text = (f"{info.get('school')} capstone: +{info.get('bonus')} {info.get('stat')}")
+        case 'school_martial_perk':
+            text = (f"{info.get('school')} martial training: +{info.get('bonus')} {info.get('stat')}")
+        case 'merit_claimed':
+            text = (f"Renown earned: {info.get('achievement')}")
+        case 'merit_upgrade':
+            text = (f"Renown improvement purchased: {info.get('perk')}")
+        case 'church_healed':
+            text = (f"Church healing restored {info.get('health_restored')} HP for {info.get('gold')} gold")
+        case 'archery_started':
+            text = ("Entered the archery contest")
+        case 'archery_finished':
+            text = (f"Archery contest · {info.get('score')} points")
+        case 'archery_match_created':
+            text = ("Opened a two-player archery match")
+        case 'archery_match_joined':
+            text = ("Joined a two-player archery match")
+        case 'archery_match_cancelled':
+            text = ("Cancelled the waiting archery match")
+        case 'archery_match_finished':
+            text = (f"Archery match · {str(info.get('outcome')).title()} · {info.get('score')}–{info.get('opponent_score')} points" + (" (forfeit)" if info.get("reason") == "forfeit" else ""))
+        case 'horse_sold':
+            text = (f"Sold {str(info.get('breed')).replace('_', ' ')} for {info.get('gold')} gold")
+        case 'arena_race_scheduled':
+            text = (f"Entered the {str(info.get('course')).title()} race")
+        case 'horse_purchased':
+            text = (f"Purchased {info.get('breed')} racehorse for {info.get('gold')} gold")
+        case 'horse_trained':
+            text = (f"Trained {info.get('breed')} · +{info.get('gain')} {info.get('attribute')} · {info.get('stamina')} stamina")
+        case 'arena_race_completed':
+            text = (f"{str(info.get('course') or '').title()} race · {info.get('breed')} placed #{info.get('placing')} · +{info.get('xp')} riding XP" + (f" · {info.get('prize')}g" if info.get('prize') else ""))
+        case 'gauntlet_started':
+            text = (f"Entered the Gauntlet in {CITIES[info['city']].name if event.kind == 'gauntlet_started' else ''}")
+        case 'gauntlet_bout_won':
+            text = (f"Gauntlet · defeated {info.get('name')} ({info.get('stage')}/10)")
+        case 'gauntlet_finished':
+            text = (f"Gauntlet {info.get('status')} · {info.get('cleared')}/10 opponents · {info.get('prize')}g")
+        case 'horse_raced':
+            text = (f"Raced {info.get('breed')}: place {info.get('placing')}, earned {info.get('xp')} riding XP and {info.get('prize')} gold")
+        case 'duel_started':
+            text = (f"Challenge begun against {who(info.get('defender_id'))}")
+        case 'duel_round':
+            text = (f"Combat round {info.get('round')}: {info.get('move')} "
+            f"({info.get('damage')} damage, {info.get('retaliation')} returned)")
+        case 'duel_finished':
+            text = (f"{who(info.get('winner_id'))} defeated {who(info.get('loser_id'))} "
+            f"and claimed {info.get('gold')} gold")
+        case 'duel_flee_attempt':
+            text = (f"{'Successful' if info.get('success') else 'Failed'} escape attempt "
+            f"in combat round {info.get('round')}")
+        case 'duel_fled':
+            text = ("Attacker retreated from combat")
+        case 'duel_defender_fled':
+            text = ("Defending player withdrew from combat")
+        case 'duel_draw':
+            text = ("Combat ended in a draw · Time expired" if info.get("draw_reason") == "timeout" else f"Combat ended in a draw after {info.get('round')} rounds")
+        case 'spell_cast':
+            text = (f"Cast {info.get('node_id')}: {info.get('message')}")
+        case 'city_contract_started':
+            text = (f"Started assignment {str(info.get('contract_id')).replace('_',' ')}")
+        case 'city_contract_completed':
+            text = (f"Completed {str(info.get('contract_id', '')).replace('_', ' ')} "
+            f"(+{info.get('gold')}g, +{info.get('xp')} XP)")
+        case _:
+            text = event.kind
     projected = {
         "id": event.event_id,
         "kind": event.kind,
         "category": event_category(event.kind),
         "minute": event.minute,
-        "text": readable.get(event.kind, event.kind),
+        "text": text,
         # Legacy records have no wall-time metadata. Never invent timestamps.
         "recorded_at": recorded_at,
     }

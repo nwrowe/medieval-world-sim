@@ -216,3 +216,23 @@ class DurableCheckpointTests(TestCase):
             "SELECT journal_seq FROM world_checkpoints").fetchone()[0], 3)
         self.restart()
         self.assertEqual(self.game.world.minute, 2)
+
+    def test_checkpoint_interval_scales_with_events_or_journal(self):
+        self.assertEqual(checkpoint.checkpoint_interval(90, 500), 50)
+        self.assertEqual(checkpoint.checkpoint_interval(10_000, 3), 250)
+        self.assertEqual(checkpoint.checkpoint_interval(90, 50_000), 1000)
+
+    def test_oversized_automatic_checkpoint_does_not_block_durable_action(self):
+        alice = self.player("Alice")
+        old = self.game.create_checkpoint()
+        with patch.object(checkpoint, "CHECKPOINT_INTERVAL", 1), patch.object(
+                checkpoint, "MAX_BYTES", 1):
+            with self.assertLogs(checkpoint.LOGGER, level="WARNING"):
+                self.game.advance(alice, 1, "oversize")
+            with self.assertRaisesRegex(ValueError, "exceeds size limit"):
+                self.game.create_checkpoint()
+        self.assertEqual(self.game.db.execute(
+            "SELECT journal_seq FROM world_checkpoints").fetchall(), [(old,)])
+        self.restart()
+        self.assertEqual(self.game.world.minute, 1)
+        ledger.verify(self.game)

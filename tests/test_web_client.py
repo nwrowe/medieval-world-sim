@@ -102,6 +102,10 @@ class BrowserEntrypointTests(unittest.TestCase):
         self.assertNotIn(' : "Notice"', source)
         self.assertIn('markup===priorAuthMarkup', source)
         self.assertIn('name="username" class="field"', source)
+        # Match the native pre-interaction password-manager preview, not
+        # merely the already-committed :autofill pseudo-class.
+        self.assertIn("font: -webkit-small-control;", style)
+        self.assertNotIn("font:400 16px/1.4 Arial,sans-serif !important", style)
 
         self.assertNotIn('title: "Warriors Guild"', source)
         self.assertNotIn('title: "Mage Guild"', source)

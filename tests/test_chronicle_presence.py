@@ -247,6 +247,42 @@ class ChronicleAuditTests(unittest.TestCase):
                 world, "a", "Alice", {}, {}, {}, True)
             self.assertEqual(events[0]["text"], "Arrived at (16, 27)")
 
+    def test_bounded_chronicle_keeps_old_context_and_private_notices(self):
+        from medieval_world_sim.core.engine import WorldEngine
+        from medieval_world_sim.core.entities import Actor, WorldEvent
+        from medieval_world_sim.web import projection
+        world = WorldEngine([Actor("a", "human"), Actor("b", "human")],
+                            dev_travel_seconds=True)
+        def emit(kind, data):
+            world.events.append(WorldEvent(world.minute, kind, (), len(world.events)+1, data=data))
+        emit("gear_created", {"actor_id": "a", "gear_id": 1, "item": "steel_sword"})
+        emit("equipped", {"actor_id": "a", "gear_id": 1, "slot": "weapon"})
+        emit("caravan_escort_completed", {"actor_id": "a", "reward": 5})
+        emit("caravan_escort_completed", {"actor_id": "b", "reward": 900})
+        emit("duel_started", {"attacker_id": "a", "defender_id": "b"})
+        duel_id = world.events[-1].event_id
+        emit("hex_journey_started", {"actor_id": "a", "x": 15, "y": 27, "arrival_minute": 44})
+        for _ in range(600):
+            emit("combat_trained", {"actor_id": "a", "attribute": "precision", "gain": 1, "stamina": 5})
+            emit("combat_trained", {"actor_id": "b", "attribute": "strength", "gain": 999, "stamina": 5})
+        world.minute = 44
+        emit("hex_arrived", {"actor_id": "a", "x": 15, "y": 27})
+        emit("unequipped", {"actor_id": "a", "slot": "weapon"})
+        emit("duel_draw", {"attacker_id": "a", "defender_id": "b", "round": 10})
+        notices = []
+        from unittest.mock import patch
+        with patch.object(projection, "_friendly_event", wraps=projection._friendly_event) as formatted:
+            events, _, _ = projection.activity_projection(world, "a", "Alice", {},
+                {"a": "Alice", "b": "Bob"}, {}, True, notices)
+        self.assertEqual(len(events), 500)
+        self.assertEqual(formatted.call_count, 501)
+        self.assertEqual([e["text"] for e in notices], ["Safely delivered caravan · earned 5g"])
+        self.assertEqual(events[0]["encounter_id"], duel_id)
+        self.assertEqual(events[0]["encounter_outcome"], "Draw")
+        self.assertEqual(events[1]["text"], "Unequipped steel sword")
+        self.assertEqual(events[2]["text"], "Arrived at (15, 27) after 44 seconds")
+        self.assertFalse(any("999" in e["text"] for e in events))
+
     def test_known_event_types_have_stable_categories(self):
         self.assertEqual(event_category("trade_settled"), "Trade")
         self.assertEqual(event_category("duel_round"), "Combat")

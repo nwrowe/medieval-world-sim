@@ -3,23 +3,28 @@
 The snapshot approach is intentionally simple for this small test harness.
 The multiplayer adapter adds a durable SQLite journal, asset/escrow records,
 receipts and checkpoints in its outer transaction. This in-memory rollback
-still incurs a full state copy; replacing it with granular mutations belongs
-to the later scaling work.
+copies live mutable state, but shares detached, append-only historical entries.
 """
 from copy import deepcopy
 from functools import wraps
 from ..errors import ActionError
 
 
-def practice_history_memo(state):
-    """Spell practice only appends audit events; it never edits prior events.
+def history_memo(state):
+    """Copy the history container, not each detached append-only audit entry.
 
-    Copy the list itself so rollback discards new events while reusing past
-    entries. All other mutable world fields still receive a normal deepcopy.
-    Keep this narrowly scoped: other actions may touch data referenced by
-    historical events, and must retain their original full rollback copy.
+    WorldEngine._emit detaches event payloads from live mutable state.
+    Historical events are read-only after emission; rollback must drop new
+    entries but must not recopy all prior payloads on every command or tick.
+    Chat messages are frozen scalar records and receipts are detached when
+    stored; only their containers need copies. Live mutable world fields
+    still receive a normal deepcopy.
     """
-    return {id(state.events): list(state.events)}
+    return {
+        id(state.events): list(state.events),
+        id(state.chat_messages): list(state.chat_messages),
+        id(state.command_receipts): dict(state.command_receipts),
+    }
 
 
 def atomic_action(method):
@@ -34,8 +39,7 @@ def atomic_action(method):
                 result = method(self, *args, **kwargs)
                 self.assert_invariants()
                 return result
-            original = (deepcopy(self.state, practice_history_memo(self.state))
-                        if method.__name__ == "practice_magic" else deepcopy(self.state))
+            original = deepcopy(self.state, history_memo(self.state))
             try:
                 result = method(self, *args, **kwargs)
                 self.assert_invariants()

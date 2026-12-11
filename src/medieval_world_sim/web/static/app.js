@@ -752,6 +752,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     if (journeyCommand) {
       for (const el of root.querySelectorAll(".journey button, .map-hotlist button, .travel-route-preview button, .caravan-inspector button"))
         el.disabled = true;
+    } else if (path === "/api/action" && ["practice_magic", "unlock_magic"].includes(body?.action)) {
+      // No layout changes until the reply. Keep the current Magic page and
+      // disable its actions immediately, rather than rebuilding the whole
+      // shell (including Chronicle and character art) before sending.
+      for (const el of root.querySelectorAll('button[data-ui="practice"], button[data-ui="unlock"], button[data-ui="field-cast"], button[data-ui="attune"]'))
+        el.disabled = true;
     } else render();
     try {
       const result = await request(path, body);

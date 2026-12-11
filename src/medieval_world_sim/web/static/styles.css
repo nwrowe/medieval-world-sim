@@ -1542,28 +1542,6 @@ oathmere-character { display:block; width:100%; margin:0 auto 14px; }
 .onboarding-appearance {max-width:480px;}
 .onboarding-appearance .character-art-stage {height:clamp(280px,45vh,400px);}
 
-/* Give native autofill and ordinary input the same explicit typography,
-   including Chromium's focused/unfocused autofill rendering states. */
-.entry-card input.field {
-  font:400 16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  letter-spacing:normal;
-}
-.entry-card input.field:-webkit-autofill,
-.entry-card input.field:-webkit-autofill:focus,
-.entry-card input.field:-webkit-autofill:hover {
-  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif !important;
-  font-size:16px !important;
-  font-weight:400 !important;
-  line-height:1.4 !important;
-  letter-spacing:normal !important;
-}
-.entry-card input.field:autofill {
-  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif !important;
-  font-size:16px !important;
-  font-weight:400 !important;
-  line-height:1.4 !important;
-  letter-spacing:normal !important;
-}
 /* Reserve a constant status line even when the turntable is fully loaded,
    so changing cosmetics does not move the dropdowns or Continue button. */
 .onboarding-appearance .character-art-status {
@@ -1871,9 +1849,30 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
 .arena-race-legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }
 
 .game-notice p:first-child {margin-top:0;}
-.auth-entry input.field {font:400 16px/1.4 Arial,sans-serif !important; letter-spacing:normal !important; font-kerning:normal; font-synthesis:none;}
-.auth-entry input.field:is(:-webkit-autofill,:-webkit-autofill:focus,:-webkit-autofill:hover,:-webkit-autofill:active) {font:400 16px/1.4 Arial,sans-serif !important; letter-spacing:normal !important; -webkit-text-fill-color:var(--ink); box-shadow:0 0 0 1000px white inset;}
-:root[data-theme="dark"] .auth-entry input.field:-webkit-autofill {-webkit-text-fill-color:#f8f8ef;box-shadow:0 0 0 1000px #365442 inset;}
+/* Chromium draws saved credentials before the first user gesture in its
+   protected, native small-control font. Matching that font on the actual
+   login inputs avoids the 13px -> 16px jump when the browser fills the DOM.
+   Do not attempt to style the inaccessible internal preview or disable
+   password managers. Preserve the same 47px field height and focus ring. */
+.entry-card input.field {
+  font: 400 16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  letter-spacing: normal;
+}
+.auth-entry input.field {
+  font: 400 13.3333px Arial, sans-serif;
+  font: -webkit-small-control;
+  letter-spacing: normal;
+  font-feature-settings: normal;
+  font-variation-settings: normal;
+}
+.entry-card input.field:-webkit-autofill {
+  -webkit-text-fill-color: var(--ink);
+  box-shadow: 0 0 0 1000px white inset;
+}
+:root[data-theme="dark"] .entry-card input.field:-webkit-autofill {
+  -webkit-text-fill-color: #f8f8ef;
+  box-shadow: 0 0 0 1000px #365442 inset;
+}
 
 .race-racer { display:flex; align-items:center; gap:6px; }
 .race-status { font-weight:600; text-align:center; }

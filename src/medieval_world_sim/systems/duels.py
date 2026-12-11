@@ -1,6 +1,7 @@
 """Replayable turn-based duels against NPCs and auto-defending players."""
 from __future__ import annotations
 import secrets
+from dataclasses import replace
 from ..core.entities import DuelState
 from ..core.transactions import transfer_gold
 from ..errors import ActionError
@@ -332,6 +333,7 @@ class DuelSystem:
         # combat rolls. Populate the hit list before this action commits.
         defender_hits = []
         impacts = []
+        attempt_index = len(w.events)
         w._emit("duel_flee_attempt", duel.attacker_id, duel.defender_id,
                 actor_id, duel.round, bool(roll), defender_hits, impacts)
         if roll:
@@ -361,6 +363,14 @@ class DuelSystem:
         if not attacker_fleeing and fleeing.hp < before_hp:
             defender_hits.append({"damage": before_hp - fleeing.hp,
                                   "remaining_hp": fleeing.hp, "max_hp": fleeing.max_hp})
+        # Finalize the event reserved by this same action without mutating
+        # a captured payload. Its original index/ID must remain unchanged
+        # because the counterattack uses event-count-seeded combat rolls.
+        attempt = w.events[attempt_index]
+        w.events[attempt_index] = replace(
+            attempt, details=attempt.details[:-2] + (defender_hits, impacts),
+            data={**attempt.data, "defender_hits": defender_hits,
+                  "physical_impacts": impacts})
         duel.log.append(
             f"Round {duel.round}: {_who(fleeing)} failed to escape. "
             + _attack_text(pursuer, fleeing, label, damage if w.combat.legacy_global_armor else before_hp - fleeing.hp,

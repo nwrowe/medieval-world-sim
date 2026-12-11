@@ -135,3 +135,37 @@ class TransactionCopyElisionTests(TestCase):
         self.assertEqual(self.game.action(self.player, "practice_magic", node, "practice"), result)
         self.assertEqual(len(self.game.world.events), len(old_events) + 1)
         self.game.world.assert_invariants()
+
+    def test_every_regular_action_shares_detached_history_and_rolls_back(self):
+        self.game.action(self.player, "send_chat", {
+            "kind": "global", "target": "", "message": "before"}, "before")
+        w = self.game.world
+        # The emitter, not rollback, is responsible for capturing mutable data.
+        nested = {"items": ["old"]}
+        w._emit("caravan_defensive_hit", self.player, "test-caravan", nested)
+        historic = w.events[-1]
+        nested["items"].append("new")
+        self.assertEqual(historic.data["strike"], {"items": ["old"]})
+        receipts = dict(w.state.command_receipts)
+        messages = tuple(w.state.chat_messages)
+        with patch("medieval_world_sim.web.multiplayer.ledger.persist",
+                   side_effect=OSError("storage failed")):
+            with self.assertRaisesRegex(OSError, "storage failed"):
+                self.game.action(self.player, "send_chat", {
+                    "kind": "global", "target": "", "message": "after"}, "after")
+        self.assertIs(w.events[-1], historic)
+        self.assertEqual(w.state.command_receipts, receipts)
+        self.assertEqual(tuple(w.state.chat_messages), messages)
+        for key, receipt in receipts.items():
+            self.assertIs(w.state.command_receipts[key], receipt)
+        self.assertIs(w.state.chat_messages[0], messages[0])
+
+    def test_engine_receipts_are_detached_from_returned_results(self):
+        w = self.game.world
+        params = {"kind": "global", "target": "", "message": "original"}
+        result = w.execute(self.player, "send_chat", params, "receipt")
+        result["posted"] = False
+        again = w.execute(self.player, "send_chat", params, "receipt")
+        self.assertTrue(again["posted"])
+        again["posted"] = False
+        self.assertTrue(w.execute(self.player, "send_chat", params, "receipt")["posted"])

@@ -785,20 +785,25 @@ homeMagic = character.renderCharacter();
 assert.match(homeMagic, /data-ui="field-cast" data-node="restoration.soothe_wounds" disabled/);
 state = { ...state, player: { ...state.player, mana: 100 },
   magic_nodes: [novice] };
+let latestPracticeNode = "restoration.soothe_wounds";
 const practiceContext = createWorldViews({
   ...helpers, getState: () => state, getPending: () => false,
   getSecureWorldClock: () => true, getTravelIntent: () => null,
   getSchool: () => "restoration", setSchool: () => {},
   getSelectedAttunements: () => new Set(),
   getLatestPractice: () => ({
-    nodeId: "restoration.soothe_wounds", success: true,
+    nodeId: latestPracticeNode, success: true,
     xp_gained: 1, mana_spent: 8, roll: 7, chance: 95,
     learned_spells: []
   })
 });
 const practiceResult = practiceContext.renderMagic();
 assert.match(practiceResult, /<aside class="magic-practice"><section class="practice-report"/);
-assert.match(practiceResult, /In the chapel infirmary/);
+assert.match(practiceResult, /In the church infirmary/);
+latestPracticeNode = "divination.read_omens";
+const omenResult = practiceContext.renderMagic();
+assert.match(omenResult, /You lay a handful of old coins beneath a candle and search their shifting shadows for a pattern\./);
+assert.doesNotMatch(omenResult, /In the archive tower/);
 assert.doesNotMatch(practiceResult, /practice-rewards|practice-note|\+1 XP|−8 mana|rolled \/|Practice has no wage/);
 console.log("Community, city, magic and storage view modules passed smoke tests");
 

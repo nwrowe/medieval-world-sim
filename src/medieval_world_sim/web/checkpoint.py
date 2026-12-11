@@ -15,6 +15,7 @@ from dataclasses import fields, is_dataclass, replace
 from datetime import datetime, timezone
 import hashlib
 import json
+import logging
 import math
 from typing import TYPE_CHECKING
 
@@ -37,6 +38,18 @@ CHECKPOINT_VERSION = 4
 CHECKPOINT_INTERVAL = 50
 MAX_BYTES = 32 * 1024 * 1024
 MAX_DEPTH = 70
+LOGGER = logging.getLogger(__name__)
+
+
+def checkpoint_interval(journal_seq: int, event_count: int) -> int:
+    """Amortize full-history serialization as the durable world grows.
+
+    The journal and receipt ledger commit on every action regardless; only
+    the optional replay accelerator becomes less frequent.
+    """
+    size = max(journal_seq, event_count)
+    multiplier = 20 if size >= 50_000 else 5 if size >= 10_000 else 1
+    return CHECKPOINT_INTERVAL * multiplier
 
 _MODEL_CLASSES = (WorldState, Actor, Company, Cooldowns, DuelState,
                   HousingState, MagicState, Offer, Progression, TravelState,
@@ -191,7 +204,8 @@ def save(game: MultiplayerGame, *, force: bool = False) -> int | None:
     """Write a checkpoint inside an already-open SQLite transaction."""
     seq = game.db.execute(
         "SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
-    if seq <= 0 or (not force and seq % CHECKPOINT_INTERVAL != 0):
+    interval = checkpoint_interval(seq, len(game.world.events))
+    if seq <= 0 or (not force and seq % interval != 0):
         return None
     if game.db.execute(
             "SELECT 1 FROM world_checkpoints WHERE journal_seq=?", (seq,)).fetchone():
@@ -206,7 +220,13 @@ def save(game: MultiplayerGame, *, force: bool = False) -> int | None:
     payload = json.dumps(snapshot, sort_keys=True, separators=(",", ":"),
                          ensure_ascii=False, allow_nan=False)
     if len(payload.encode("utf-8")) > MAX_BYTES:
-        raise ValueError("World checkpoint exceeds size limit")
+        if force:
+            raise ValueError("World checkpoint exceeds size limit")
+        # A derived recovery accelerator must not prevent a valid action or
+        # clock tick from committing. Retain the previous verified checkpoint
+        # and replay the longer journal tail on startup.
+        LOGGER.warning("Skipping oversized automatic checkpoint at journal sequence %s", seq)
+        return None
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     game.db.execute(
         "INSERT INTO world_checkpoints(journal_seq,schema_version,payload,sha256,recorded_at)"
@@ -238,7 +258,13 @@ def restore_latest(game: MultiplayerGame) -> int:
         raise ValueError("Unsupported world checkpoint version; "
                           "start a fresh world with a new --multiplayer-db path")
     if len(payload.encode("utf-8")) > MAX_BYTES:
-        raise ValueError("World checkpoint exceeds size limit")
+        if force:
+            raise ValueError("World checkpoint exceeds size limit")
+        # A derived recovery accelerator must not prevent a valid action or
+        # clock tick from committing. Retain the previous verified checkpoint
+        # and replay the longer journal tail on startup.
+        LOGGER.warning("Skipping oversized automatic checkpoint at journal sequence %s", seq)
+        return None
     if hashlib.sha256(payload.encode("utf-8")).hexdigest() != digest:
         raise ValueError("World checkpoint checksum mismatch")
     stored = json.loads(payload)
