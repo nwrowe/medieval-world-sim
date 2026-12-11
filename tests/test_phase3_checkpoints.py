@@ -146,6 +146,38 @@ class DurableCheckpointTests(TestCase):
         # The failing constructor closed its own connection.
         self.game = None
 
+    def test_pre_background_worker_checkpoint_recovers_exact_journal_tail(self):
+        alice = self.player("Alice")
+        self.game.advance(alice, 3, "before")
+        # Reproduce the actual old writer's literal backslash-n format.
+        with patch.object(checkpoint, "_journal_digest", side_effect=lambda game, seq:
+                checkpoint._digest_rows(game.db.execute(
+                    checkpoint.JOURNAL_QUERY + " WHERE seq<=? ORDER BY seq", (seq,)),
+                    separator=b"\\n")):
+            self.game.create_checkpoint()
+        self.game.advance(alice, 2, "after")
+        expected = self.game.snapshot(alice)
+        self.restart()
+        self.assertEqual(self.game.snapshot(alice), expected)
+        ledger.verify(self.game)
+        self.game.create_checkpoint()
+        self.restart()
+        self.assertEqual(self.game.snapshot(alice), expected)
+
+    def test_tampered_legacy_checkpoint_journal_still_fails(self):
+        alice = self.player("Alice")
+        self.game.advance(alice, 1, "tick")
+        with patch.object(checkpoint, "_journal_digest", side_effect=lambda game, seq:
+                checkpoint._digest_rows(game.db.execute(
+                    checkpoint.JOURNAL_QUERY + " WHERE seq<=? ORDER BY seq", (seq,)),
+                    separator=b"\\n")):
+            self.game.create_checkpoint()
+        self.game.db.execute("UPDATE world_journal SET payload='{}' WHERE kind='join'")
+        self.game.close()
+        with self.assertRaisesRegex(ValueError, "journal prefix checksum"):
+            MultiplayerGame(self.path, require_invites=False, dev_fast_forward=True)
+        self.game = None
+
     def test_tampered_old_journal_prefix_fails_recovery(self):
         alice = self.player("Alice")
         self.game.advance(alice, 1, "tick")

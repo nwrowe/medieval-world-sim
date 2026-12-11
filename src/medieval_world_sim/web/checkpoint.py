@@ -199,12 +199,12 @@ JOURNAL_QUERY = ("SELECT seq,kind,actor_id,action,payload,request_id,result_json
                  "recorded_at,flee_success,server_clock FROM world_journal")
 
 
-def _digest_rows(rows):
+def _digest_rows(rows, *, separator=b"\n"):
     sha = hashlib.sha256()
     for row in rows:
         sha.update(json.dumps(row, separators=(",", ":"), ensure_ascii=False,
                               allow_nan=False).encode("utf-8"))
-        sha.update(b"\n")
+        sha.update(separator)
     return sha.hexdigest()
 
 
@@ -390,7 +390,15 @@ def restore_latest(game: MultiplayerGame) -> int:
             "SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]:
         raise ValueError("Checkpoint is newer than command journal")
     if stored["journal_digest"] != _journal_digest(game, seq):
-        raise ValueError("Checkpoint journal prefix checksum mismatch")
+        # Version 4 checkpoints created before the background worker used
+        # a literal backslash + n between canonical journal rows. That
+        # format was shipped for months; verify precisely that legacy hash
+        # rather than declaring a valid saved world corrupt. Neither format
+        # permits changes to any row, or skips the payload checksum.
+        legacy = _digest_rows(game.db.execute(
+            JOURNAL_QUERY + " WHERE seq<=? ORDER BY seq", (seq,)), separator=b"\\n")
+        if stored["journal_digest"] != legacy:
+            raise ValueError("Checkpoint journal prefix checksum mismatch")
     state = _decode(stored["state"])
     event_times = _decode(stored["event_times"])
     if not isinstance(state, WorldState) or type(event_times) is not dict:
