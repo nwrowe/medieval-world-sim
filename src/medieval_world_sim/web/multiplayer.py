@@ -684,7 +684,7 @@ class MultiplayerGame:
         self._annotate_presence(view)
         return view
 
-    def action_response(self, actor_id, name, params, request_id, base_revision=None):
+    def action_response(self, actor_id, name, params, request_id, base_revision=None, *, timing=None):
         """Opt-in projected response, with full-state recovery for stale bases.
 
         Hold the existing world lock across base validation, command commit,
@@ -696,22 +696,46 @@ class MultiplayerGame:
             self._tick_world_clock()
             self._refresh_presence()
             cached = self._projection_bases.get(actor_id)
-            if (group is None or actor_id not in self.names or cached is None
-                    or base_revision != cached[0] or base_revision != self._projection_base(actor_id)
-                    or cached[1]["progression"]["player"]["age_days"] != self._age_days(actor_id)):
+            reason = None
+            if group is None:
+                pass  # Full response by design, not a failed partial response.
+            elif base_revision is None:
+                reason = "no_base"
+            elif actor_id not in self.names or cached is None:
+                reason = "base_evicted"
+            elif base_revision != cached[0] or base_revision != self._projection_base(actor_id):
+                reason = "stale_base"
+            elif cached[1]["progression"]["player"]["age_days"] != self._age_days(actor_id):
+                reason = "age_changed"
+            if group is None or reason is not None:
+                if timing is not None:
+                    if reason is not None:
+                        timing.fallback(reason)
+                    timing.begin()
                 result = self.action(actor_id, name, params, request_id)
+                if timing is not None:
+                    timing.executed()
                 return {"result": result, "state": self.snapshot(actor_id, wire=True)}
             revision, journal_count, minute = self._revision, self._journal_count, self.world.minute
             before = cached[1][group]
+            if timing is not None:
+                timing.mode = "partial"
+                timing.begin()
             result = self.action(actor_id, name, params, request_id)
+            if timing is not None:
+                timing.executed()
             # Any unexpected intervening world change uses the ordinary
             # authoritative snapshot instead of a potentially incomplete patch.
             self._refresh_presence()
             if (self._revision != revision + 1 or self._journal_count != journal_count + 1
                     or self.world.minute != minute):
+                if timing is not None:
+                    timing.fallback("intervening_change")
                 return {"result": result, "state": self.snapshot(actor_id, wire=True)}
             after = self._action_projection(actor_id, group)
             if self._revision != revision + 1:
+                if timing is not None:
+                    timing.fallback("intervening_change")
                 return {"result": result, "state": self.snapshot(actor_id, wire=True)}
             token = self._projection_base(actor_id)
             self._remember_projection(actor_id, token, {**cached[1], group: after})

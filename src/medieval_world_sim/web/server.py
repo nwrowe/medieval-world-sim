@@ -19,12 +19,14 @@ import os
 import smtplib
 import ssl
 import tempfile
+from time import perf_counter
 from email.message import EmailMessage
 from pathlib import Path
 import secrets
 import sqlite3
 from urllib.parse import urlsplit
 
+from ..core.commands import MULTIPLAYER_ACTIONS, SINGLE_PLAYER_ACTIONS
 from ..errors import ActionError
 from ..content.lineages import LINEAGES
 from .session import GameSession, SaveError
@@ -32,6 +34,7 @@ from .multiplayer import MultiplayerGame, AuthError, SESSION_SECONDS
 from .rate_limit import RateLimiter
 from .email_auth import EmailAuth
 from .live_delta import activity_delta
+from .performance import ActionPerformance, ActionTiming, emit_report
 from .character_art import PREFIX as ART_PREFIX, resolve_art
 
 ASSETS = {
@@ -89,7 +92,8 @@ class GameHTTPServer(ThreadingHTTPServer):
 
     def __init__(self, address, game: GameSession | None, token: str | None = None,
                  colab_preview: bool = False, multiplayer: MultiplayerGame | None = None,
-                 email_delivery=None, onboarding_preview=False):
+                 email_delivery=None, onboarding_preview=False,
+                 performance_interval=60, performance_reporter=None):
         if multiplayer is not None and address[0] not in ("127.0.0.1", "localhost"):
             raise ValueError("Multi-account development mode is localhost-only")
         if multiplayer is not None and (token is not None or colab_preview):
@@ -97,6 +101,9 @@ class GameHTTPServer(ThreadingHTTPServer):
         self.game = game
         self.multiplayer = multiplayer
         self.rate_limiter = RateLimiter()
+        self.performance = ActionPerformance(
+            MULTIPLAYER_ACTIONS if multiplayer is not None else SINGLE_PLAYER_ACTIONS,
+            interval=performance_interval, reporter=performance_reporter)
         self.token = token
         self.colab_preview = colab_preview
         self.session_cookie_name = "oathmere_preview_session" if onboarding_preview else "oathmere_session"
@@ -106,6 +113,13 @@ class GameHTTPServer(ThreadingHTTPServer):
                            if multiplayer is not None and email_delivery is not None else None)
         if multiplayer is not None:
             multiplayer.start_npc_loop()
+
+    def service_actions(self):
+        self.performance.report_due()
+
+    def server_close(self):
+        super().server_close()
+        self.performance.report_due(force=True)
 
 
 class GameHandler(BaseHTTPRequestHandler):
@@ -148,10 +162,29 @@ class GameHandler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def _json(self, code: int, value, extra_headers=None):
+        timing = getattr(self, "_action_timing", None)
+        encode_start = perf_counter() if timing is not None else None
         payload = json.dumps(value, ensure_ascii=False,
                              separators=(",", ":")).encode("utf-8")
-        self._write(code, payload, "application/json; charset=utf-8",
-                    extra_headers=extra_headers)
+        encode_end = perf_counter() if timing is not None else None
+        try:
+            self._write(code, payload, "application/json; charset=utf-8",
+                        extra_headers=extra_headers)
+        finally:
+            if timing is not None:
+                self._action_timing = None
+                self.server.performance.record(
+                    timing, code, len(payload),
+                    timing.measurements(encode_start, encode_end, perf_counter()))
+
+    def _measure_action(self, name):
+        if self.server.performance.interval <= 0:
+            return None
+        # Never retain raw user input, including an invalid action name.
+        safe = name if isinstance(name, str) and name in self.server.performance.actions else "unknown"
+        timing = ActionTiming(safe, self._post_started)
+        self._action_timing = timing
+        return timing
 
     def _authorized(self) -> bool:
         if self.server.token is None or secrets.compare_digest(
@@ -436,6 +469,7 @@ class GameHandler(BaseHTTPRequestHandler):
             if route == "/api/action":
                 if set(data) != {"action", "params", "id"}:
                     raise ActionError("Invalid action request fields")
+                timing = self._measure_action(data["action"])
                 if (data["action"] == "send_chat" and not
                         self.server.rate_limiter.allow(
                             ("chat", identity.actor_id), 12, 60.0)):
@@ -443,7 +477,7 @@ class GameHandler(BaseHTTPRequestHandler):
                     return
                 self._json(200, self.server.multiplayer.action_response(
                     identity.actor_id, data["action"], data["params"], data["id"],
-                    self.headers.get("X-Oathmere-Projection")))
+                    self.headers.get("X-Oathmere-Projection"), timing=timing))
                 return
             elif route == "/api/advance":
                 if set(data) != {"minutes", "id"}:
@@ -487,6 +521,8 @@ class GameHandler(BaseHTTPRequestHandler):
             self._json(404, {"error": "Not found"})
 
     def do_POST(self):
+        self._action_timing = None
+        self._post_started = perf_counter()
         route = urlsplit(self.path).path
         if self.server.multiplayer is not None:
             self._multi_post(route)
@@ -506,8 +542,13 @@ class GameHandler(BaseHTTPRequestHandler):
             elif route == "/api/action":
                 if set(data) != {"action", "params", "id"}:
                     raise ActionError("Invalid action request fields")
+                timing = self._measure_action(data["action"])
+                if timing is not None:
+                    timing.begin()
                 result = _serializable(self.server.game.action(
                     data["action"], data["params"], data["id"]))
+                if timing is not None:
+                    timing.executed()
             elif route == "/api/advance":
                 if set(data) != {"minutes"}:
                     raise ActionError("Time advancement requires minutes only")
@@ -552,7 +593,11 @@ def main(argv=None):
                         help="Disposable localhost registration rehearsal; email links go to terminal")
     parser.add_argument("--email-auth", action="store_true",
                         help="Enable verified email signup/recovery with configured SMTP (localhost)")
+    parser.add_argument("--perf-log-seconds", type=int, default=60,
+                        help="Action timing summaries to server logs (default 60; 0 disables)")
     args = parser.parse_args(argv)
+    if args.perf_log_seconds < 0:
+        parser.error("--perf-log-seconds must be non-negative")
     if args.dev_live_caravans and not (args.dev_fast_forward and args.dev_seconds_travel):
         parser.error("--dev-live-caravans requires --dev-fast-forward and --dev-seconds-travel")
     preview_dir = None
@@ -606,7 +651,9 @@ def main(argv=None):
                 return
             with GameHTTPServer((args.host, args.port), None,
                                 multiplayer=multi, email_delivery=delivery,
-                                onboarding_preview=args.onboarding_preview) as server:
+                                onboarding_preview=args.onboarding_preview,
+                                performance_interval=args.perf_log_seconds,
+                                performance_reporter=emit_report) as server:
                 print(f"Oathmere multi-account local server: http://127.0.0.1:{server.server_port}", flush=True)
                 print(f"Database: {Path(args.multiplayer_db).expanduser()}", flush=True)
                 print("Autonomous NPCs: " + ("paused" if args.no_npcs else "enabled"),
@@ -631,7 +678,9 @@ def main(argv=None):
         token = secrets.token_urlsafe(18)
     session = GameSession(args.save)
     with GameHTTPServer((args.host, args.port), session, token,
-                        colab_preview=args.colab_preview) as server:
+                        colab_preview=args.colab_preview,
+                        performance_interval=args.perf_log_seconds,
+                        performance_reporter=emit_report) as server:
         print(f"Oathmere web server: http://127.0.0.1:{server.server_port}", flush=True)
         print(f"Save: {Path(args.save).expanduser()}", flush=True)
         if args.host == "0.0.0.0":
