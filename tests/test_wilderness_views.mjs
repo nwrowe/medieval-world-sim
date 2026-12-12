@@ -11,7 +11,7 @@ const world = {
     resources:[{item:"timber",potential:90,available:5},
       {item:"herbs",potential:75,available:0}],
     sites:[{id:"site-007",name:"Forgotten Shrine",kind:"forest_shrine",
-      danger:3,clue:"old growth trees",resolved:null,
+      danger:3,clue:"old growth trees",investigation_cooldown:0,
       choices:[{id:"survey",label:"Survey from safety",stamina:2,chance:80,available:true},
         {id:"scavenge",label:"Search for supplies",stamina:4,chance:65,available:true},
         {id:"delve",label:"Explore the depths",stamina:7,chance:55,available:true}]}],
@@ -54,9 +54,12 @@ world.wilderness.sites[0].encounter={enemy:"Sentry",tier:1,available:true};
 assert.match(views.renderInvestigation(),/>Fight<\/button>/);
 views.handleWildernessClick({dataset:{wilderness:"encounter",siteId:"site-007"}});
 assert.deepEqual(fired.pop(),{name:"start_encounter",params:{site_id:"site-007"}});
-world.wilderness.sites[0].resolved={approach:"scavenge",success:true,item:"herbs",quantity:2,damage:0};
-assert.match(views.renderInvestigation(),/Already investigated/);
-assert.doesNotMatch(views.renderInvestigation(),/data-wilderness="investigate"/);
+world.wilderness.investigation_cooldown=30;
+assert.match(views.renderInvestigation(),/investigate again in 30 min/);
+assert.match(views.renderInvestigation(),/data-wilderness="investigate"[^>]*disabled/);
+assert.doesNotMatch(views.renderInvestigation(),/Already investigated/);
+views.handleWildernessClick({dataset:{wilderness:"investigate",siteId:"site-007",approach:"delve"}});
+assert.equal(fired.length,0);
 world.wilderness.sites=[];
 assert.deepEqual(wildernessServiceLinks(world).map(e=>e.id),["gathering"]);
 assert.equal(wildernessLocationName(world.wilderness),"Wilderness");

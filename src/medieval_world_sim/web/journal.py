@@ -193,6 +193,9 @@ def create_schema(game: MultiplayerGame) -> None:
     if game.db.execute("SELECT 1 FROM world_meta WHERE name='arena_long_races_after'").fetchone() is None:
         cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
         game.db.execute("INSERT INTO world_meta(name,value) VALUES('arena_long_races_after',?)", (str(cutoff).encode(),))
+    if game.db.execute("SELECT 1 FROM world_meta WHERE name='location_rules_after'").fetchone() is None:
+        cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('location_rules_after',?)", (str(cutoff).encode(),))
     # RNG secrets are never returned to clients or committed to source.
     game.db.execute(
         "INSERT OR IGNORE INTO world_meta(name,value) VALUES('rng_key', ?)",
@@ -257,6 +260,7 @@ def load_world(game: MultiplayerGame) -> None:
     game.event_times = {}
     # A checkpoint restores the owned world and account projection; replay
     # only rows committed after that exact journal sequence.
+    location_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='location_rules_after'").fetchone()[0])
     restored_seq = checkpoint.restore_latest(game)
     registered = set(game.names)
     rows = game.db.execute(
@@ -267,6 +271,8 @@ def load_world(game: MultiplayerGame) -> None:
          flee_success, server_clock) in rows:
         if seq > attributes_cutoff:
             activate_attributes(game.world)
+        game.world.wilderness.legacy_rules = seq <= location_cutoff
+        game.world.encounters.legacy_rules = seq <= location_cutoff
         game.world.combat.legacy_swing_stamina = seq <= stamina_cutoff
         game.world.track_system.legacy_rules = seq <= racing_cutoff
         game.world.track_system.legacy_scheduled_distance = seq <= long_race_cutoff
@@ -346,6 +352,8 @@ def load_world(game: MultiplayerGame) -> None:
             for event in game.world.events[prior_events:]:
                 game.event_times[event.event_id] = recorded_at
     activate_attributes(game.world)
+    game.world.wilderness.legacy_rules = False
+    game.world.encounters.legacy_rules = False
     game.world.combat.legacy_swing_stamina = False
     game.world.track_system.legacy_rules = False
     game.world.track_system.legacy_scheduled_distance = False

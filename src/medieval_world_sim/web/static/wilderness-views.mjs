@@ -46,27 +46,22 @@ export function createWildernessViews(ctx) {
     if (!area?.sites?.length) return "";
     const busy = isBusy();
     const siteCards = area.sites.map(site => {
-      const prior = site.resolved;
+      const cooldown = area.investigation_cooldown || 0;
       const e = site.encounter;
       const encounter = e ? '<div data-pve-encounter class="wilderness-resolution"><strong>' +
         esc(e.enemy) + '</strong> · <span class="pve-tier pve-tier-' + e.tier + '">Tier ' + e.tier + '</span> ' +
         (e.cooldown ? '<p class="small">Available in ' + e.cooldown + ' min</p>' :
         button("Fight", 'data-wilderness="encounter" data-site-id="' + esc(site.id) + '"' +
           disabled(!e.available || busy || area.stamina < 20), "gold")) + '</div>' : "";
-      const result = prior ?
-        '<p class="wilderness-resolution"><strong>Already investigated:</strong> ' +
-        esc(pretty(prior.approach)) + ' — ' +
-        (prior.success ? 'success' : 'no find') +
-        (prior.quantity ? ' · +' + prior.quantity + ' ' +
-          esc(pretty(prior.item)) : '') +
-        (prior.damage ? ' · -' + prior.damage + ' health' : '') + '.</p>' : "";
-      const actions = !prior ? (site.choices || []).map(opt =>
+      const result = cooldown ?
+        '<p class="wilderness-resolution">You can investigate again in ' + cooldown + ' min.</p>' : "";
+      const actions = (site.choices || []).map(opt =>
         button(opt.label + " · " + opt.stamina + " stamina · " +
           opt.chance + "% success",
           'type="button" data-wilderness="investigate" data-site-id="' +
           esc(site.id) + '" data-approach="' + esc(opt.id) + '"' +
-          disabled(!opt.available || busy), "secondary")
-      ).join("") : "";
+          disabled(!opt.available || cooldown > 0 || busy), "secondary")
+      ).join("");
       return '<div class="wilderness-site"><div class="section-kicker">' +
         esc(pretty(site.kind)) + (e ? "" : ' · Danger ' + site.danger + "/10") + "</div>" +
         '<h4>' + esc(site.name) + '</h4><p>' + esc(site.clue) + '</p>' +
@@ -99,8 +94,8 @@ export function createWildernessViews(ctx) {
     }
     if (kind === "investigate") {
       const site = (area.sites || []).find(s => s.id === siteId);
-      if (!site || site.resolved ||
-          !(site.choices || []).some(a => a.id === element.dataset.approach)) return true;
+      if (!site || area.investigation_cooldown ||
+          !(site.choices || []).some(a => a.id === element.dataset.approach && a.available)) return true;
       ctx.action("investigate_site", {
         site_id: siteId, approach: element.dataset.approach,
       }, "Site investigation completed");

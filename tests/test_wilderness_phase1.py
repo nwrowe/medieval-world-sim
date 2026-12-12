@@ -133,7 +133,7 @@ class WildernessEngineTests(unittest.TestCase):
             w.geography.tile(site.x, site.y), item), 0)
         w.assert_invariants()
 
-    def test_site_success_chance_tracks_attributes_and_never_rerolls(self):
+    def test_site_success_chance_and_global_cooldown(self):
         w = self.world()
         site = suitable_site(w)
         stage_site(w, "scout", site)
@@ -148,13 +148,28 @@ class WildernessEngineTests(unittest.TestCase):
         self.assertEqual(before - actor.stamina, 2)
         self.assertEqual(result["chance"], improved)
         self.assertIn(result["success"], (True, False))
-        self.assertTrue(w.wilderness.view("scout")["sites"][0]["resolved"])
+        self.assertEqual(w.wilderness.view("scout")["investigation_cooldown"], 30)
+        self.assertNotIn("resolved", w.wilderness.view("scout")["sites"][0])
         self.assertEqual(w.execute("scout", "investigate_site", args,
                                    "site-attempt"), result)
-        with self.assertRaisesRegex(ActionError, "already explored"):
+        with self.assertRaisesRegex(ActionError, "cooldown"):
             w.execute("scout", "investigate_site",
                       {"site_id": site.id, "approach": "delve"}, "reroll")
         self.assertEqual(before - actor.stamina, 2)
+        other = next(s for s in w.geography.sites if s.id != site.id and s.kind != "village")
+        stage_site(w, "scout", other)
+        with self.assertRaisesRegex(ActionError, "cooldown"):
+            w.investigate_site("scout", other.id, "survey")
+        stage_site(w, "rival", site)
+        self.assertEqual(w.wilderness.cooldown("rival"), 0)
+        w.investigate_site("rival", site.id, "survey")
+        w.advance(29)
+        self.assertEqual(w.wilderness.cooldown("scout"), 1)
+        stage_site(w, "scout", site)
+        w.advance(1)
+        self.assertEqual(w.wilderness.cooldown("scout"), 0)
+        w.investigate_site("scout", site.id, "survey")
+        self.assertEqual(w.wilderness.cooldown("scout"), 30)
         w.assert_invariants()
 
     def test_remote_and_tampered_site_requests_do_not_change_resources(self):
@@ -272,14 +287,37 @@ class WildernessPersistenceTests(unittest.TestCase):
             report = game.action("investigate_site",
                                  {"site_id": site.id, "approach": "survey"}, "site")
             view = game.snapshot()
-            self.assertEqual(view["wilderness"]["sites"][0]["resolved"]["success"],
-                             report["success"])
+            self.assertEqual(view["wilderness"]["investigation_cooldown"], 30)
+            self.assertEqual(game.world.state.site_attempts[PLAYER_ID][site.id][1], report["success"])
             restored = GameSession(path)
             self.assertEqual(restored.world.state.site_attempts,
                              game.world.state.site_attempts)
             self.assertEqual(restored.world.state.wilderness_stock,
                              game.world.state.wilderness_stock)
             self.assertEqual(restored.snapshot()["wilderness"], view["wilderness"])
+
+    def test_legacy_investigation_save_upgrades_without_changing_outcome(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy.json"
+            game = GameSession(path)
+            game.create("Legacy Explorer")
+            site = suitable_site(game.world)
+            walk_to_site(lambda a,p,r:game.action(a,p,r),
+                         lambda m,r:game.advance(m),game.world,PLAYER_ID,site)
+            game.world.wilderness.legacy_rules = True
+            game.action("investigate_site", {"site_id":site.id,"approach":"survey"}, "old")
+            old = game.world.state.site_attempts[PLAYER_ID][site.id]
+            doc = json.loads(path.read_text())
+            doc.pop("location_rules_after")
+            path.write_text(json.dumps(doc))
+            restored = GameSession(path)
+            self.assertEqual(restored.world.state.site_attempts[PLAYER_ID][site.id], old)
+            self.assertFalse(restored.world.wilderness.legacy_rules)
+            restored.advance(30)
+            restored.action("investigate_site", {"site_id":site.id,"approach":"survey"}, "new")
+            restarted = GameSession(path)
+            self.assertEqual(restarted.world.state.site_attempts, restored.world.state.site_attempts)
+            self.assertEqual(restarted.world.wilderness.cooldown(PLAYER_ID), 30)
 
     def test_current_gather_cost_and_size_survive_singleplayer_restart(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -335,9 +373,10 @@ class WildernessPersistenceTests(unittest.TestCase):
             restored = MultiplayerGame(path, require_invites=False,
                                        dev_fast_forward=True, npc_enabled=False)
             try:
-                past = restored.snapshot(alice)["wilderness"]["sites"][0]["resolved"]
-                self.assertEqual(past["success"], response["success"])
-                self.assertEqual(past["approach"], "scavenge")
+                past = restored.world.state.site_attempts[alice][site.id]
+                self.assertEqual(past[1], response["success"])
+                self.assertEqual(past[0], "scavenge")
+                self.assertEqual(restored.snapshot(alice)["wilderness"]["investigation_cooldown"], 30)
                 restored.world.assert_invariants()
             finally:
                 restored.close()

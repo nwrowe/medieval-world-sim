@@ -3,7 +3,7 @@ import {registerCharacterElement,restoreCharacterElement,replaceCharacterMarkup,
 import { createCharacterViews } from "/character-views.mjs";
 import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome, gauntletDecisionMarkup } from "/community-views.mjs";
 import { isAtCity, mappedLocation, pendingCityArrival, renderCityOverview } from "/city-map.mjs";
-import { createCityViews, trainingFeedback, meadFeedback, paintRaceFrame, raceCompletionMessage } from "/city-views.mjs";
+import { createCityViews, trainingFeedback, meadFeedback, paintRaceFrame, raceCompletionMessage, raceActivity } from "/city-views.mjs";
 import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey, learnedSpellMessage } from "/world-views.mjs";
 import { installMapDrag } from "/map-interactions.mjs";
 import { createWildernessViews, wildernessLocationName, wildernessServiceLinks } from "/wilderness-views.mjs";
@@ -390,7 +390,19 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '" data-timer-end="' + end + '" data-timer-fixed="' +
       (end ? "" : Math.ceil(seconds)) + '"';
   }
+  function raceActivityText() {
+    const race = raceActivity(state?.arena?.pending_race);
+    return race ? race.label + (race.seconds ? " · " + fullCountdown(race.seconds) : "") : "";
+  }
   function updateHoverTimers() {
+    const raceChip = document.querySelector('[data-activity-key="race"]');
+    if (raceChip) {
+      const text = raceActivityText();
+      if (text) {
+        raceChip.dataset.hoverText = text;
+        raceChip.querySelector("strong").textContent = text;
+      } else raceChip.remove();
+    }
     for (const item of document.querySelectorAll("[data-timer-label]")) {
       const seconds = Number(item.dataset.timerEnd) > 0 ?
         (Number(item.dataset.timerEnd) - Date.now()) / 1000 :
@@ -1335,7 +1347,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<span aria-hidden="true">⚑</span><strong>' +
       (guildWar.status === "live" ? 'War live' : 'War scheduled') +
       '</strong></button>' : "";
-    return items + room + meritAlert + warActivity + letters + trade + travel + university + hospital + caravanContract + defenderAlert;
+    const raceText = raceActivityText();
+    const race = raceText ? '<button class="cooldown-chip activity-clickable" type="button" ' +
+      'data-activity-key="race" data-ui="activity-race" data-hover-text="' + esc(raceText) +
+      '" aria-label="Open horse race"><span aria-hidden="true">♞</span><strong>' +
+      esc(raceText) + '</strong></button>' : "";
+    return items + room + meritAlert + warActivity + letters + trade + travel + university + hospital + caravanContract + defenderAlert + race;
   }
   function navButton(entry, className = "") {
     const locked = combatNavigationLocked();
@@ -2205,6 +2222,18 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         updateCombatTimer();
       }
     }
+    if (tab === "investigation" && !pending) {
+      // Refresh cooldowns and private target availability as the world clock
+      // advances, without rebuilding the page or requiring a manual refresh.
+      const current = root.querySelector('[data-location-service="investigation"]');
+      if (current) {
+        const next = document.createElement("div");
+        next.innerHTML = renderInvestigation();
+        const replacement = next.firstElementChild;
+        if (replacement && current.innerHTML !== replacement.innerHTML)
+          current.innerHTML = replacement.innerHTML;
+      }
+    }
     if (tab === "people") {
       refreshPeopleSearch();
     } else if (tab === "profile") {
@@ -2752,6 +2781,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         if (choice) action(choice.command, choice.params, choice.success);
         break;
       }
+      case "activity-race":
+        navigateTo("track"); arenaSection="racing"; raceSection="race";
+        raceReplay=null; finishedRaceView=null; render(); break;
       case "activity-tavern":
         navigateTo("tavern"); render(); break;
       case "company-section":

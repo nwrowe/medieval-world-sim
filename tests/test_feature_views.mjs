@@ -1,7 +1,7 @@
 /* Pure view-module checks; no DOM, network or browser globals required. */
 import assert from "node:assert/strict";
 import { createCommunityViews, beforeCombatCounter, groupCombatFrames, combatTimeRemaining, combatOutcome, gauntletDecisionMarkup } from "../src/medieval_world_sim/web/static/community-views.mjs";
-import { createCityViews, trainingFeedback, meadFeedback, raceFrame, paintRaceFrame, raceGeometry, raceCompletionMessage } from "../src/medieval_world_sim/web/static/city-views.mjs";
+import { createCityViews, trainingFeedback, meadFeedback, raceFrame, paintRaceFrame, raceGeometry, raceCompletionMessage, raceActivity } from "../src/medieval_world_sim/web/static/city-views.mjs";
 import { groupCombatChronicle, groupChronicle } from "../src/medieval_world_sim/web/static/chronicle-views.mjs";
 import { createCharacterViews } from "../src/medieval_world_sim/web/static/character-views.mjs";
 import { createWorldViews, learnedSpellMessage } from "../src/medieval_world_sim/web/static/world-views.mjs";
@@ -131,6 +131,15 @@ assert.match(liveSearch, /id="people-suggestions"/);
 assert.match(liveSearch, /data-ui="profile-open" data-character="npc:dara"/);
 assert.match(liveSearch, /Dara Flint/);
 assert.doesNotMatch(liveSearch, /To attack, be in the same city/);
+query = "";
+state.wilderness = {sites:[{id:"crypt",name:"Sunken Crypt",encounter:{enemy:"Restless Sentry",tier:1,available:true}}]};
+assert.match(community.renderPeople(), /Restless Sentry/);
+assert.match(community.renderPeople(), /data-wilderness="encounter" data-site-id="crypt"/);
+query = "restless";
+assert.match(community.renderPeople(), /Restless Sentry/);
+state.wilderness.sites[0].encounter = null;
+assert.doesNotMatch(community.renderPeople(), /Restless Sentry/);
+delete state.wilderness;
 query = "";
 assert.match(community.renderTrade(), /Propose a trade/);
 assert.match(community.renderDuel(), /No active duel/);
@@ -544,12 +553,18 @@ for (const [id, furlongs, oval_furlongs, straight_fraction, stretch_m] of [
   assert.match(markup,/data-race-marker="rival-1"[^>]*scale\(0\.8\)/);
   assert.match(markup,/Alice \(Horse 0\)/);
   assert.doesNotMatch(markup,/arena-race-legend|Replace race|Replay race/);
+  pending.condition="Sloppy";
   const pre=city.renderTrack();
+  assert.match(pre,/Race conditions are expected to be Sloppy\. Wet footing will slow the field, favoring agile, composed horses\./);
   assert.match(pre,/Race starts in/);
   assert.match(pre,/0.0%/);
   assert.doesNotMatch(pre,/120.00s/);
   state.arena.pending_race=null;
 }
+assert.deepEqual(raceActivity({start_at:60000,finish_at:180000},0),{label:"Race starts in",seconds:60});
+assert.deepEqual(raceActivity({start_at:60000,finish_at:180000},60500),{label:"Racing",seconds:120});
+assert.deepEqual(raceActivity({start_at:60000,finish_at:180000},180000),{label:"Race finishing",seconds:0});
+assert.equal(raceActivity(null),null);
 assert.match(raceCompletionMessage({name:"Crownfield",placing:2,standings:Array(6)}),/Crownfield race and finished 2nd of 6/);
 const race = {standings:[{id:"player",time_ms:100,splits_ms:[70,30]}, {id:"rival-0",time_ms:120,splits_ms:[30,90]}]};
 assert.equal(raceFrame(race,35)[0].id,"rival-0");

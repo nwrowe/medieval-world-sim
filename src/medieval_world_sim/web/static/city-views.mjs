@@ -82,10 +82,18 @@ const courseQualities = {
   flintcourse:"speed and agility", longreach:"endurance and the ability to sustain pace over a long distance"
 };
 const conditionImpact = {
-  Fast:"horses can sustain their best pace", Good:"the slightly softer footing modestly reduces pace",
-  Sloppy:"wet footing slows the field, favoring agile, composed horses",
-  Muddy:"heavy footing substantially reduces pace and rewards agility and temperament"
+  Fast:"Horses can sustain their best pace", Good:"The slightly softer footing will modestly reduce pace",
+  Sloppy:"Wet footing will slow the field, favoring agile, composed horses",
+  Muddy:"Heavy footing will substantially reduce pace and reward agility and temperament"
 };
+
+// Race timestamps are real milliseconds, independent of the simulation clock.
+export function raceActivity(race, now = Date.now()) {
+  if (!race || !Number.isFinite(race.start_at) || !Number.isFinite(race.finish_at)) return null;
+  if (now < race.start_at) return {label:"Race starts in", seconds:Math.ceil((race.start_at-now)/1000)};
+  if (now < race.finish_at) return {label:"Racing", seconds:Math.ceil((race.finish_at-now)/1000)};
+  return {label:"Race finishing", seconds:0};
+}
 
 export function paintRaceFrame(container, race, elapsed) {
   if(!container || !race) return;
@@ -181,7 +189,7 @@ export function createCityViews(ctx) {
     });
     const layers=marks.map(m=>m.path).join("")+marks.slice(1).map(m=>m.marker).join("")+marks[0].marker;
     const finishX=right-finish*scale;
-    return '<div data-race-presentation><p>'+esc(last.name+" is a "+last.furlongs+" furlong dirt track race requiring "+(courseQualities[last.course]||"balanced horse attributes")+" to excel. Race conditions are expected to be "+last.condition+", such that "+(conditionImpact[last.condition]||"horses adapt to the surface")+".")+'</p><p class="race-status" data-race-status>'+(elapsed<0?"Race starts in "+Math.ceil(-elapsed/1000)+"s":frame.every(e=>e.finished)?"Race complete":"Race in progress")+'</p><svg class="arena-race-svg" viewBox="0 0 '+width+' '+height+'" aria-label="Race replay">'+
+    return '<div data-race-presentation><p>'+esc(last.name+" is a "+last.furlongs+" furlong dirt track race requiring "+(courseQualities[last.course]||"balanced horse attributes")+" to excel. Race conditions are expected to be "+last.condition+". "+(conditionImpact[last.condition]||"Horses will adapt to the surface")+".")+'</p><p class="race-status" data-race-status>'+(elapsed<0?"Race starts in "+Math.ceil(-elapsed/1000)+"s":frame.every(e=>e.finished)?"Race complete":"Race in progress")+'</p><svg class="arena-race-svg" viewBox="0 0 '+width+' '+height+'" aria-label="Race replay">'+
       '<path d="'+loopPath(outer)+'" fill="#92744d" stroke="#c5ae79" stroke-width="1.5"/>'+
       '<path d="'+loopPath(radius-laneWidth*.6)+'" fill="#35452c" stroke="#c5ae79" stroke-width="1.5"/>'+
       Array.from({length:5},(_,i)=>'<path d="'+loopPath(radius+(i+.5)*laneWidth)+'" fill="none" stroke="#d2bd93" stroke-width=".45" stroke-dasharray="3 5"/>').join("")+

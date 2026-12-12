@@ -155,8 +155,18 @@ export function createCommunityViews(ctx) {
     const market = (state.quotes || []).filter(quote =>
       (quote.locally_produced || quote.stock > 0) &&
       pretty(quote.item).toLowerCase().includes(query));
+    const bountyRows = (state.player.destination ? [] : (state.wilderness?.sites || []))
+      .filter(site => site.encounter?.enemy.toLowerCase().includes(query))
+      .map(site => {
+        const e = site.encounter;
+        return '<div class="equipment-item"><div><h3>' + esc(e.enemy) +
+          '</h3><p>Active bounty · ' + esc(site.name) + ' · Tier ' + e.tier +
+          (e.cooldown ? ' · Available in ' + e.cooldown + ' min' : '') +
+          '</p></div>' + button("Attack", 'data-wilderness="encounter" data-site-id="' +
+            esc(site.id) + '"' + disabled(!e.available || isBusy()), "secondary") + '</div>';
+      }).join("");
     const rows = searchScope === "players" ?
-      players.map(person => {
+      bountyRows + players.map(person => {
         const self = person.id === (state.actor_id || "hero");
         const recovering = person.recovering_minutes > 0;
         const text = self ? "Your character" :

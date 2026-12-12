@@ -108,6 +108,8 @@ class HistoryIndex:
         self.notices = defaultdict(list)
         self.duels = defaultdict(list)
         self.progress = defaultdict(Progress)
+        self.last_investigation = {}
+        self.completed_bounties = defaultdict(set)
 
     def sync(self, source):
         # Compare identity as well as length. A failed action can append and
@@ -127,6 +129,11 @@ class HistoryIndex:
                 if event.kind.startswith("duel_"):
                     self.duels[actor_id].append(pos)
             actor_id = event.data.get("actor_id")
+            if isinstance(actor_id, str):
+                if event.kind == "site_investigated":
+                    self.last_investigation[actor_id] = event.minute
+                elif event.kind == "bounty_completed" and isinstance(event.data.get("site_id"), str):
+                    self.completed_bounties[actor_id].add(event.data["site_id"])
             if event.kind in NOTICE_EVENTS and isinstance(actor_id, str):
                 self.notices[actor_id].append(pos)
             if event.kind in PROGRESS_EVENTS:

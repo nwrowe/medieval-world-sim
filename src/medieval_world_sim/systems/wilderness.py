@@ -1,4 +1,4 @@
-"""Wilderness Phase 1: renewable terrain resources and one-shot site choices.
+"""Wilderness Phase 1: renewable terrain resources and timed site choices.
 
 The geographic generator owns biome/geology/resource *potential*. This system
 only stores depleted local stock and per-character site decisions. Site rolls
@@ -12,8 +12,10 @@ import hmac
 
 from ..errors import ActionError
 from ..content.catalog import LEGACY_SUNKEN_CRYPT
+from ..content.encounters import site_name
 
 MAX_HARVEST = 1
+INVESTIGATION_COOLDOWN = 30
 SITE_APPROACHES = {
     # Public costs and descriptive labels; skill and difficulty are calculated
     # authoritatively per player/site, never accepted from the client.
@@ -43,6 +45,7 @@ class WildernessSystem:
     def __init__(self, world):
         self.world = world
         self.replaying = False
+        self.legacy_rules = False
 
     def _here(self, actor_id):
         actor = self.world._actor(actor_id)
@@ -115,6 +118,10 @@ class WildernessSystem:
         # but cannot conjure a biome-inappropriate resource.
         return ""
 
+    def cooldown(self, actor_id):
+        last = self.world.history_index.last_investigation.get(actor_id)
+        return max(0, last + INVESTIGATION_COOLDOWN - self.world.minute) if last is not None else 0
+
     def investigate(self, actor_id: str, site_id: str, approach: str) -> dict:
         actor, x, y, tile = self._here(actor_id)
         if type(approach) is not str or approach not in SITE_APPROACHES:
@@ -126,8 +133,11 @@ class WildernessSystem:
             site = legacy
         if site is None or site.kind == "village" or (site.x, site.y) != (x, y):
             raise ActionError("You must stand at a discovered site to investigate")
-        if site_id in self.world.state.site_attempts.get(actor_id, {}):
-            raise ActionError("You have already explored this site")
+        if self.legacy_rules:
+            if site_id in self.world.state.site_attempts.get(actor_id, {}):
+                raise ActionError("You have already explored this site")
+        elif self.cooldown(actor_id):
+            raise ActionError("Wait for the investigation cooldown to finish")
         label, cost, _, _, _, reward = SITE_APPROACHES[approach]
         if actor.stamina < cost:
             raise ActionError("Not enough stamina to investigate")
@@ -137,7 +147,10 @@ class WildernessSystem:
             raise ActionError("Carrying capacity reached; discard items before investigating")
         # Server-only key in multiplayer prevents client prediction. The same
         # stored key and committed action replay yield exactly the same roll.
-        payload = f"wilderness|{self.world.seed}|{actor_id}|{site_id}|{approach}".encode()
+        payload = f"wilderness|{self.world.seed}|{actor_id}|{site_id}|{approach}"
+        if not self.legacy_rules:
+            payload += f"|{self.world.minute}"
+        payload = payload.encode()
         private_key = getattr(self.world, "_private_rng_key", None)
         digest = (hmac.digest(private_key, payload, "sha256")
                   if private_key is not None else sha256(payload).digest())
@@ -181,7 +194,7 @@ class WildernessSystem:
              "available": self._available(tile, item)}
             for item, strength in sorted(tile.resources.items())
         ]
-        history = self.world.state.site_attempts.get(actor_id, {})
+        cooldown = self.cooldown(actor_id)
         sites = []
         village = None
         for site in self.world.geography.sites:
@@ -190,20 +203,17 @@ class WildernessSystem:
             if site.kind == "village":
                 village = {"id": site.id, "name": site.name}
                 continue
-            prior = history.get(site.id)
-            encounter = self.world.encounters.view_site(actor_id, site) if self.world.state.combat_attributes_v2 else None
+            encounter = self.world.encounters.local_target(actor_id, site) if self.world.state.combat_attributes_v2 else None
+            name = site_name(self.world, site) if self.world.state.combat_attributes_v2 else site.name
             sites.append({
                 **({"encounter": encounter} if encounter else {}),
-                "id": site.id, "name": encounter["name"] if encounter else site.name, "kind": site.kind,
+                "id": site.id, "name": name, "kind": site.kind,
                 "clue": site.clue, "danger": site.danger,
-                "resolved": ({"approach": prior[0], "success": prior[1],
-                              "item": prior[2], "quantity": prior[3],
-                              "damage": prior[4]} if prior is not None else None),
                 "choices": [
                     {"id": key, "label": name, "stamina": cost,
                      "chance": self._chance(actor, site, key),
                      "reward_estimate": reward,
-                     "available": (prior is None and actor.stamina >= cost
+                     "available": (not cooldown and actor.stamina >= cost
                                    and actor.hp > 0 and actor.defeated_until is None
                                    and sum(actor.inventory.values()) + len(actor.gear_ids) <
                                    self.world.housing_system.travel_cargo_limit(actor))}
@@ -218,4 +228,4 @@ class WildernessSystem:
                 "gather_cost": {"1": 5},
                 "cargo": sum(actor.inventory.values()) + len(actor.gear_ids),
                 "cargo_limit": self.world.housing_system.travel_cargo_limit(actor),
-                "resources": stocks, "sites": sites}
+                "resources": stocks, "sites": sites, "investigation_cooldown": cooldown}

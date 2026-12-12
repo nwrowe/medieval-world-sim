@@ -65,6 +65,12 @@ class EncounterTests(TestCase):
         self.assertNotIn(enemy_id, w.actors)
         self.assertNotIn(a.id, w.state.bounties)
         self.assertEqual(w.total_gold, total)
+        self.assertNotIn("encounter", w.wilderness.view(a.id)["sites"][0])
+        a.wilderness_hex = None
+        self.assertNotIn(b["site_id"], [offer["site_id"] for offer in w.encounters.view(a.id)["offers"]])
+        with self.assertRaisesRegex(ActionError, "not available"):
+            w.accept_bounty(a.id, b["site_id"])
+        self.assertIn(b["site_id"], [offer["site_id"] for offer in w.encounters.view("peer")["offers"]])
         self.assertEqual(w.encounters.cooldown(a.id, b["site_id"]), 60)
         self.assertEqual(pve_progress(w, a.id), {"victories": 1, "bounties": 1, "sites": 1, "tier": {b["tier"]}})
         self.assertEqual(w.claim_merit(a.id, "pve_victories_1")["awarded"], 1)
@@ -90,7 +96,16 @@ class EncounterTests(TestCase):
     def test_private_instances_and_flee(self):
         w,a,b = self.w,self.a,self.b
         peer = w.actors["peer"]
+        w.accept_bounty(a.id,b["site_id"])
         self.arrive(a,b); self.arrive(peer,b)
+        self.assertEqual(w.wilderness.view(a.id)["sites"][0]["encounter"]["enemy"], b["enemy"])
+        self.assertNotIn("encounter", w.wilderness.view(peer.id)["sites"][0])
+        with self.assertRaisesRegex(ActionError, "active bounty"):
+            w.start_encounter(peer.id,b["site_id"])
+        a, peer = w.actors[a.id], w.actors[peer.id]
+        peer.wilderness_hex = None
+        w.accept_bounty(peer.id,b["site_id"])
+        self.arrive(peer,b)
         ea = w.start_encounter(a.id,b["site_id"])["opponent_id"]
         ep = w.start_encounter(peer.id,b["site_id"])["opponent_id"]
         self.assertNotEqual(ea,ep)
@@ -108,6 +123,8 @@ class EncounterTests(TestCase):
         self.assertTrue(all(p.tier >= 3 for s,p in sites if s.x >= 46))
         self.assertTrue(any(p.tier==1 for s,p in sites if 12<=s.x<=24))
         site,spec = next((s,p) for s,p in sites if p.archetype=="mage" and p.tier==2)
+        with patch.object(w.encounters,"offers",return_value=[site]):
+            w.accept_bounty(self.a.id,site.id)
         self.arrive(self.a,{"x":site.x,"y":site.y})
         tile = next(t for t in map_projection(w,self.a)["tiles"] if t["i"]==site.y*w.geography.width+site.x)
         self.assertIn({"name":spec.name,"kind":site.kind,"tier":spec.tier},tile["sites"])

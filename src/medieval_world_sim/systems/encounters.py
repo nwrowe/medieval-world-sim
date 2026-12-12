@@ -15,6 +15,7 @@ VICTORY_MINUTES = 60
 class EncounterSystem:
     def __init__(self, world):
         self.world = world
+        self.legacy_rules = False
 
     def site(self, site_id):
         site = next((s for s in self.world.geography.sites if s.id == site_id), None)
@@ -57,10 +58,27 @@ class EncounterSystem:
                               and actor_id not in self.world.state.caravan_raid_orders
                               and not self.cooldown(actor_id, site.id))}
 
+    def local_target(self, actor_id, site):
+        """A private target exists only for its contract holder at the site."""
+        active = self.world.state.bounties.get(actor_id)
+        actor = self.world._actor(actor_id)
+        if (not active or active[1] != site.id or active[3] <= self.world.minute
+                or actor.wilderness_hex != (site.x, site.y) or actor.destination):
+            return None
+        target = self.view_site(actor_id, site)
+        if target:
+            target["available"] = (target["available"]
+                and actor.stamina >= (2 if self.world.combat.legacy_swing_stamina else ATTACK_STAMINA_COST)
+                and not any(actor_id in (d.attacker_id, d.defender_id, *d.assistants)
+                            for d in self.world.state.duels.values())
+                and not self.world.caravans.battle_for(actor_id))
+        return target
+
     def offers(self, actor):
         from ..worldgen.hexgrid import hex_distance
         origin = self.world.geography_settlements[actor.city]
-        sites = [s for s in self.world.geography.sites if profile(self.world, s)]
+        completed = () if self.legacy_rules else self.world.history_index.completed_bounties.get(actor.id, ())
+        sites = [s for s in self.world.geography.sites if s.id not in completed and profile(self.world, s)]
         return sorted(sites, key=lambda s: (hex_distance((origin.x, origin.y), (s.x, s.y)), s.id))[:6]
 
     def view(self, actor_id):
@@ -133,6 +151,9 @@ class EncounterSystem:
         site = self.site(site_id)
         if actor.wilderness_hex != (site.x, site.y) or current_hex(w, actor) != (site.x, site.y):
             raise ActionError("Travel to the encounter site first")
+        active = w.state.bounties.get(actor_id)
+        if not self.legacy_rules and (not active or active[1] != site_id or active[3] <= w.minute):
+            raise ActionError("You need an active bounty for this target")
         if self.cooldown(actor_id, site_id):
             raise ActionError("This encounter is recovering")
         spec = profile(w, site)
