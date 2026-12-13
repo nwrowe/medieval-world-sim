@@ -35,11 +35,11 @@ assert.doesNotMatch(render(services,true),/data-city-service=/);
 const village={started:true,player:{city:"crownreach",destination:null,combat_training_location:"Alderwick"},
   wilderness:{village:{id:"site-035",name:"Alderwick"},location_name:"Alderwick"},events:[]};
 const villageOverview=renderCityOverview({state:village,cityServices:[
-  {id:"training-yard",title:"Training Yard"},{id:"gathering",title:"Gather resources"}],
+  {id:"training-yard",title:"Training Yard"},{id:"tavern",title:"Tavern"}],
   personalServices:personal,esc,heading:(_,name)=>name,panel:(name,_,body)=>name+body,navGlyph:()=>"",locked:false});
 assert.equal(isAtCity(village),false);
 assert.match(villageOverview,/Alderwick/);
 assert.match(villageOverview,/Location Services/);
-for(const id of ["training-yard","gathering"])assert.match(villageOverview,new RegExp('data-city-service="'+id+'"'));
+for(const id of ["training-yard","tavern"])assert.match(villageOverview,new RegExp('data-city-service="'+id+'"'));
 assert.doesNotMatch(villageOverview,/data-city-service="(market|harbor|bounties)"/);
 assert.equal(pendingCityArrival(village),null);

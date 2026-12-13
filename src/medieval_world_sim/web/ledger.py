@@ -78,6 +78,8 @@ def current_rows(world) -> list[tuple[str, str, str, str, str, int]]:
             add(kind, owner, place, "item", item, count)
 
     add("crown", "crown", "", "gold", "gold", world.crown_gold)
+    for actor_id, story in world.state.stories.items():
+        add("escrow", "tutorial", actor_id, "gold", "gold", story.get("reserve", 0))
     # Civic shift wages are reserved from the city's treasury until the shift
     # finishes; escrow remains an actual gold holding in the durable ledger.
     add("escrow", "civic-contracts", "", "gold", "gold",

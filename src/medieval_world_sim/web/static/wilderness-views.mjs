@@ -5,7 +5,7 @@ export function wildernessLocationName(area) {
 
 export function wildernessServiceLinks(state) {
   const area = state?.wilderness;
-  if (!area || state.player.destination) return [];
+  if (!area || state.player.destination || area.village) return [];
   const links = [{id:"gathering",icon:"✿",title:"Gather resources"}];
   if (area.sites?.length) links.unshift({id:"investigation",icon:"◇",title:"Investigate"});
   return links;

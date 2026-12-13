@@ -43,19 +43,19 @@ class EnrollmentAbuseTests(unittest.TestCase):
         codes = self.game.issue_invites(2)
         self.assertEqual(len(set(codes)), 2)
         actor = self.game.register("alice", PASSWORD, "Alice River", codes[0])
-        self.assertEqual(self.game.snapshot(actor)["player"]["gold"], 240)
-        self.assertEqual(self.game.world.initial_gold, initial + 240)
-        self.assertEqual(self.game.world.total_gold, initial + 240)
+        self.assertEqual(self.game.snapshot(actor)["player"]["gold"], 0)
+        self.assertEqual(self.game.world.initial_gold, initial + 36)
+        self.assertEqual(self.game.world.total_gold, initial + 36)
         with self.assertRaises(ActionError):
             self.game.register("other", PASSWORD, "Other Player", codes[0])
         with self.assertRaises(ActionError):
             self.game.register("alice", PASSWORD, "Different Player", codes[1])
         second = self.game.register("bryn", PASSWORD, "Bryn Stone", codes[1])
-        self.assertEqual(self.game.snapshot(second)["player"]["gold"], 240)
+        self.assertEqual(self.game.snapshot(second)["player"]["gold"], 0)
         self.game.close()
         self.game = MultiplayerGame(self.db)
-        self.assertEqual(self.game.snapshot(actor)["player"]["gold"], 240)
-        self.assertEqual(self.game.world.total_gold, initial + 480)
+        self.assertEqual(self.game.snapshot(actor)["player"]["gold"], 0)
+        self.assertEqual(self.game.world.total_gold, initial + 72)
         with self.assertRaises(ActionError):
             self.game.register("carol", PASSWORD, "Carol Vale", codes[1])
 
@@ -72,8 +72,8 @@ class EnrollmentAbuseTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=8) as executor:
             results = list(executor.map(attempt, range(8)))
         self.assertEqual(sum(x is not None for x in results), 1)
-        self.assertEqual(self.game.world.initial_gold, baseline + 240)
-        self.assertEqual(self.game.world.total_gold, baseline + 240)
+        self.assertEqual(self.game.world.initial_gold, baseline + 36)
+        self.assertEqual(self.game.world.total_gold, baseline + 36)
         self.assertEqual(self.game.db.execute(
             "SELECT COUNT(*) FROM accounts").fetchone()[0], 1)
         self.game.world.assert_invariants()
@@ -101,7 +101,7 @@ class EnrollmentAbuseTests(unittest.TestCase):
             status, outcome, _ = api(port, "POST", "/api/auth/register",
                                      {**payload, "invite": code})
             self.assertEqual(status, 200)
-            self.assertEqual(outcome["state"]["player"]["gold"], 240)
+            self.assertEqual(outcome["state"]["player"]["gold"], 0)
             status, _, _ = api(port, "POST", "/api/auth/register",
                                {"username": "bob", "password": PASSWORD,
                                 "display_name": "Bob Stone", "invite": code})

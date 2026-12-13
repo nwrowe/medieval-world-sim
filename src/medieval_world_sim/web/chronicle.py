@@ -25,7 +25,8 @@ HEALTH_EVENTS = {"recovered", "consumed", "church_healed",
                  "tavern_room_rented", "tavern_mead_bought", "mana_restored"}
 RACING_EVENTS = {"archery_started", "archery_finished", "archery_match_created", "archery_match_joined", "archery_match_cancelled", "archery_match_finished", "horse_sold", "arena_race_scheduled", "horse_purchased", "horse_raced", "horse_trained", "stable_training_booked", "stable_training_cancelled", "stable_training_completed", "arena_race_completed", "gauntlet_started", "gauntlet_bout_won", "gauntlet_finished"}
 TRAINING_EVENTS = {"combat_trained"}
-PROGRESSION_EVENTS = {"story_begun", "story_chapter_completed", "bounty_accepted", "bounty_cancelled", "bounty_expired", "bounty_completed", "encounter_finished", "level_up", "merit_claimed", "merit_upgrade", "combat_attributes_allocated"}
+QUEST_EVENTS = {"quest_accepted", "quest_completed", "story_begun", "story_chapter_completed"}
+PROGRESSION_EVENTS = { "bounty_accepted", "bounty_cancelled", "bounty_expired", "bounty_completed", "encounter_finished", "level_up", "merit_claimed", "merit_upgrade", "combat_attributes_allocated"}
 ECONOMY_EVENTS = {"regional_bought", "regional_sold", "gathered",
                   "goods_stored", "goods_retrieved", "goods_discarded",
                    "gear_discarded", "city_contract_started", "city_contract_completed",
@@ -49,7 +50,7 @@ def event_category(kind: str) -> str:
         ("Guild", GUILD_EVENTS), ("Equipment", EQUIPMENT_EVENTS),
         ("Property", PROPERTY_EVENTS), ("Magic", MAGIC_EVENTS),
         ("Health", HEALTH_EVENTS), ("Racing", RACING_EVENTS),
-        ("Training", TRAINING_EVENTS), ("Progression", PROGRESSION_EVENTS), ("Economy", ECONOMY_EVENTS),
+        ("Training", TRAINING_EVENTS), ("Quests", QUEST_EVENTS), ("Progression", PROGRESSION_EVENTS), ("Economy", ECONOMY_EVENTS),
     ):
         if kind in events:
             return label
@@ -186,6 +187,10 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
             text = (f"Bought {info.get('quantity')} {info.get('item')} for {info.get('total')}g")
         case 'regional_sold':
             text = (f"Sold {info.get('quantity')} {info.get('item')} for {info.get('total')}g")
+        case 'quest_accepted':
+            text = f"Accepted quest: {info.get('title')} — {info.get('description')} Objectives: {'; '.join(info.get('objectives', ())) or 'Complete the quest.'}"
+        case 'quest_completed':
+            text = f"Completed quest: {info.get('title')} — {info.get('conclusion')}" + (f" (+{info['gold']}g)" if info.get('gold') else "")
         case 'story_begun':
             text = 'Began The Fallen Star'
         case 'story_chapter_completed':

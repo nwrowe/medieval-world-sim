@@ -13,7 +13,8 @@ PRIVATE_CARAVAN_EVENTS = {"caravan_raid", "caravan_player_battle",
 COMBAT_EVENTS = {"duel_started", "duel_round", "duel_finished", "duel_fled",
                  "duel_defender_fled", "duel_draw", "duel_flee_attempt",
                  "combat", "spell_cast", *PRIVATE_CARAVAN_EVENTS}
-CONTEXT_EVENTS = {"starter_purchase", "gear_created", "equipped", "unequipped",
+QUEST_EVENTS = {"quest_accepted", "quest_completed"}
+CONTEXT_EVENTS = { *QUEST_EVENTS,"starter_purchase", "gear_created", "equipped", "unequipped",
                   "hex_journey_started", "hex_arrived", "travel_started", "travel_stopped",
                   "duel_started", "duel_finished", "duel_draw", "duel_fled",
                   "duel_defender_fled"}
@@ -175,7 +176,7 @@ class HistoryIndex:
         positions.update(self.context.get(scope, ()))
         if include_notices:
             positions.update(self.notices.get(actor_id, ()))
-        return ((pos >= cutoff, self.source[pos]) for pos in sorted(positions))
+        return ((pos >= cutoff or self.source[pos].kind in QUEST_EVENTS, self.source[pos]) for pos in sorted(positions))
 
     def duel_events(self, actor_id):
         return (self.source[pos] for pos in reversed(self.duels.get(actor_id, ())))

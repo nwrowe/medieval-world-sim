@@ -3,6 +3,7 @@ import json
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from medieval_world_sim.content.combat_attributes import STARTING_STATS
@@ -17,6 +18,13 @@ from test_web_client import api, running_server
 
 
 class StoryTests(unittest.TestCase):
+    def setUp(self):
+        # Preserve the exact previous tutorial for replay compatibility tests.
+        for module in ("session", "accounts"):
+            fixture = patch(f"medieval_world_sim.web.{module}.NEW_VILLAGE_STORY_ID", VILLAGE_STORY_ID)
+            fixture.start()
+            self.addCleanup(fixture.stop)
+
     def test_full_story_with_ordinary_actions_and_save_replay(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "story.json"

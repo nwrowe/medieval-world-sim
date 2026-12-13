@@ -91,5 +91,5 @@ console.log("Cooldown, merit count, Equipment gap, and Settings contract tests p
 
 assert.match(app, /entry\.id === "cityhall" \? state\.player\.story\?\.available_count/);
 assert.match(app, /data-quest-count/);
-assert.match(app, /badge\.hidden = !questCount/);
+assert.match(app, /badge\.hidden = !count/);
 assert.match(style, /\.quest-nav-count\[hidden\] \{display:none;\}/);

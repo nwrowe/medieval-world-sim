@@ -18,7 +18,9 @@ import time
 import uuid
 
 from ..errors import ActionError
-from .session import START_CITY
+from .session import START_CITY, NEW_VILLAGE_STORY_ID
+from .spawn import START_VILLAGE
+from ..content.tutorial import TUTORIAL_ID
 from ..content.lineages import PLAYABLE_LINEAGES
 
 if TYPE_CHECKING:
@@ -150,7 +152,8 @@ def register_hashed(game, username, display_name, salt, hashed, invite,
             if consumed.rowcount != 1:
                 raise ActionError("Invalid or expired email link")
             game.db.execute("INSERT INTO verified_emails(actor_id) VALUES(?)", (actor_id,))
-        game._join_actor(actor_id, START_CITY, lineage, story=True)
+        version = NEW_VILLAGE_STORY_ID if START_CITY == START_VILLAGE else None
+        game._join_actor(actor_id, START_CITY, lineage, story=True, story_version=version)
         game.names[actor_id] = display_name
         if game.require_invites and verified_digest is None:
             game.db.execute(
@@ -167,7 +170,7 @@ def register_hashed(game, username, display_name, salt, hashed, invite,
         game.db.execute(
             "INSERT INTO world_journal(kind, actor_id, payload, recorded_at) "
             "VALUES('join', ?, ?, ?)",
-            (actor_id, encode_json({"city": START_CITY, "lineage": lineage, "story": True}),
+            (actor_id, encode_json({"city": START_CITY, "lineage": lineage, "story": True, **({"story_version": version} if version == TUTORIAL_ID else {})}),
              datetime.now(timezone.utc).isoformat()))
         return actor_id
     try:

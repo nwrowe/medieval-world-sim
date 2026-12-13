@@ -1,5 +1,6 @@
 """Optional, private site encounters and escrowed city bounties."""
-from ..content.encounters import profile, enemy_id, enemy_site
+from ..content.encounters import profile, enemy_id, enemy_site, tutorial_thief_site
+from ..content.tutorial import THIEF_SITE_ID
 from ..content.combat_attributes import set_attributes
 from ..core.entities import Actor, DuelState
 from ..core.exploration import current_hex
@@ -18,7 +19,7 @@ class EncounterSystem:
         self.legacy_rules = False
 
     def site(self, site_id):
-        site = next((s for s in self.world.geography.sites if s.id == site_id), None)
+        site = tutorial_thief_site() if site_id == THIEF_SITE_ID else next((s for s in self.world.geography.sites if s.id == site_id), None)
         if not site or not profile(self.world, site):
             raise ActionError("Unknown encounter site")
         return site
@@ -152,7 +153,10 @@ class EncounterSystem:
         if actor.wilderness_hex != (site.x, site.y) or current_hex(w, actor) != (site.x, site.y):
             raise ActionError("Travel to the encounter site first")
         active = w.state.bounties.get(actor_id)
-        if not self.legacy_rules and (not active or active[1] != site_id or active[3] <= w.minute):
+        if site_id == THIEF_SITE_ID:
+            if not w.story_system.tutorial.thief_available(actor_id) or not ({"weapon", "secondary"} & actor.equipped.keys()):
+                raise ActionError("Accept Elin’s quest and equip a weapon first")
+        elif not self.legacy_rules and (not active or active[1] != site_id or active[3] <= w.minute):
             raise ActionError("You need an active bounty for this target")
         if self.cooldown(actor_id, site_id):
             raise ActionError("This encounter is recovering")
@@ -173,6 +177,9 @@ class EncounterSystem:
         else:
             stats.update(precision=v*2, focus=max(1,v//2), resolve=max(1,v//2))
         set_attributes(foe, stats)
+        if site_id == THIEF_SITE_ID:
+            foe.hp = 8
+            set_attributes(foe, dict(strength=1, defense=1, precision=1, agility=1, focus=1, resolve=1))
         foe.progression.combat_allocated = True
         w.actors[foe.id] = foe
         ward = actor.magic.ward_charge

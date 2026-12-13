@@ -72,6 +72,9 @@ class WildernessSystem:
 
     def gather(self, actor_id: str, item: str, quantity: int) -> dict:
         actor, x, y, tile = self._here(actor_id)
+        if any(s.kind == "village" and (s.x, s.y) == (x, y) for s in self.world.geography.sites):
+            if not self.replaying or self.world.story_system.tutorial.state(actor_id):
+                raise ActionError("Leave the village to gather resources")
         self.world._positive(quantity, "quantity")
         if (type(item) is not str or quantity != MAX_HARVEST
                 or item not in tile.resources):
@@ -243,4 +246,4 @@ class WildernessSystem:
                 "gather_cost": {"1": 5},
                 "cargo": sum(actor.inventory.values()) + len(actor.gear_ids),
                 "cargo_limit": self.world.housing_system.travel_cargo_limit(actor),
-                "resources": stocks, "sites": sites, "investigation_cooldown": cooldown}
+                "resources": [] if village else stocks, "sites": sites, "investigation_cooldown": cooldown}

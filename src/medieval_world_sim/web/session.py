@@ -31,12 +31,14 @@ from .chronicle import event_category, _friendly_event, TRADE_EVENTS, COMBAT_EVE
 from .projection import world_snapshot
 from .spawn import START_VILLAGE, START_LOCATIONS, spawn_at_village
 from ..content.story import VILLAGE_STORY_ID, STORY_ID
+from ..content.tutorial import TUTORIAL_ID
 
 SAVE_VERSION = 5
 PLAYER_ID = "hero"
 INITIAL_GOLD = 240
 # Historical save/join field name; the current spawn is a village site.
 START_CITY = START_VILLAGE
+NEW_VILLAGE_STORY_ID = TUTORIAL_ID
 MAX_RECORDS = 20000
 ADVANCE_LIMIT = 1440
 # Browser permissions are defined in the central command registry.
@@ -71,6 +73,7 @@ class GameSession:
         self.start_city = START_CITY
         self.lineage: str | None = None
         self.story_enabled = False
+        self.story_version = None
         self.npc_names: dict[str, str] = {}
         self.records: list[dict] = []
         self._free_raids_after = 0
@@ -105,7 +108,7 @@ class GameSession:
         names = list(NPC_NAMES)
         rng.shuffle(names)
         anchor = CAPITAL if self.start_city == START_VILLAGE else self.start_city
-        hero = Actor(PLAYER_ID, "human", city=anchor, gold=INITIAL_GOLD)
+        hero = Actor(PLAYER_ID, "human", city=anchor, gold=0 if self.story_version == TUTORIAL_ID else INITIAL_GOLD)
         if self.lineage is not None:
             select_lineage(hero, self.lineage)
         actors = [hero]
@@ -119,8 +122,7 @@ class GameSession:
         if self.start_city == START_VILLAGE:
             spawn_at_village(world, hero)
         if self.story_enabled:
-            version = VILLAGE_STORY_ID if self.start_city == START_VILLAGE else STORY_ID
-            world.story_system.enroll(PLAYER_ID, version)
+            world.story_system.enroll(PLAYER_ID, self.story_version or (VILLAGE_STORY_ID if self.start_city == START_VILLAGE else STORY_ID))
         return world
 
     def create(self, name: str, lineage: str = "human") -> None:
@@ -140,6 +142,7 @@ class GameSession:
             self.story_enabled = True
             self.seed = secrets.randbelow(2**31)
             self.start_city = START_CITY
+            self.story_version = NEW_VILLAGE_STORY_ID if self.start_city == START_VILLAGE else STORY_ID
             self.world = self._new_world()
             from ..content.combat_attributes import activate_attributes
             activate_attributes(self.world, pending_hero=True)
@@ -155,6 +158,7 @@ class GameSession:
             "created_at": self.created_at,
             "realm_fingerprint": GEOGRAPHY_FINGERPRINT,
             "start_city": self.start_city, "lineage": self.lineage, "story_enabled": self.story_enabled,
+            "story_version": self.story_version,
             "caravan_defense_epoch": self.world.caravans.defense_epoch,
             "caravan_free_raids_after": self._free_raids_after,
             "caravan_interactive_after": self._interactive_raids_after,
@@ -212,6 +216,9 @@ class GameSession:
             self.story_enabled = data.get("story_enabled", False)
             if type(self.story_enabled) is not bool:
                 raise ValueError("Invalid story enrollment flag")
+            self.story_version = data.get("story_version")
+            if self.story_version not in (None, STORY_ID, VILLAGE_STORY_ID, TUTORIAL_ID) or (self.story_version == TUTORIAL_ID and (not self.story_enabled or self.start_city != START_VILLAGE)):
+                raise ValueError("Invalid story version")
             self.lineage = data.get("lineage")
             if self.lineage not in LINEAGES:
                 raise ValueError("Unknown lineage in save")

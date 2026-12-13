@@ -98,6 +98,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let combatExpiryRetryAt = 0;
   let lineageCatalog = [];
   let storyPreview = false;
+  let openingQuestDismissed = false;
   let tab = "character";
   const pageHistory = [];
   const THEME_KEY = "oathmere.appearance.theme";
@@ -122,7 +123,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     return Boolean((combatPresentation || state)?.duel?.attack_started);
   }
   function navigateTo(nextTab) {
-    if (combatNavigationLocked() && nextTab !== "duel") return;
+    if ((combatNavigationLocked() && nextTab !== "duel") || state?.player?.story?.hidden_pages?.includes(nextTab)) return;
     if (nextTab !== "duel") duelPreviewTarget = null;
     if (nextTab === "track" && state?.arena?.gauntlet?.active) arenaSection = "gauntlet";
     if(nextTab!==tab) {finishedRaceView=null;raceReplay=null;}
@@ -1004,7 +1005,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<div class="entry-seal">✦</div><div class="eyebrow">Step 4 of 4 · Your story begins</div>' +
       '<h1>Welcome to Oathmere</h1>' +
       '<p>Long ago, a star fell from the heavens. Magic stirred across the land, and survivors swore an oath to rebuild.</p>' +
-      (state.wilderness?.village?.id === 'site-035' ? '<p>You arrive in Alderwick, a small woodland village, with a handful of coins and no reputation. The star on its signs is a reminder of promises made long before you were born.</p>' : '<p>You begin your journey with a handful of coins and no reputation. The star is a reminder of promises made long before you were born.</p>') +
+      (state.player.story?.version === 'fallen_star_v3' ? '<p>An unfamiliar place awaits you. You have no coin, no shelter and no answers. Your first steps will be yours to choose.</p>' : state.wilderness?.village?.id === 'site-035' ? '<p>You arrive in Alderwick, a small woodland village, with a handful of coins and no reputation. The star on its signs is a reminder of promises made long before you were born.</p>' : '<p>You begin your journey with a handful of coins and no reputation. The star is a reminder of promises made long before you were born.</p>') +
       '<p>What you become is yours to decide. Every legacy begins with an oath.</p>' +
       button("Enter Oathmere", 'data-ui="enter-oathmere"', "full gold") +
       '</div></div>';
@@ -1361,6 +1362,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function navButton(entry, className = "") {
     const locked = combatNavigationLocked();
     const count = entry.id === "cityhall" ? state.player.story?.available_count || 0 : 0;
+    const activeCount = entry.id === "cityhall" ? state.player.story?.active_count || 0 : 0;
     return '<button type="button" class="nav-button ' + className +
       (tab === entry.id ? ' active' : '') +
       (locked ? ' combat-nav-locked' : '') +
@@ -1368,8 +1370,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       ' aria-current="' + (tab === entry.id ? 'page' : 'false') + '">' +
       '<span class="nav-icon" aria-hidden="true">' + navGlyph(entry) + '</span>' +
       '<span>' + esc(entry.title) + '</span>' +
-      (entry.id === "cityhall" ? '<span class="quest-nav-count" data-quest-count' +
-        (count ? '' : ' hidden') + ' aria-label="' + count + ' available quests">' + count + '</span>' : '') +
+      (entry.id === "cityhall" ? '<span class="quest-nav-counts"><span class="quest-nav-count" data-quest-count' +
+        (count ? '' : ' hidden') + ' title="' + count + ' quests available to accept" aria-label="' + count + ' available quests">' + count + '</span>' +
+        '<span class="quest-nav-count quest-active-count" data-quest-active-count' + (activeCount ? '' : ' hidden') +
+        ' title="' + activeCount + ' quests in progress" aria-label="' + activeCount + ' quests in progress">' + activeCount + '</span></span>' : '') +
       '</button>';
   }
   function renderCaravanContracts() {
@@ -1382,7 +1386,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function availableServiceLinks() {
     const p = state.player;
     const remoteLinks = new Set(["inventory","equipment","magic","guilds","merits","cityhall"]);
-    return [...cityLinks.filter(t =>
+    return [...cityLinks.filter(t => !p.story?.hidden_pages?.includes(t.id)).filter(t =>
+      t.id === "tavern" ? Boolean(isAtCity(state) || state.wilderness?.village) :
       t.id === "city" ? Boolean(isAtCity(state) || mappedLocation(state)) :
       t.id === "training-yard" ? Boolean(p.combat_training_location) :
       (!t.onlyCity || t.onlyCity === p.city) &&
@@ -1424,9 +1429,65 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const story = state.player.story;
     if (story?.status !== "active") return "";
     return '<section class="story-panel" data-story-home><div class="section-kicker">The Fallen Star · Chapter ' +
-      (story.completed + 1) + ' of ' + story.total + '</div><h3>' + esc(story.current.title) + '</h3>' +
+      (story.chapter || story.completed + 1) + ' of ' + story.total + '</div><h3>' + esc(story.current.title) + '</h3>' +
       '<p>Follow your story, or explore Oathmere at your own pace.</p>' +
       button("View quest", 'data-tab="cityhall"', "secondary") + '</section>';
+  }
+  function openingQuestOverlay() {
+    const q = state?.player?.story?.quests?.find(q => q.id === "shelter" && q.status === "available");
+    if (!q || openingQuestDismissed || state.duel) return "";
+    return '<div class="quest-opening-overlay"><section class="story-panel quest-opening" role="dialog" aria-modal="true" aria-labelledby="first-quest-title">' +
+      '<div class="section-kicker">The Fallen Star · Chapter 1</div><h2 id="first-quest-title">' + esc(q.title) +
+      '</h2><p>' + esc(q.text) + '</p><p><strong>Your first step:</strong> ' + esc(q.objectives[0].label) +
+      '</p><div class="quest-opening-actions">' + button("Accept quest", 'data-ui="quest-accept" data-quest="shelter"' + disabled(isBusy() || !q.can_accept), "gold") +
+      button("Later", 'data-ui="quest-opening-dismiss"', "secondary") + '</div></section></div>';
+  }
+  function tutorialPagePrompt(page) {
+    const quests = state?.player?.story?.quests || [];
+    const labels = {shelter:"Speak with Elin", letter:"Speak with Mara", armory:"Speak with the armorer", guilds:"Learn about guilds"};
+    const prompts = quests.filter(q => q.can_interact && q.interact_page === page).map(q =>
+      '<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' + esc(q.text) + '</p>' +
+      button(labels[q.id], 'data-ui="quest-interact" data-quest="' + esc(q.id) + '"' + disabled(isBusy()), "gold") + '</section>');
+    if (page === "tavern") {
+      for (const q of quests.filter(q => q.status === "accepted" && q.ready && ["shelter","firewood","thief","rest","letter"].includes(q.id))) {
+        prompts.push('<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' + esc(q.conclusion) + '</p>' +
+          button("Complete quest", 'data-ui="quest-complete" data-quest="' + esc(q.id) + '"' + disabled(isBusy()), "gold") + '</section>');
+      }
+    }
+    if (page === "world") {
+      for (const q of quests.filter(q => q.status === "accepted" && (q.guide === "world" || q.can_fight))) {
+        const hint = q.map_target ? "Follow the highlighted hex (" + q.map_target.join(", ") + ")." : "Follow your quest objectives.";
+        prompts.push('<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' +
+          esc(q.can_fight ? "You spot the cutpurse near the trees. Keep your dagger ready." : hint) + '</p>' +
+          (q.can_fight ? button("Confront Elin’s Cutpurse", 'data-ui="quest-fight"' + disabled(isBusy()), "gold") : '') + '</section>');
+      }
+    }
+    return prompts.join("");
+  }
+  function refreshQuestGuides() {
+    const quests = state?.player?.story?.quests || [];
+    const guides = new Set(quests.map(q => q.guide));
+    const targets = new Set(quests.filter(q => q.map_target).map(q => q.map_target.join(",")));
+    for (const node of root.querySelectorAll(".nav-button[data-tab], .city-service-link[data-tab], [data-city-service][data-tab]")) {
+      node.classList.toggle("quest-guide", !combatNavigationLocked() && guides.has(node.dataset.tab) && node.dataset.tab !== tab);
+    }
+    const actions = {
+      gathering: '[data-wilderness="gather"][data-item="timber"]',
+      equipment: '[data-ui="equip"]',
+      "training-yard": '[data-combat-training] button[type="submit"]',
+      magic: '[data-ui="unlock"], [data-ui="practice"]',
+      tavern: '[data-ui="tavern-room"]',
+    };
+    for (const node of root.querySelectorAll(Object.values(actions).join(",") + ', [data-ui="quest-interact"], [data-ui="quest-fight"], [data-ui="quest-complete"]')) {
+      const relevant = (actions[tab] && node.matches(actions[tab]) && guides.has(tab)) ||
+        (node.dataset.ui === "quest-interact" || node.dataset.ui === "quest-fight" || node.dataset.ui === "quest-complete");
+      node.classList.toggle("quest-guide", !node.disabled && Boolean(relevant));
+    }
+    // The map uses SVG polygons and named-place markers; only highlight the
+    // exact target supplied by the server, never the fog or unrelated terrain.
+    for (const node of root.querySelectorAll('[data-ui="explore-hex"][data-x][data-y]')) {
+      node.classList.toggle("quest-map-guide", targets.has(node.dataset.x + "," + node.dataset.y));
+    }
   }
   function storyPreviewControls() {
     return '<section class="story-panel"><div class="section-kicker">Developer preview · isolated save</div><h3>Restart the story</h3>' +
@@ -1516,7 +1577,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '</nav></details>' +
       '<main class="page" id="main-content">' +
       (tab === "character" && !(state.duel && state.duel.role !== "defender") ?
-        '<section class="immersive-scene"><div class="immersive-scene-copy"><span>' + esc(place) + '</span><h1>Home</h1><div class="immersive-rule" aria-hidden="true"></div></div></section>' : "") + view() +
+        '<section class="immersive-scene"><div class="immersive-scene-copy"><span>' + esc(place) + '</span><h1>Home</h1><div class="immersive-rule" aria-hidden="true"></div></div></section>' : "") + '<div data-tutorial-prompt>' + tutorialPagePrompt(tab) + '</div>' + view() +
       '</main></div></div><div class="caravan-notice-slot"></div><div class="city-arrival-slot"></div></div>';
   }
 
@@ -1534,7 +1595,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   const chronicleCategories = ["Trade", "Combat", "Travel", "University",
     "Economy", "Equipment", "Magic", "Health", "Racing", "Property",
-    "Guild", "Progression", "Training", "Other"];
+    "Guild", "Progression", "Training", "Quests", "Other"];
   function chronicleEvents() {
     const query = chronicleQuery.trim().toLowerCase();
     return groupChronicle(caravanChronicleEvents(state.events, state.caravan_notices).filter(e => !["caravan_defensive_hit", "caravan_raid_move"].includes(e.kind))).filter(event =>
@@ -2134,14 +2195,23 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function refreshLiveSurfaces() {
     if (!state || !state.started) return;
-    const questCount = state.player.story?.available_count || 0;
-    for (const badge of root.querySelectorAll("[data-quest-count]")) {
-      badge.hidden = !questCount;
-      if (badge.textContent !== String(questCount)) {
-        badge.textContent = questCount;
-        badge.setAttribute("aria-label", questCount + " available quests");
+    for (const [selector, count, label] of [
+      ["[data-quest-count]", state.player.story?.available_count || 0, "available quests"],
+      ["[data-quest-active-count]", state.player.story?.active_count || 0, "quests in progress"],
+    ]) for (const badge of root.querySelectorAll(selector)) {
+      badge.hidden = !count;
+      if (badge.textContent !== String(count)) {
+        badge.textContent = count;
+        badge.setAttribute("aria-label", count + " " + label);
+        badge.title = count + " " + label;
       }
     }
+    const prompt = root.querySelector("[data-tutorial-prompt]");
+    if (prompt) {
+      const markup = tutorialPagePrompt(tab);
+      if (prompt.dataset.markup !== markup) { prompt.innerHTML = markup; prompt.dataset.markup = markup; }
+    }
+    refreshQuestGuides();
     observeDefensiveHits();
     observeRaceCompletion();
     refreshCaravanNotices();
@@ -2449,6 +2519,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     if(tab!=="track"||arenaSection!=="racing"||raceSection!=="race") finishedRaceView=null;
     observeRaceCompletion();
     if (tab === "city" && !isAtCity(state) && !mappedLocation(state)) tab = "world";
+    if (state?.player?.story?.hidden_pages?.includes(tab)) tab = "cityhall";
     if (!state?.duel) combatProfileId = null;
     if (["gathering","investigation"].includes(tab) && !wildernessServiceLinks(state).some(link => link.id === tab)) tab = "world";
     // Appearance saves update only the preview and existing controls. Avoid
@@ -2480,9 +2551,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       root.innerHTML = introductionPage();
     else if (state && state.started) root.innerHTML = shell() +
       chatDock() + levelUpOverlay() +
-      guildLeaveConfirmation() + gameConfirmation() + '<div class="gauntlet-decision-slot"></div>';
+      guildLeaveConfirmation() + gameConfirmation() + openingQuestOverlay() + '<div class="gauntlet-decision-slot"></div>';
     else root.innerHTML = '<main class="startup"><div class="loader-ring"></div>' +
       '<p>Opening the city gates…</p></main>';
+    refreshQuestGuides();
     restoreCharacterElement(root, priorCharacter);
     combatMarkup = null;
     observeImmersiveHeader();
@@ -2862,6 +2934,18 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         tab = state.player.story?.status === "active" ? "cityhall" : "character";
         render();
         break;
+      case "quest-opening-dismiss":
+        openingQuestDismissed = true;
+        render(); break;
+      case "quest-accept":
+        if (element.dataset.quest === "shelter") openingQuestDismissed = true;
+        action("accept_quest", {quest_id:element.dataset.quest}, null); break;
+      case "quest-complete":
+        action("complete_quest", {quest_id:element.dataset.quest}, null); break;
+      case "quest-interact":
+        action("interact_quest", {quest_id:element.dataset.quest}, null); break;
+      case "quest-fight":
+        action("start_encounter", {site_id:"alderwick-thief"}, null); break;
       case "story-begin":
         action("begin_story", {}, null); break;
       case "story-advance":
@@ -2869,6 +2953,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       case "story-preview-reset":
         if (storyPreview && window.confirm("Restart the disposable story test character?")) {
           completeIntroduction();
+          openingQuestDismissed = false;
           latestPractice = null;
           levelCelebration = null;
           pageHistory.length = 0;
@@ -3702,7 +3787,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           (surveyChanged && !refreshMapSurvey(map, priorAtlas))) {
         const left = previous?.scrollLeft || 0;
         const top = previous?.scrollTop || 0;
-        content.innerHTML = renderWorld() + renderActiveBounty();
+        content.innerHTML = '<div data-tutorial-prompt>' + tutorialPagePrompt(tab) + '</div>' + renderWorld() + renderActiveBounty();
+        refreshQuestGuides();
         const updated = content.querySelector(".terrain-map-scroll");
         if (updated) { updated.scrollLeft = left; updated.scrollTop = top; }
       }

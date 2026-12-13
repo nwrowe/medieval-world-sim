@@ -1,15 +1,21 @@
 """Small authoritative quest state; no history scans, assets, XP or repeatable rewards."""
 from ..content.story import STORY_CHAPTERS, STORY_TARGETS, STORY_ID, VILLAGE_STORY_ID
 from ..errors import ActionError
+from ..content.tutorial import TUTORIAL_ID
+from .tutorial import Tutorial
 
 
 class StorySystem:
     def __init__(self, world):
         self.world = world
+        self.tutorial = Tutorial(world)
 
     def enroll(self, actor_id, version=STORY_ID):
         """Registration/replay setup: no event to shift existing audit IDs."""
         if actor_id not in self.world.state.stories:
+            if version == TUTORIAL_ID:
+                self.tutorial.enroll(actor_id)
+                return
             actor = self.world._actor(actor_id)
             if actor.kind != "human":
                 raise ActionError("Only adventurers can begin the story")
@@ -31,6 +37,9 @@ class StorySystem:
         self.world._emit("story_begun", actor_id, STORY_ID)
 
     def observe(self, kind, data):
+        if self.tutorial.state(data.get("actor_id")):
+            self.tutorial.observe(kind, data)
+            return
         # Only these gameplay events can change the bounded tutorial counters.
         # Count early activity as well as the current chapter so free play
         # never forces a player to repeat actions just to satisfy the tutorial.
@@ -64,7 +73,7 @@ class StorySystem:
 
     def advance(self, actor_id, chapter_id):
         story = self.world.state.stories.get(actor_id)
-        if not story or story["chapter"] >= len(STORY_CHAPTERS[story["version"]]):
+        if not story or story["version"] == TUTORIAL_ID or story["chapter"] >= len(STORY_CHAPTERS[story["version"]]):
             raise ActionError("No active story chapter")
         chapters = STORY_CHAPTERS[story["version"]]
         chapter = chapters[story["chapter"]]
@@ -78,6 +87,8 @@ class StorySystem:
 
     def view(self, actor_id):
         story = self.world.state.stories.get(actor_id)
+        if story and story["version"] == TUTORIAL_ID:
+            return self.tutorial.view(actor_id)
         if story is None:
             return {"status": "available", "title": "The Fallen Star", "total": len(STORY_CHAPTERS[STORY_ID]), "available_count": 1}
         chapters = STORY_CHAPTERS[story["version"]]
@@ -98,6 +109,11 @@ class StorySystem:
 
     def assert_valid(self):
         for actor_id, story in self.world.state.stories.items():
+            if type(story) is dict and story.get("version") == TUTORIAL_ID:
+                if actor_id not in self.world.actors or self.world.actors[actor_id].kind != "human":
+                    raise AssertionError("Invalid tutorial actor")
+                self.tutorial.assert_valid(story)
+                continue
             if (actor_id not in self.world.actors or self.world.actors[actor_id].kind != "human"
                     or type(story) is not dict or set(story) != {"version", "chapter", "progress"}
                     or story["version"] not in STORY_CHAPTERS or type(story["chapter"]) is not int

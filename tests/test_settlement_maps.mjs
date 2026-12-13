@@ -8,7 +8,7 @@ const services=Object.keys(CITY_SERVICE_NAMES).filter(s=>!["harbor"].includes(s)
 for(const l of layouts){
   assert.equal(validateLayout(clone(l)).id,l.id);
   if(l.id==="crownreach")continue; // extensively checked in test_city_renderer
-  const expected=l.kind==="village"?["training-yard","gathering"]:services;
+  const expected=l.kind==="village"?["training-yard","tavern"]:services;
   assert.deepEqual(new Set(l.landmarks.map(b=>b.service)),new Set(expected),l.name);
   const houses=generateDistricts(l);
   assert.ok(houses.length>(l.kind==="village"?18:55),l.name+" has a populated settlement");

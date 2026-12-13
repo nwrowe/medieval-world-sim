@@ -223,6 +223,7 @@ class WorldEngine:
     @property
     def total_gold(self) -> int:
         return (self.crown_gold + self.state.contract_escrow_gold
+                + sum(story.get("reserve", 0) for story in self.state.stories.values())
                 + sum(c[2] for c in self.state.bounties.values())
                 + sum(run["escrow"] for run in self.state.gauntlets.values())
                 + sum(c.reward for c in self.state.caravan_escorts.values())
@@ -315,6 +316,18 @@ class WorldEngine:
     @atomic_action
     def advance_story(self, actor_id: str, chapter_id: str) -> dict:
         return self.story_system.advance(actor_id, chapter_id)
+
+    @atomic_action
+    def accept_quest(self, actor_id: str, quest_id: str):
+        return self.story_system.tutorial.accept(actor_id, quest_id)
+
+    @atomic_action
+    def complete_quest(self, actor_id: str, quest_id: str):
+        return self.story_system.tutorial.complete(actor_id, quest_id)
+
+    @atomic_action
+    def interact_quest(self, actor_id: str, quest_id: str):
+        return self.story_system.tutorial.interact(actor_id, quest_id)
 
     @atomic_action
     def choose_lineage(self, actor_id: str, lineage: str) -> None:

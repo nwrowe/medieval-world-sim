@@ -1,6 +1,7 @@
 """City tavern rooms and mead, measured exclusively in simulation minutes."""
 from ..errors import ActionError
 from ..core.transactions import transfer_gold
+from ..content.tutorial import at_alderwick
 
 ROOM_PRICE, ROOM_COOLDOWN, ROOM_DURATION = 12, 1440, 30
 MEAD_PRICE, MEAD_STAMINA, MEAD_DAMAGE, MEAD_DAILY_LIMIT = 3, 4, 2, 6
@@ -26,7 +27,7 @@ class TavernSystem:
         remaining = max(0, last + ROOM_COOLDOWN - minute) if last is not None else 0
         period, count = state.tavern_mead.get(actor_id, (-99, 0))
         used = count if period == mead_day(minute) else 0
-        local = (actor.destination is None and actor.wilderness_hex is None
+        local = (actor.destination is None and (actor.wilderness_hex is None or at_alderwick(self.world, actor))
                  and actor.hp > 0 and actor.defeated_until is None)
         return {"room_price": ROOM_PRICE, "room_duration": ROOM_DURATION,
                 "room_cooldown_remaining": remaining,
@@ -39,7 +40,10 @@ class TavernSystem:
 
     def rent_room(self, actor_id):
         actor = self.world._actor(actor_id)
-        self.world._at_city(actor)
+        if not at_alderwick(self.world, actor):
+            self.world._at_city(actor)
+        elif actor.hp <= 0 or actor.defeated_until is not None:
+            raise ActionError("Cannot act while recovering")
         minute = self.world.minute
         last = self.world.state.tavern_last_room.get(actor_id)
         if last is not None and minute < last + ROOM_COOLDOWN:
@@ -53,7 +57,10 @@ class TavernSystem:
 
     def buy_mead(self, actor_id):
         actor = self.world._actor(actor_id)
-        self.world._at_city(actor)
+        if not at_alderwick(self.world, actor):
+            self.world._at_city(actor)
+        elif actor.hp <= 0 or actor.defeated_until is not None:
+            raise ActionError("Cannot act while recovering")
         period = mead_day(self.world.minute)
         prior_day, used = self.world.state.tavern_mead.get(actor_id, (period, 0))
         if prior_day != period:

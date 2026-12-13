@@ -318,8 +318,9 @@ def validate_world(world: WorldEngine) -> None:
         if (aid not in world.actors or world.actors[aid].kind != "human" or city not in world.cities
                 or site_id not in site_ids or type(reward) is not int or reward <= 0 or expires <= world.minute):
             raise AssertionError("Invalid bounty contract")
+    from ..content.tutorial import THIEF_SITE_ID
     for (aid, site_id), until in world.state.pve_cooldowns.items():
-        if aid not in world.actors or site_id not in site_ids or type(until) is not int or until < 0:
+        if aid not in world.actors or (site_id not in site_ids and site_id != THIEF_SITE_ID) or type(until) is not int or until < 0:
             raise AssertionError("Invalid encounter cooldown")
     for aid, actor in world.actors.items():
         if aid.startswith(("pve:", "arena:")) and (actor.kind != "npc" or actor.gold or actor.gear_ids or actor.inventory

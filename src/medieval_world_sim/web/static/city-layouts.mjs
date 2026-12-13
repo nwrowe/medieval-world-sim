@@ -9,7 +9,7 @@ export const CITY_SERVICE_NAMES = {
   "caravan-contracts":"Caravan Contracts", track:"Arena", harbor:"Harbor",
 };
 
-export const VILLAGE_SERVICE_NAMES = {gathering:"Gather resources", investigation:"Investigate", "training-yard":"Training Yard"};
+export const VILLAGE_SERVICE_NAMES = {tavern:"Tavern", investigation:"Investigate", "training-yard":"Training Yard"};
 export const MAP_SERVICE_NAMES = {...CITY_SERVICE_NAMES,...VILLAGE_SERVICE_NAMES};
 
 import {CITY_LAYOUTS} from "./city-layout-data.mjs";

@@ -23,7 +23,7 @@ from ..systems.consumables import CONSUMABLE_EFFECTS
 from ..systems.cooldowns import MAX_COOLDOWN_MINUTES, FOOD_MINUTES, POTION_MINUTES, remaining
 from ..systems.track import HORSES
 from .chronicle import _friendly_event
-from ..core.history import NOTICE_EVENTS
+from ..core.history import NOTICE_EVENTS, QUEST_EVENTS
 from .economy_projection import economy_projection
 
 def _named_duel_log(log: list[str], names: dict[str, str]) -> list[str]:
@@ -126,6 +126,9 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                          for legacy in (False, True) for i,spec in enumerate(GLADIATORS)})
     if w.state.combat_attributes_v2:
         public_names.update({enemy_id(s.id, actor_id): profile(w, s).enemy for s in w.geography.sites if profile(w, s)})
+        from ..content.encounters import tutorial_thief_site
+        thief = tutorial_thief_site()
+        public_names[enemy_id(thief.id, actor_id)] = profile(w, thief).enemy
     for recent, event in w.history_index.chronicle(actor_id, multiplayer, caravan_notices is not None):
         notice = (caravan_notices is not None and event.kind in NOTICE_EVENTS
                   and event.data.get("actor_id") == actor_id)
@@ -323,7 +326,9 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
     if caravan_notices is not None:
         # Include caravan news independently of the ordinary 500-event view.
         caravan_notices.reverse()
-    return rendered_events[-500:][::-1], active_duel, characters
+    # Accepted quest instructions remain reviewable even after 500 newer events.
+    retained = [e for e in rendered_events[:-500] if e["kind"] in QUEST_EVENTS]
+    return (retained + rendered_events[-500:])[::-1], active_duel, characters
 
 
 from ..content.lineages import LINEAGES, active_trait

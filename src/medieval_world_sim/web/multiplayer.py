@@ -207,15 +207,17 @@ class MultiplayerGame:
         return world
 
     def _join_actor(self, actor_id: str, city: str = START_CITY,
-                    lineage: str | None = None, *, story: bool = False):
+                    lineage: str | None = None, *, story: bool = False, story_version=None):
         if actor_id in self.world.actors:
             raise ValueError("Duplicate player registration in world")
         from .spawn import START_VILLAGE, spawn_at_village
         from ..content.story import STORY_ID, VILLAGE_STORY_ID
+        from ..content.tutorial import TUTORIAL_ID
         village_start = city == START_VILLAGE
         if village_start:
             city = CAPITAL  # Anchor for existing wilderness/location systems.
-        actor = Actor(actor_id, "human", city=city, gold=INITIAL_GOLD)
+        gold = 0 if story_version == TUTORIAL_ID else INITIAL_GOLD
+        actor = Actor(actor_id, "human", city=city, gold=gold)
         if self.world.state.combat_attributes_v2:
             from ..content.combat_attributes import initialize_actor
             initialize_actor(actor, pending=True)
@@ -226,11 +228,11 @@ class MultiplayerGame:
             from ..content.lineages import select_lineage
             select_lineage(actor, lineage)
         self.world.actors[actor_id] = actor
-        self.world.state.initial_gold += INITIAL_GOLD
+        self.world.state.initial_gold += gold
         if village_start:
             spawn_at_village(self.world, actor)
         if story:
-            self.world.story_system.enroll(actor_id, VILLAGE_STORY_ID if village_start else STORY_ID)
+            self.world.story_system.enroll(actor_id, story_version or (VILLAGE_STORY_ID if village_start else STORY_ID))
         self.world.assert_invariants()
 
     def _load_world(self):

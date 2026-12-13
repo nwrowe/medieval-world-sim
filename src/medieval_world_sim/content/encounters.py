@@ -1,5 +1,7 @@
 """Encounter identities and regional difficulty, separate from terrain geometry."""
 from dataclasses import dataclass
+from .tutorial import THIEF_SITE_ID, THIEF_HEX
+from types import SimpleNamespace
 
 @dataclass(frozen=True)
 class Encounter:
@@ -50,7 +52,12 @@ AUTHORED = {
     "site-010": ("Blackglass Cavern", "Blackglass Revenant", 4, "undead"),
 }
 
+def tutorial_thief_site():
+    return SimpleNamespace(id=THIEF_SITE_ID, x=THIEF_HEX[0], y=THIEF_HEX[1], kind="bandit_camp", name="Eastern woods")
+
 def profile(world, site):
+    if site.id == THIEF_SITE_ID:
+        return Encounter("Eastern woods", "Elin’s Cutpurse", 1, "bandit", "club", 1)
     if site.kind == "village":
         return None
     from .catalog import WORLD_SEED
@@ -82,6 +89,6 @@ def enemy_site(identifier):
 
 def enemy_name(world, identifier):
     site_id = enemy_site(identifier)
-    site = next((s for s in world.geography.sites if s.id == site_id), None)
+    site = tutorial_thief_site() if site_id == THIEF_SITE_ID else next((s for s in world.geography.sites if s.id == site_id), None)
     spec = profile(world, site) if site else None
     return spec.enemy if spec else None

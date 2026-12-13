@@ -309,7 +309,7 @@ python -m medieval_world_sim.web --story-preview --port 8767
 ```
 
 Open http://127.0.0.1:8767. The temporary Wayfarer starts in Alderwick with standard combat
-attributes, normal starting assets, and the first chapter of **The Fallen
+attributes, zero starting gold, and the first chapter of **The Fallen
 Star**. Complete objectives using the real game pages; use the ordinary
 single-player time controls to finish journeys. On **Quests**, choose
 **Restart as Human** or **Restart as Elf** to start over without registering
@@ -318,8 +318,10 @@ read/write your normal save or multiplayer database and cannot bind to LAN
 addresses.
 
 New characters in normal play start in Alderwick and are enrolled automatically.
-Train in the village, follow the marked map route to Crownreach, and learn
-about equipment and magic there. Established
+Meet Elin at the tavern, gather timber outside the village, earn your first
+coins, confront a cutpurse, and train before traveling to Crownreach. Each
+quest is explicitly accepted and completed; the sidebar distinguishes available
+quests from accepted ones, and the Chronicle records the instructions. Established
 characters can optionally begin the story from Quests. The journal tracks
 objectives from ordinary game events without rescanning history and records
 completed chapters and discovered lore. Humans and elves are currently
