@@ -93,3 +93,11 @@ assert.match(app, /entry\.id === "cityhall" \? state\.player\.story\?\.available
 assert.match(app, /data-quest-count/);
 assert.match(app, /badge\.hidden = !count/);
 assert.match(style, /\.quest-nav-count\[hidden\] \{display:none;\}/);
+
+assert.match(app, /data-quest-active-count/);
+assert.match(app, /quest-opening-overlay/);
+assert.match(app, /quest-accept/);
+assert.match(app, /quest-complete/);
+assert.match(app, /refreshQuestGuides/);
+assert.match(style, /@keyframes quest-guide-pulse/);
+assert.match(app, /"Progression", "Training", "Quests"/);

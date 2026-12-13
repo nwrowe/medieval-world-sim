@@ -685,7 +685,8 @@ class PlayerRaidTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             db=Path(tmp)/"legacy-raid.sqlite"
             game=MultiplayerGame(db,require_invites=False,dev_fast_forward=True)
-            aid=game.register("raider","secure passphrase 123","Raid Test")
+            with patch("medieval_world_sim.web.accounts.NEW_VILLAGE_STORY_ID", "fallen_star_v2"):
+                aid=game.register("raider","secure passphrase 123","Raid Test")
             game.world.caravans.legacy_raid_stakes = True
             for i in range(12):
                 c=next((c for c in game.world.caravans.visible(game.world.actors[aid]) if c["raid"]),None)

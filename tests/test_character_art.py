@@ -25,6 +25,7 @@ class CharacterArtTests(TestCase):
             old = json.loads(save.read_text())
             old["lineage"] = "orc"
             old.pop("story_enabled")
+            old.pop("story_version", None)
             save.write_text(json.dumps(old))
             game = GameSession(save)
             before=game.snapshot()

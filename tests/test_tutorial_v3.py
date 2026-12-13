@@ -103,3 +103,27 @@ class TutorialV3Tests(unittest.TestCase):
             self.assertEqual(game.world.total_gold, game.world.initial_gold)
             restored = GameSession(path)
             self.assertEqual(restored.snapshot()["player"]["story"], story())
+
+    def test_multiplayer_quest_private_and_durable(self):
+        from medieval_world_sim.web.multiplayer import MultiplayerGame
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "realm.db"
+            game = MultiplayerGame(path, require_invites=False, dev_fast_forward=True)
+            try:
+                a = game.register("tester", "safe passphrase for tests", "Testing Human")
+                b = game.register("other", "safe passphrase for tests", "Testing Elf", lineage="elf")
+                self.assertEqual(game.snapshot(a)["player"]["gold"], 0)
+                game.action(a, "allocate_combat_stats", {"stats": STARTING_STATS}, "stats")
+                game.action(a, "accept_quest", {"quest_id": "shelter"}, "accept")
+                self.assertEqual(game.snapshot(a)["player"]["story"]["active_count"], 1)
+                self.assertNotIn("quest_accepted", [e["kind"] for e in game.snapshot(b)["events"]])
+                self.assertEqual(game.world.total_gold, game.world.initial_gold)
+            finally:
+                game.close()
+            game = MultiplayerGame(path, require_invites=False, dev_fast_forward=True)
+            try:
+                self.assertEqual(game.snapshot(a)["player"]["story"]["active_count"], 1)
+                self.assertEqual(game.snapshot(b)["player"]["story"]["available_count"], 1)
+                self.assertEqual(game.world.total_gold, game.world.initial_gold)
+            finally:
+                game.close()
