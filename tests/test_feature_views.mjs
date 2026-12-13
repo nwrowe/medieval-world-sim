@@ -716,6 +716,26 @@ const world = createWorldViews({
   getSelectedAttunements: () => new Set(),
   getLatestPractice: () => null
 });
+const oldPropertyState = state;
+state = {...state,
+  player:{...state.player, gold:1000, inventory:{planks:4}, rested:{status:"Rested",bonus_pct:5,effort_remaining:12,remaining_minutes:100,cooldown_remaining:100}},
+  housing:{tier:"room",city:"crownreach",name:"Oak Hollow",facility_slots:1,trade_in:90,facilities:[],vehicles:[]},
+  homes:[{id:"room",name:"Modest Dwelling",price:180,facility_slots:1,rested_bonus_pct:5,rested_effort:18},
+    {id:"cottage",name:"Cottage",price:800,facility_slots:2,rested_bonus_pct:5,rested_effort:22}],
+  facilities:[{id:"comfortable_bed",name:"Comfortable Bed",price:120,min_home_tier:1,materials:{planks:4},description:"Rest better"},
+    {id:"stable",name:"Private Stable",price:650,min_home_tier:2,materials:{planks:12},description:"Supports horses"}],
+  vehicles:[]
+};
+const property = world.renderHome();
+assert.match(property,/Oak Hollow/);
+assert.match(property,/0 of 1 facility slots used/);
+assert.match(property,/Comfortable Bed/);
+assert.doesNotMatch(property,/Private Stable/);
+assert.match(property,/Replace · 710g/);
+assert.match(property,/12 efforts remaining/);
+assert.match(property,/data-ui="home-rest" disabled/);
+assert.match(property,/data-ui="build-facility" data-facility="comfortable_bed"/);
+state = oldPropertyState;
 const novice = {
   node_id: "restoration.soothe_wounds", title: "Soothe wounds",
   school: "restoration", tier: 1, role: "healing", description: "Mend minor injuries.",

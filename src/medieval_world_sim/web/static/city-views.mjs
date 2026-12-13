@@ -664,7 +664,7 @@ export function createCityViews(ctx) {
     const studying = studies ? (() => {
       const school = hall.schools.find(item => item.id === studies.school);
       const course = school && school.courses[studies.index];
-      const total = (course ? course.days : 1) * 1440;
+      const total = studies.duration_minutes || (course ? course.days : 1) * 1440;
       const remaining = Math.max(0, Number(studies.remaining_minutes) || 0);
       const elapsed = Math.min(total, Math.max(0, total - remaining));
       const name = course ? course.name : pretty(studies.school);
@@ -694,7 +694,7 @@ export function createCityViews(ctx) {
         return '<div class="university-course' +
           (activeCourse ? ' is-active' : '') + '"><div><strong>' +
           esc(course.name) + '</strong><small>' +
-          (activeCourse ? 'In progress' : course.days + ' days') +
+          (activeCourse ? 'In progress' : (course.effective_days ?? course.days) + ' days') +
           ' · +' + course.stat_bonus + ' ' + esc(pretty(school.stat)) +
           '</small></div>' + action + '</div>';
       }).join('');
@@ -729,7 +729,9 @@ export function createCityViews(ctx) {
     return heading("", "Wayfarer's Tavern", "") +
       '<div class="stack">' +
       panel("Rent a room", "",
-        '<p>Double Health, Stamina and Mana recovery for 30 minutes.</p>' +
+        '<p>Double Health, Stamina and Mana recovery for 30 minutes. Also grants 14 rested efforts (+5% training) if your shared 24-hour rest cooldown is ready.</p>' +
+        '<p class="small" data-tavern-status="rested"' + (state.player.rested?.bonus_pct ? '>' + esc(state.player.rested.status) + ' · ' + state.player.rested.effort_remaining + ' efforts remaining' : ' hidden>') + '</p>' +
+        '<p class="small" data-tavern-status="rest-cooldown"' + (state.player.rested?.cooldown_remaining ? '>Rested condition can be refreshed in ' + esc(dur(state.player.rested.cooldown_remaining)) + '.' : ' hidden>') + '</p>' +
         status +
         button("Rent room · " + money(t.room_price || 12),
           'data-ui="tavern-room"' +
@@ -752,6 +754,7 @@ export function createCityViews(ctx) {
     frame.innerHTML = renderTavern();
     for (const selector of [
       '[data-tavern-status="room"]', '[data-tavern-status="mead"]',
+      '[data-tavern-status="rested"]', '[data-tavern-status="rest-cooldown"]',
       '[data-ui="tavern-room"]', '[data-ui="tavern-mead"]',
     ]) {
       const old = root.querySelector(selector), fresh = frame.querySelector(selector);

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from ..errors import ActionError
 from .curriculum import SCHOOLS
 from ..catalog import RAW_RESOURCES
-from ..content.housing import HOMES, FACILITIES, VEHICLES
+from ..content.housing import VEHICLES, LEGACY_HOME_PRICES, LEGACY_FACILITY_PRICES
 from ..equipment import suggested_value
 
 CARAVAN_MILESTONES = (1, 10, 50, 100, 500)
@@ -18,8 +18,8 @@ def net_worth_estimate(world, actor, resale_prices=None):
     if resale_prices is None:
         resale_prices = {item: world.regional_quote(actor.city, item).player_sell_price
                          for item in RAW_RESOURCES if actor.inventory.get(item, 0)}
-    worth = actor.gold + (HOMES[housing.tier].price if housing.tier else 0)
-    worth += sum(FACILITIES[k].price for k in housing.facilities)
+    worth = actor.gold + (housing.purchase_value or LEGACY_HOME_PRICES.get(housing.tier, 0))
+    worth += sum(housing.facility_investments.get(k, LEGACY_FACILITY_PRICES.get(k, 0)) for k in housing.facilities)
     worth += sum(VEHICLES[k].price for k in housing.vehicles)
     worth += sum(n * resale_prices.get(item, 0) for item, n in actor.inventory.items())
     for city, goods in actor.storage.items():

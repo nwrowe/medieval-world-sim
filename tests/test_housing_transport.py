@@ -8,20 +8,22 @@ from medieval_world_sim.catalog import CAPITAL
 from medieval_world_sim.core.entities import Actor, Wage, HousingState
 from medieval_world_sim.core.engine import WorldEngine
 from medieval_world_sim.errors import ActionError
-from medieval_world_sim.content.housing import HOMES, HOME_ORDER, FACILITIES, VEHICLES
+from medieval_world_sim.content.housing import HOMES, HOME_ORDER, FACILITIES, VEHICLES, LEGACY_HOME_PRICES
 
 
 class HousingTests(unittest.TestCase):
     def world(self):
-        return charted_world([
+        w = charted_world([
             Actor("owner", "human", city=CAPITAL, gold=20000),
             Actor("worker", "npc", city=CAPITAL, gold=3000),
             Actor("visitor", "human", city=IRONVALE, gold=1000),
         ], seed=19)
+        w.housing_system.legacy_property_rules = True
+        return w
 
     def test_prices_ascending_and_house_upgrade_pays_difference(self):
         w = self.world()
-        self.assertEqual(len(HOMES), 5)
+        self.assertEqual(len(LEGACY_HOME_PRICES), 5)
         self.assertEqual(sorted(HOMES, key=lambda name: HOMES[name].price),
                          list(HOME_ORDER))
         before = w.total_gold

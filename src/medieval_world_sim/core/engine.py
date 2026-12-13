@@ -352,7 +352,8 @@ class WorldEngine:
         else:
             remainders = actor.progression.training_remainders
             new_value, remainder = scaled_training(
-                base, remainders.get(attribute, 0), stamina, exponent=self.training_exponent)
+                base, remainders.get(attribute, 0), stamina, exponent=self.training_exponent,
+                bonus_pcts=self.housing_system.combat_training_bonuses(actor, stamina // TRAINING_STAMINA))
             remainders[attribute] = remainder
         gain = new_value - base
         actor.stamina -= stamina
@@ -742,6 +743,14 @@ class WorldEngine:
     @atomic_action
     def build_home_facility(self, actor_id: str, facility: str) -> int:
         return self.housing_system.build_facility(actor_id, facility)
+
+    @atomic_action
+    def rest_at_home(self, actor_id: str) -> dict:
+        return self.housing_system.rest_at_home(actor_id)
+
+    @atomic_action
+    def rename_home(self, actor_id: str, name: str) -> None:
+        return self.housing_system.rename_home(actor_id, name)
 
     @atomic_action
     def buy_vehicle(self, actor_id: str, vehicle: str) -> int:

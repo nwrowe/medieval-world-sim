@@ -853,69 +853,79 @@ export function createWorldViews(ctx) {
 
   function renderHome() {
     const state = ctx.getState();
-    const p = state.player, h = state.housing;
-    const atHome = h.city && h.city === p.city && !isBusy();
+    const p = state.player, h = state.housing, rest = p.rested || {};
+    const inCity = !isBusy() && !state.world_map?.in_wilderness;
+    const atHome = h.city && h.city === p.city && inCity;
     const ownedIdx = h.tier ? state.homes.findIndex(x => x.id === h.tier) : -1;
+    const current = state.homes[ownedIdx];
+    const slots = h.facility_slots || 0, used = h.facilities.length;
     const homes = state.homes.map((home, i) => {
-      // Permanent housing begins at Cottage. The short-term room rental is
-      // managed at the Tavern; retain legacy Room ownership for old saves.
-      if (home.id === "room") return "";
-      const cost = ownedIdx < 0 ? home.price :
-        i > ownedIdx ? home.price - state.homes[ownedIdx].price : 0;
-      const can = !isBusy() && (ownedIdx < 0 || (i > ownedIdx && atHome)) && p.gold >= cost;
-      return '<div class="mini-card ' + (i === ownedIdx ? "active" : "") + '">' +
+      const cost = ownedIdx < 0 ? home.price : home.price - h.trade_in;
+      const same = ownedIdx === i && h.city === p.city;
+      const can = inCity && !same && i >= ownedIdx && p.gold >= cost;
+      return '<div class="mini-card ' + (ownedIdx === i ? "active" : "") + '">' +
         '<div class="mini-card-top"><div class="mini-card-title">' + esc(home.name) +
-        '</div><span class="amount">+' + home.training_bonus_pct + '% XP</span></div>' +
-        '<div class="small">' + esc(money(home.price)) + ' total property value</div>' +
-        button(ownedIdx === i ? "Owned" : ownedIdx > i ? "Lower tier" :
-          (ownedIdx === -1 ? "Buy · " : "Upgrade · ") + money(cost),
+        '</div><span class="amount">' + home.facility_slots + ' slot' + (home.facility_slots === 1 ? '' : 's') + '</span></div>' +
+        '<div class="small">' + money(home.price) + ' · Rested +' + home.rested_bonus_pct + '% · ' + home.rested_effort + ' efforts</div>' +
+        button(same ? "Owned" : ownedIdx > i ? "Lower tier" :
+          (ownedIdx === -1 ? "Buy · " : "Replace · ") + money(cost),
           'data-ui="' + (ownedIdx === -1 ? "buy-home" : "upgrade-home") +
           '" data-tier="' + esc(home.id) + '"' + disabled(!can),
-          "full " + (i === ownedIdx ? "secondary" : "")) + '</div>';
+          "full " + (same ? "secondary" : "")) + '</div>';
     }).join("");
-    const facilities = state.facilities.map(f =>
-      '<div class="mini-card"><div class="mini-card-top"><div class="mini-card-title">' +
-      esc(f.name) + '</div><span class="price">' + money(f.price) + '</span></div>' +
-      '<div class="small">Requires home Tier ' + f.min_home_tier + '</div>' +
-      button(h.facilities.includes(f.id) ? "Built" : "Build facility",
-        'data-ui="build-facility" data-facility="' + esc(f.id) + '"' +
-        disabled(h.facilities.includes(f.id) || !atHome || ownedIdx + 1 < f.min_home_tier ||
-          p.gold < f.price), "full secondary") + '</div>'
-    ).join("");
-    const vehicles = state.vehicles.map(v => {
-      const owns = h.vehicles.includes(v.id), active = h.active_vehicle === v.id;
+    const facilities = state.facilities.filter(f => f.min_home_tier <= ownedIdx + 1).map(f => {
+      const built = h.facilities.includes(f.id);
+      const materials = Object.entries(f.materials || {});
+      const enough = materials.every(([item,n]) => (p.inventory[item] || 0) >= n);
       return '<div class="mini-card"><div class="mini-card-top"><div class="mini-card-title">' +
-        esc(v.name) + '</div><span class="price">' + money(v.price) + '</span></div>' +
+        esc(f.name) + '</div><span class="price">' + (built ? "Built" : money(f.price)) + '</span></div>' +
+        '<p class="small">' + esc(f.description) + '</p>' +
+        (built ? '' : '<div class="small">' + materials.map(([item,n]) =>
+          '<span class="' + ((p.inventory[item] || 0) >= n ? '' : 'muted') + '">' + esc(pretty(item)) + ' ' + (p.inventory[item] || 0) + '/' + n + '</span>').join(' · ') + '</div>') +
+        button(built ? "Built" : used >= slots ? "No free slots" : "Build facility",
+          'data-ui="build-facility" data-facility="' + esc(f.id) + '"' +
+          disabled(built || !atHome || used >= slots || !enough || p.gold < f.price), "full secondary") + '</div>';
+    }).join("");
+    const vehicles = state.vehicles.filter(v => h.vehicles.includes(v.id) || h.facilities.includes(v.facility)).map(v => {
+      const owns = h.vehicles.includes(v.id), active = h.active_vehicle === v.id;
+      const supported = h.facilities.includes(v.facility);
+      return '<div class="mini-card"><div class="mini-card-top"><div class="mini-card-title">' +
+        esc(v.name) + '</div><span class="price">' + (owns ? 'Owned' : money(v.price)) + '</span></div>' +
         '<p class="small m-0">Roads: ' + v.road_time_percent +
         '% of walking time · ' + v.travel_cargo_limit +
-        ' cargo units<br>Requires ' + esc(pretty(v.facility)) + '</p>' +
-        (owns ? button(active ? "Park vehicle" : "Use vehicle",
+        ' cargo units · Requires ' + esc(pretty(v.facility)) + '</p>' +
+        (owns ? button(active ? "Park vehicle" : supported ? "Use vehicle" : "Facility needed",
           'data-ui="select-vehicle" data-vehicle="' +
-          (active ? "" : esc(v.id)) + '"' + disabled(!atHome),
+          (active ? "" : esc(v.id)) + '"' + disabled(!atHome || !supported),
           "full " + (active ? "secondary" : "")) :
           button("Buy " + v.name, 'data-ui="buy-vehicle" data-vehicle="' +
-            esc(v.id) + '"' + disabled(!atHome || !h.facilities.includes(v.facility) ||
-              p.gold < v.price), "full secondary")) + '</div>';
+            esc(v.id) + '"' + disabled(!atHome || !supported || p.gold < v.price), "full secondary")) + '</div>';
     }).join("");
+    const restText = rest.bonus_pct ? esc(rest.status) + ' · +' + rest.bonus_pct + '% training · ' +
+      rest.effort_remaining + ' efforts remaining · ' + esc(dur(rest.remaining_minutes)) + ' until expiration' : 'Unrested';
     return heading("", "Property", "") +
-      (h.tier ? '<div class="home-banner mb-20">' +
-        '<small>Your home · ' + esc(pretty(h.city)) + '</small>' +
-        '<h3>' + esc(pretty(h.tier)) + '</h3>' +
-        '<p>+' + h.training_bonus_pct + '% local training XP · ' +
-        (h.active_vehicle ? esc(pretty(h.active_vehicle)) + ' ready' : "Traveling on foot") +
-        '</p></div>' :
-        '') +
+      (current ? '<div class="home-banner mb-20">' +
+        '<small>' + esc(current.name) + ' · ' + esc(pretty(h.city)) + '</small>' +
+        '<h3>' + esc(h.name || current.name) + '</h3>' +
+        '<p>' + used + ' of ' + slots + ' facility slots used · Trade-in ' + money(h.trade_in) + '</p>' +
+        '<div class="small" data-property-rest-banner>' + restText + '</div>' +
+        (atHome ? '<div class="mt-13"><input id="property-name" maxlength="40" value="' + esc(h.name || '') + '" placeholder="Name your property">' +
+          button("Save name", 'data-ui="home-rename"', 'secondary') + '</div>' : '') +
+        '</div>' : '') +
       '<div class="stack">' +
-      panel("Property tiers", "Home upgrades pay only the price difference.",
+      panel("Rest", "", '<div data-property-rest><p>' + restText + '</p>' +
+        '<p class="small">Rest at home for free, or rent a room at the tavern. Rested efforts increase attribute training, spell practice and career XP for up to 24 game hours. One effort per 5 stamina of training, spell practice or career award. No penalty when unrested.</p>' +
+        (rest.cooldown_remaining ? '<p class="small">Rest available in ' + esc(dur(rest.cooldown_remaining)) + '.</p>' : '') +
+        (rest.recovery_remaining ? '<p class="small">Double recovery: ' + esc(dur(rest.recovery_remaining)) + ' remaining.</p>' : '') +
+        (rest.health_recovery_remaining > rest.recovery_remaining ? '<p class="small">Double health recovery: ' + esc(dur(rest.health_recovery_remaining)) + ' remaining.</p>' : '') +
+        (rest.mana_recovery_remaining > rest.recovery_remaining ? '<p class="small">Double mana recovery: ' + esc(dur(rest.mana_recovery_remaining)) + ' remaining.</p>' : '') +
+        (current ? button("Rest at home", 'data-ui="home-rest"' + disabled(!atHome || !!rest.cooldown_remaining), "secondary") : '<p class="small">Rent a tavern room to become Rested.</p>') + '</div>') +
+      (current ? panel("Facilities", "Permanent improvements. One slot each; construction uses carried supplies.",
+        '<div class="card-grid">' + facilities + '</div>') : '') +
+      (vehicles ? panel("Vehicles", "Vehicles remain yours when you move, but require their facility to use.",
+        '<div class="card-grid">' + vehicles + '</div>') : '') +
+      panel("Property market", "Replacing a home returns half its purchase value. All built facilities are lost.",
         '<div class="house-tiers">' + homes + '</div>') +
-      panel("Property improvements", "Facilities must be constructed in your home city.",
-        '<div class="card-grid">' + facilities + '</div>') +
-      panel("Vehicles", "Purchase vehicles and select one while visiting your home.",
-        '<div class="card-grid">' + vehicles + '</div>' +
-        (h.active_vehicle ?
-          '<div class="mt-13">' + button("Park and walk",
-            'data-ui="select-vehicle" data-vehicle=""' + disabled(!atHome), "ghost") +
-          '</div>' : "")) +
       '</div>';
   }
 

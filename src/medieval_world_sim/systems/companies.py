@@ -548,6 +548,8 @@ class CompanySystem:
             # Actual trainer labor and feed, never player stamina or rider XP.
             gain = 2 + min(4, worker.work.experience.get(STABLE_INDUSTRY, 0)//25
                            + role_xp//30 + (role_tier-1)//2 + (company.facility_level-1)//2)
+            if not self.world.housing_system.legacy_property_rules and "stable" in self.world.housing_system.local_facilities(self.world.actors[client]):
+                gain += 1
             transfer_gold(self.world, self.world.actors[client], company, price)
             key = (client, breed)
             self.world.state.horse_xp[key] = self.world.state.horse_xp.get(key, 0) + gain

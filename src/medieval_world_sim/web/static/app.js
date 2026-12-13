@@ -988,7 +988,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const p = state.player;
     if (!p.combat_training_location) return heading("", "Training Yard", "") +
       '<p class="empty">Visit a city or Alderwick to train.</p>';
-    return heading("", "Training Yard", "") + panel("Combat Attributes", "",
+    return heading("", "Training Yard", "") + '<p data-training-rest class="small"' + (p.rested?.bonus_pct ? '>' + esc(p.rested.status) + ' · +' + p.rested.bonus_pct + '% training for ' + p.rested.effort_remaining + ' more sets.' : ' hidden>') + '</p>'  + panel("Combat Attributes", "",
       combatAttributes.map(([key, title, desc]) =>
         '<form class="combat-training-row" data-combat-training="' + key + '">' +
         '<div><strong>' + title + ' · ' + p[key] + '</strong><small>' + desc + '</small></div>' +
@@ -1352,7 +1352,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       'data-activity-key="race" data-ui="activity-race" data-hover-text="' + esc(raceText) +
       '" aria-label="Open horse race"><span aria-hidden="true">♞</span><strong>' +
       esc(raceText) + '</strong></button>' : "";
-    return items + room + meritAlert + warActivity + letters + trade + travel + university + hospital + caravanContract + defenderAlert + race;
+    const rest = state.player?.rested;
+    const rested = rest?.bonus_pct ? '<button type="button" class="cooldown-chip activity-clickable" data-ui="activity-rest" data-activity-key="rested" title="' + esc(rest.effort_remaining + " rested efforts remaining · +" + rest.bonus_pct + "% training") + '">' + '<strong>' + esc(rest.status) + ' · ' + rest.effort_remaining + '</strong></button>' : '';
+    return items + room + rested + meritAlert + warActivity + letters + trade + travel + university + hospital + caravanContract + defenderAlert + race;
   }
   function navButton(entry, className = "") {
     const locked = combatNavigationLocked();
@@ -2159,7 +2161,22 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
     }
     if (tab === "tavern" && !pending) refreshTavern(root);
+    if (tab === "home" && !pending) {
+      const frame = document.createElement("div");
+      frame.innerHTML = renderHome();
+      for (const selector of ["[data-property-rest]", "[data-property-rest-banner]"]) {
+        const old = root.querySelector(selector), fresh = frame.querySelector(selector);
+        if (old && fresh && !old.querySelector(":active") && old.innerHTML !== fresh.innerHTML)
+          old.innerHTML = fresh.innerHTML;
+      }
+    }
     if (tab === "training-yard") {
+      const rested = root.querySelector("[data-training-rest]");
+      if (rested) {
+        const r = state.player.rested;
+        rested.hidden = !r?.bonus_pct;
+        if (r?.bonus_pct) rested.textContent = r.status + " · +" + r.bonus_pct + "% training for " + r.effort_remaining + " more sets.";
+      }
       for (const form of root.querySelectorAll("[data-combat-training]")) {
         const select = form.elements.stamina;
         const available = Math.floor(state.player.stamina / 5) * 5;
@@ -2784,6 +2801,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       case "activity-race":
         navigateTo("track"); arenaSection="racing"; raceSection="race";
         raceReplay=null; finishedRaceView=null; render(); break;
+      case "activity-rest":
+        navigateTo(state.housing?.tier ? "home" : "tavern"); render(); break;
       case "activity-tavern":
         navigateTo("tavern"); render(); break;
       case "company-section":
@@ -3046,7 +3065,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         if (!t?.room_available) break;
         requestConfirmation({
           title: "Rent a room?",
-          description: "Pay " + t.room_price + " gold to double Life, Stamina and Mana recovery for 30 game minutes. Available again after 24 game hours.",
+          description: "Pay " + t.room_price + " gold to double Life, Stamina and Mana recovery for 30 game minutes. If your rested cooldown is ready, also gain 14 rested efforts (+5% training). Available again after 24 game hours.",
           button: "Rent room", command: "rent_tavern_room",
           params: {}, success: "Room rented; recovery doubled"
         });
@@ -3406,9 +3425,20 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           "Magical specializations updated");
         break;
       case "buy-home": action("buy_home", { tier: element.dataset.tier }, "New home purchased"); break;
-      case "upgrade-home": action("upgrade_home", { tier: element.dataset.tier }, "Home upgraded"); break;
-      case "build-facility": action("build_home_facility",
-        { facility: element.dataset.facility }, "Facility constructed"); break;
+      case "upgrade-home": {
+        const home = state.homes.find(h => h.id === element.dataset.tier);
+        if (!home) break;
+        requestConfirmation({title:"Replace your property?", description:"Pay " + money(home.price - state.housing.trade_in) + " after trade-in. All existing facilities and their construction materials will be lost. Vehicles remain owned but need their facilities rebuilt.", button:"Replace property", command:"upgrade_home", params:{tier:home.id}, success:"New property purchased"});
+        break;
+      }
+      case "home-rest": action("rest_at_home", {}, "You feel rested"); break;
+      case "home-rename": action("rename_home", {name:root.querySelector("#property-name")?.value || ""}, "Property name saved"); break;
+      case "build-facility": {
+        const f = state.facilities.find(x => x.id === element.dataset.facility);
+        if (!f) break;
+        requestConfirmation({title:"Build " + f.name + "?", description:"Spend " + money(f.price) + " and " + Object.entries(f.materials).map(([k,n]) => n + " " + pretty(k)).join(", ") + ". This permanently occupies one facility slot and will be lost if you replace the property.", button:"Construct facility", command:"build_home_facility", params:{facility:f.id}, success:"Facility constructed"});
+        break;
+      }
       case "buy-vehicle": action("buy_vehicle",
         { vehicle: element.dataset.vehicle }, "Vehicle purchased"); break;
       case "select-vehicle": action("select_vehicle",

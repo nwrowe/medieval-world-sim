@@ -297,7 +297,7 @@ class WebSessionTests(unittest.TestCase):
         self.assertIn("divination.read_omens",
                       [x["node_id"] for x in after["magic_nodes"] if x["unlocked"]])
         self.assertLess(after["player"]["mana"], 100)
-        self.assertEqual(after["player"]["gold"], 150)
+        self.assertEqual(after["player"]["gold"], 60)
         self.assertEqual(self.game.world.total_gold, self.game.world.initial_gold)
 
 

@@ -65,6 +65,7 @@ class CourseEnrollment:
     school: str
     index: int
     ends_at: int
+    duration_minutes: int = 0
 
 class CurriculumSystem:
     def __init__(self, world):
@@ -91,8 +92,9 @@ class CurriculumSystem:
         if actor.gold < price:
             raise ActionError("Insufficient gold for tuition")
         transfer_gold(self.world, actor, None, price)
-        ends_at = self.world.minute + DAYS[index] * 1440
-        self.world.state.active_courses[actor_id] = CourseEnrollment(school, index, ends_at)
+        duration = DAYS[index] * 1440 * (100 - self.world.housing_system.academic_discount(actor)) // 100
+        ends_at = self.world.minute + duration
+        self.world.state.active_courses[actor_id] = CourseEnrollment(school, index, ends_at, duration)
         self.world._emit("course_started", actor_id, school, index, ends_at)
         self.world._emit("course_tuition_paid", actor_id, school, index, price)
         return {"school": school, "index": index, "ends_at": ends_at, "tuition": price}
@@ -148,7 +150,7 @@ class CurriculumSystem:
                 "martial_perk": ({"stat": MARTIAL_CAPSTONES[key][0],
                                   "bonus": MARTIAL_CAPSTONES[key][1]}
                                  if key in MARTIAL_CAPSTONES else None),
-                "courses": [{"name": title, "days": DAYS[i], "tuition": COURSE_FEES[i],
+                "courses": [{"name": title, "days": DAYS[i], "effective_days": DAYS[i] * (100 - self.world.housing_system.academic_discount(self.world._actor(actor_id))) / 100, "tuition": COURSE_FEES[i],
                              "stat_bonus": STAT_BONUS[i],
                              "completed": i in completed,
                              "active": bool(active and active.school == key and active.index == i),
@@ -163,4 +165,4 @@ class CurriculumSystem:
         return {"schools": schools, "active": None if not active else {
             "school": active.school, "index": active.index,
             "remaining_minutes": max(0, active.ends_at - self.world.minute),
-            "ends_at": active.ends_at}}
+            "ends_at": active.ends_at, "duration_minutes": active.duration_minutes or DAYS[active.index] * 1440}}

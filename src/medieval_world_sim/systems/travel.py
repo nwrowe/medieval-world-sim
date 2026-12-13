@@ -465,8 +465,9 @@ class TravelSystem:
             if actor.id.startswith(("pve:", "arena:")) or actor.id in self.world.state.gauntlets or self.world.caravans.battle_for(actor.id):
                 continue
             until = self.world.state.tavern_room_until.get(actor.id, 0)
-            extra_stamina = bonus_ticks(start_minute, end, until, STAMINA_REGEN_MINUTES)
-            extra_mana = bonus_ticks(start_minute, end, until, MANA_REGEN_MINUTES)
+            extra_stamina = bonus_ticks(start_minute, end, max(until, actor.housing.home_recovery_until), STAMINA_REGEN_MINUTES)
+            extra_mana = bonus_ticks(start_minute, end, max(until, actor.housing.home_mana_until), MANA_REGEN_MINUTES)
+            until = max(until, actor.housing.home_health_until)
             actor.stamina = min(actor.max_stamina, actor.stamina + regen_ticks + extra_stamina)
             actor.magic.mana = min(actor.magic.max_mana, actor.magic.mana + mana_ticks + extra_mana)
             if health_ticks or bonus_ticks(start_minute, end, until, interval):

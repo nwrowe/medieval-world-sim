@@ -54,6 +54,8 @@ COMMAND_SPECS: Final[Mapping[str, CommandSpec]] = MappingProxyType({
     "buy_home": CommandSpec("buy_home", ("tier",), _BOTH),
     "upgrade_home": CommandSpec("upgrade_home", ("tier",), _BOTH),
     "build_home_facility": CommandSpec("build_home_facility", ("facility",), _BOTH),
+    "rest_at_home": CommandSpec("rest_at_home", (), _BOTH),
+    "rename_home": CommandSpec("rename_home", ("name",), _BOTH),
     "buy_vehicle": CommandSpec("buy_vehicle", ("vehicle",), _BOTH),
     "select_vehicle": CommandSpec("select_vehicle", ("vehicle",), _BOTH),
     "found_company": CommandSpec("found_company", ("company_id", "industry", "investment"), _BOTH),

@@ -47,6 +47,7 @@ class TavernSystem:
         transfer_gold(self.world, actor, None, ROOM_PRICE)
         self.world.state.tavern_last_room[actor_id] = minute
         self.world.state.tavern_room_until[actor_id] = minute + ROOM_DURATION
+        self.world.housing_system.tavern_rest(actor)
         self.world._emit("tavern_room_rented", actor_id, ROOM_PRICE, minute + ROOM_DURATION)
         return {"gold_spent": ROOM_PRICE, "boost_until": minute + ROOM_DURATION}
 

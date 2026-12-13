@@ -136,6 +136,18 @@ def _decode(value, depth=0):
             paid = value["values"]["first_attack"] or any("failed to escape." not in line and "escaped successfully." not in line for line in logs)
             value = {**value, "values": {**value["values"], "stamina_paid": bool(paid)}}
             present = expected
+        if cls is CourseEnrollment and present == expected - {"duration_minutes"}:
+            value = {**value, "values": {**value["values"], "duration_minutes": 0}}
+            present = expected
+        if cls is HousingState and present == {"city", "tier", "facilities", "vehicles", "active_vehicle", "xp_remainders"}:
+            from ..content.housing import LEGACY_HOME_PRICES, LEGACY_FACILITY_PRICES
+            old = value["values"]
+            defaults = HousingState()
+            additions = {name: _encode(getattr(defaults, name)) for name in expected - present}
+            additions["purchase_value"] = LEGACY_HOME_PRICES.get(old["tier"], 0)
+            additions["facility_investments"] = _encode({k: LEGACY_FACILITY_PRICES[k] for k in _decode(old["facilities"], depth + 1)})
+            value = {**value, "values": {**old, **additions}}
+            present = expected
         if cls is WorkStats and present == expected - {"role_experience"}:
             value = {**value, "values": {**value["values"], "role_experience": {"tag": "dict", "items": []}}}
             present = expected

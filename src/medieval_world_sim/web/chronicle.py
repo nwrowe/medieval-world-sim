@@ -18,7 +18,7 @@ GUILD_EVENTS = {"guild_founded", "guild_invited", "guild_joined",
                 "guild_role_changed", "guild_left"}
 EQUIPMENT_EVENTS = {"gear_created", "gear_broken", "starter_purchase",
                     "equipped", "unequipped", "equipment_offered", "gear_repaired"}
-PROPERTY_EVENTS = {"home_purchased", "home_upgraded", "home_facility_built",
+PROPERTY_EVENTS = {"home_purchased", "home_upgraded", "home_replaced", "home_rested", "home_renamed", "home_facility_built",
                    "vehicle_purchased", "vehicle_selected"}
 MAGIC_EVENTS = {"magic_unlocked", "magic_practiced", "magic_attuned"}
 HEALTH_EVENTS = {"recovered", "consumed", "church_healed",
@@ -190,6 +190,12 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
             text = (f"Purchased a {info.get('tier')}")
         case 'home_upgraded':
             text = (f"Upgraded home to {info.get('tier')}")
+        case 'home_replaced':
+            text = f"Replaced home with a {info.get('tier')} in {info.get('city')}"
+        case 'home_rested':
+            text = f"Rested at home · +{info.get('bonus_pct')}% training"
+        case 'home_renamed':
+            text = f"Renamed home: {info.get('name') or 'default name'}"
         case 'home_facility_built':
             text = (f"Built {info.get('facility')}")
         case 'vehicle_purchased':

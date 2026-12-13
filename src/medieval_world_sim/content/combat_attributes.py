@@ -14,14 +14,16 @@ PREVIOUS_TRAINING_EXPONENT = Decimal("0.8")
 TRAINING_PRECISION = 1_000_000
 
 
-def scaled_training(base, remainder, stamina, *, exponent=TRAINING_EXPONENT):
+def scaled_training(base, remainder, stamina, *, exponent=TRAINING_EXPONENT, bonus_pcts=None):
     """Return whole points and fractional progress after consecutive 5-stamina sets."""
     total = base * TRAINING_PRECISION + remainder
     with localcontext() as ctx:
         ctx.prec = 40
-        for _ in range(stamina // TRAINING_STAMINA):
+        for i in range(stamina // TRAINING_STAMINA):
             current = Decimal(total) / TRAINING_PRECISION
             gain = 1 + (current / TRAINING_THRESHOLD) ** exponent
+            if bonus_pcts is not None and bonus_pcts[i]:
+                gain *= Decimal(100 + bonus_pcts[i]) / 100
             total += int(gain * TRAINING_PRECISION)
     return divmod(total, TRAINING_PRECISION)
 

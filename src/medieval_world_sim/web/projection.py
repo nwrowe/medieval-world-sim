@@ -352,6 +352,7 @@ def player_projection(w, actor_id, age_days=0, housing=None):
         "combat_xp": actor.combat_xp,
         "level_xp": actor.level_xp,
         **{key: getattr(actor.progression, key) for key in ATTRIBUTES},
+        "rested": w.housing_system.rest_view(actor),
         "combat_allocated": actor.progression.combat_allocated,
         "combat_training_location": training_location(w, actor),
         "effective_combat_stats": {key: round(w.combat.effective_attribute(actor,key), 2) for key in ATTRIBUTES},

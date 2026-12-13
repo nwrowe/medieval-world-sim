@@ -102,7 +102,7 @@ export function createCharacterViews(ctx) {
     const xpNext = 10 * p.level * p.level;
     const career = Object.entries(w.experience).map(([key, xp]) =>
       characterRow(pretty(key), xp + " XP")).join('');
-    const homeName = state.housing.tier ? pretty(state.housing.tier) +
+    const homeName = state.housing.tier ? (state.housing.name || state.homes?.find(x => x.id === state.housing.tier)?.name || pretty(state.housing.tier)) +
       " · " + pretty(state.housing.city) : "No residence";
     const lineage = (state.lineage_options || []).find(x => x.id === p.lineage);
     return '<div class="profile-grid home-grid">' +

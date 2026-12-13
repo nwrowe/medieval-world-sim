@@ -67,6 +67,16 @@ class HousingState:
     active_vehicle: str | None = None
     # Fixed-point XP bonus residue per skill domain, always between 0 and 99.
     xp_remainders: dict[str, int] = field(default_factory=dict)
+    purchase_value: int = 0
+    facility_investments: dict[str, int] = field(default_factory=dict)
+    name: str = ""
+    last_rest_minute: int | None = None
+    rested_until: int = 0
+    rested_effort: int = 0
+    rested_bonus_pct: int = 0
+    home_recovery_until: int = 0
+    home_health_until: int = 0
+    home_mana_until: int = 0
 
 
 @dataclass
