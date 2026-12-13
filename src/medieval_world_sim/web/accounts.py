@@ -19,7 +19,7 @@ import uuid
 
 from ..errors import ActionError
 from .session import START_CITY
-from ..content.lineages import LINEAGES
+from ..content.lineages import PLAYABLE_LINEAGES
 
 if TYPE_CHECKING:
     from .multiplayer import MultiplayerGame
@@ -108,7 +108,7 @@ def register(game: MultiplayerGame, username: str, password: str, display_name: 
              lineage: str | None = None) -> str:
     username, display_name = game._validate_registration(
         username, password, display_name)
-    if lineage is not None and (not isinstance(lineage, str) or lineage not in LINEAGES):
+    if lineage is not None and (not isinstance(lineage, str) or lineage not in PLAYABLE_LINEAGES):
         raise ActionError("Choose a valid lineage")
     salt = secrets.token_bytes(16)
     hashed = _password_hash(password, salt)
@@ -150,7 +150,7 @@ def register_hashed(game, username, display_name, salt, hashed, invite,
             if consumed.rowcount != 1:
                 raise ActionError("Invalid or expired email link")
             game.db.execute("INSERT INTO verified_emails(actor_id) VALUES(?)", (actor_id,))
-        game._join_actor(actor_id, START_CITY, lineage)
+        game._join_actor(actor_id, START_CITY, lineage, story=True)
         game.names[actor_id] = display_name
         if game.require_invites and verified_digest is None:
             game.db.execute(
@@ -167,7 +167,7 @@ def register_hashed(game, username, display_name, salt, hashed, invite,
         game.db.execute(
             "INSERT INTO world_journal(kind, actor_id, payload, recorded_at) "
             "VALUES('join', ?, ?, ?)",
-            (actor_id, encode_json({"city": START_CITY, "lineage": lineage}),
+            (actor_id, encode_json({"city": START_CITY, "lineage": lineage, "story": True}),
              datetime.now(timezone.utc).isoformat()))
         return actor_id
     try:

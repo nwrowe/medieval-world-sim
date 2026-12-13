@@ -640,10 +640,39 @@ export function createCityViews(ctx) {
       '</section>';
   }
   function renderCityHall() {
-    return '<section class="story-panel"><h3>Quests</h3>' +
-      '<p>New adventurers will begin with a guided introduction to Oathmere. ' +
-      'As you grow in experience, new missions and adventures will become available.</p>' +
-      '<p class="small">Quests are coming soon.</p></section>';
+    const state = ctx.getState();
+    const story = state.player.story;
+    const routes = {"training-yard":"Training Yard",equipment:"Equipment",magic:"Magic",world:"World Map"};
+    const navigate = (page,label) => button(label, 'data-tab="' + esc(page) + '"', "secondary");
+    let content = '';
+    if (!story || story.status === "available") {
+      content = '<section class="story-panel"><div class="section-kicker">The Fallen Star</div><h3>Every legacy begins with an oath</h3>' +
+        '<p>Discover how the fallen star shaped Oathmere. This optional introductory story follows your own actions.</p>' +
+        button("Begin story", 'data-ui="story-begin"' + disabled(isBusy()), "gold") + '</section>';
+    } else if (story.status === "complete") {
+      content = '<section class="story-panel"><div class="section-kicker">Story complete · ' + story.completed + '/' + story.total + '</div>' +
+        '<h3>An oath of your own</h3><p>Your journey is yours to choose. Every legacy begins with an oath.</p></section>';
+    } else {
+      const ch = story.current;
+      content = '<section class="story-panel"><div class="section-kicker">The Fallen Star · Chapter ' + (story.completed + 1) + ' of ' + story.total + '</div>' +
+        '<h3>' + esc(ch.title) + '</h3><p>' + esc(ch.text) + '</p>' +
+        (ch.objectives.length ? '<div class="quest-objectives">' + ch.objectives.map(o => {
+          const done = o.progress >= o.target;
+          return '<div class="quest-objective"><div><strong>' + (done ? '✓ ' : '') + esc(o.label) + '</strong><small>' +
+            o.progress + '/' + o.target + '</small></div>' +
+            (!done ? navigate(o.page, routes[o.page] || "Open") + (o.page === "equipment" ? navigate("armory","Armory") : '') : '') +
+            '</div>';
+        }).join('') + '</div>' : '') +
+        (ch.ready && ch.objectives.length ? '<p>' + esc(ch.conclusion) + '</p>' : '') +
+        button(ch.ready ? ch.button : "Complete objectives to continue", 'data-ui="story-advance" data-chapter="' +
+          esc(ch.id) + '"' + disabled(!ch.ready || isBusy()), "gold") + '</section>';
+    }
+    const journal = story?.journal || [];
+    return heading("", "Quests", "") + '<div class="stack" data-story-journal>' + content +
+      (journal.length ? panel("Story journal", "", journal.map(ch => '<div class="mini-card"><strong>' + esc(ch.title) +
+        '</strong><p class="small">' + esc(ch.conclusion) + '</p></div>').join('')) +
+      panel("Lore discovered", "", journal.map(ch => '<div class="mini-card"><strong>' + esc(ch.lore_title) +
+        '</strong><p>' + esc(ch.lore) + '</p></div>').join('')) : '') + '</div>';
   }
   function renderJob() {
     const state = ctx.getState();

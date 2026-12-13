@@ -38,6 +38,8 @@ LINEAGES = {
 }
 
 
+PLAYABLE_LINEAGES = ("human", "elf")
+
 def select_lineage(actor, lineage: str) -> None:
     """Set an actor's one-time birthright; keeps historical actors unchanged."""
     if not isinstance(lineage, str) or lineage not in LINEAGES:

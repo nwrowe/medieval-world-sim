@@ -19,7 +19,14 @@ CHOICE = {"hair":"bob02","hairColor":"silver","eyeColor":"black","skinTone":"pur
 class CharacterArtTests(TestCase):
     def test_appearance_roundtrip_and_stat_neutrality(self):
         with tempfile.TemporaryDirectory() as temp:
-            save=Path(temp)/"save.json"; game=GameSession(save);game.create("Art Hero","orc")
+            save=Path(temp)/"save.json"; game=GameSession(save);game.create("Art Hero","human")
+            # Existing orc characters retain their appearance and stats even
+            # though new creation is restricted to humans and elves.
+            old = json.loads(save.read_text())
+            old["lineage"] = "orc"
+            old.pop("story_enabled")
+            save.write_text(json.dumps(old))
+            game = GameSession(save)
             before=game.snapshot()
             self.assertEqual(before["player"]["appearance"]["skinTone"],"orcGreen")
             game.action("change_appearance",{"appearance":CHOICE},"art-1")

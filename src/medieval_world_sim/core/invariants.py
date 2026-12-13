@@ -30,6 +30,7 @@ def validate_world(world: WorldEngine) -> None:
     if world.total_gold != world.initial_gold:
         raise AssertionError("Gold was created or destroyed")
     world.caravans.assert_valid()
+    world.story_system.assert_valid()
     ids = list(world.actors) + list(world.companies)
     if len(set(ids)) != len(ids):
         raise AssertionError("Duplicate account IDs")

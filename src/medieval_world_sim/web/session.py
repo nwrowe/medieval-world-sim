@@ -54,7 +54,7 @@ class SaveError(Exception):
 
 
 
-from ..content.lineages import LINEAGES, select_lineage
+from ..content.lineages import LINEAGES, PLAYABLE_LINEAGES, select_lineage
 
 
 class GameSession:
@@ -67,6 +67,7 @@ class GameSession:
         self.seed = 42
         self.start_city = START_CITY
         self.lineage: str | None = None
+        self.story_enabled = False
         self.npc_names: dict[str, str] = {}
         self.records: list[dict] = []
         self._free_raids_after = 0
@@ -111,6 +112,8 @@ class GameSession:
                 actors.append(Actor(npc_id, "npc", city=city, gold=rng.randint(50, 250)))
                 self.npc_names[npc_id] = names.pop() if names else f"Wayfarer {len(self.npc_names) + 1}"
         world = WorldEngine(actors, seed=self.seed)
+        if self.story_enabled:
+            world.story_system.enroll(PLAYER_ID)
         return world
 
     def create(self, name: str, lineage: str = "human") -> None:
@@ -122,11 +125,12 @@ class GameSession:
             name = name.strip()
             if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_ '’-]{1,27}", name):
                 raise ActionError("Use 2–28 letters, numbers, spaces, underscores, hyphens or apostrophes")
-            if not isinstance(lineage, str) or lineage not in LINEAGES:
+            if not isinstance(lineage, str) or lineage not in PLAYABLE_LINEAGES:
                 raise ActionError("Choose a valid lineage")
             self.name = name
             self.created_at = int(time.time())
             self.lineage = lineage
+            self.story_enabled = True
             self.seed = secrets.randbelow(2**31)
             self.start_city = START_CITY
             self.world = self._new_world()
@@ -143,7 +147,7 @@ class GameSession:
             "version": SAVE_VERSION, "name": self.name, "seed": self.seed,
             "created_at": self.created_at,
             "realm_fingerprint": GEOGRAPHY_FINGERPRINT,
-            "start_city": self.start_city, "lineage": self.lineage,
+            "start_city": self.start_city, "lineage": self.lineage, "story_enabled": self.story_enabled,
             "caravan_defense_epoch": self.world.caravans.defense_epoch,
             "caravan_free_raids_after": self._free_raids_after,
             "caravan_interactive_after": self._interactive_raids_after,
@@ -198,6 +202,9 @@ class GameSession:
             self.start_city = data.get("start_city")
             if self.start_city != START_CITY:
                 raise ValueError("Unknown baseline starting city")
+            self.story_enabled = data.get("story_enabled", False)
+            if type(self.story_enabled) is not bool:
+                raise ValueError("Invalid story enrollment flag")
             self.lineage = data.get("lineage")
             if self.lineage not in LINEAGES:
                 raise ValueError("Unknown lineage in save")

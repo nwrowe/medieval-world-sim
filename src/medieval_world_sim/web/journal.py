@@ -321,9 +321,9 @@ def load_world(game: MultiplayerGame) -> None:
             city = params.get("city")
             if city != START_CITY:
                 raise ValueError("Invalid registered starting city")
-            if set(params) != {"city", "lineage"}:
+            if set(params) not in ({"city", "lineage"}, {"city", "lineage", "story"}) or ("story" in params and params["story"] is not True):
                 raise ValueError("Unsupported registration journal format")
-            game._join_actor(actor_id, city, params["lineage"])
+            game._join_actor(actor_id, city, params["lineage"], story=params.get("story", False))
             game.names[actor_id] = account[0]
             registered.add(actor_id)
         elif actor_id not in registered:

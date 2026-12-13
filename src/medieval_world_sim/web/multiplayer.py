@@ -207,7 +207,7 @@ class MultiplayerGame:
         return world
 
     def _join_actor(self, actor_id: str, city: str = START_CITY,
-                    lineage: str | None = None):
+                    lineage: str | None = None, *, story: bool = False):
         if actor_id in self.world.actors:
             raise ValueError("Duplicate player registration in world")
         actor = Actor(actor_id, "human", city=city, gold=INITIAL_GOLD)
@@ -222,6 +222,8 @@ class MultiplayerGame:
             select_lineage(actor, lineage)
         self.world.actors[actor_id] = actor
         self.world.state.initial_gold += INITIAL_GOLD
+        if story:
+            self.world.story_system.enroll(actor_id)
         self.world.assert_invariants()
 
     def _load_world(self):

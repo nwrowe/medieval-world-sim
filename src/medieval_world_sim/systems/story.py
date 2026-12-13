@@ -1,0 +1,102 @@
+"""Small authoritative quest state; no history scans, assets, XP or repeatable rewards."""
+from ..content.story import CHAPTERS, OBJECTIVE_TARGETS, STORY_ID
+from ..errors import ActionError
+
+
+class StorySystem:
+    def __init__(self, world):
+        self.world = world
+
+    def enroll(self, actor_id):
+        """Registration/replay setup: no event to shift existing audit IDs."""
+        if actor_id not in self.world.state.stories:
+            actor = self.world._actor(actor_id)
+            if actor.kind != "human":
+                raise ActionError("Only adventurers can begin the story")
+            self.world.state.stories[actor_id] = {
+                "version": STORY_ID, "chapter": 0,
+                "progress": {key: 0 for key in OBJECTIVE_TARGETS},
+            }
+
+    def begin(self, actor_id):
+        if actor_id in self.world.state.stories:
+            raise ActionError("Your story has already begun")
+        self.enroll(actor_id)
+        actor = self.world._actor(actor_id)
+        # Optional entry for established characters: honor current equipment
+        # and known spells without querying or rewriting historical events.
+        progress = self.world.state.stories[actor_id]["progress"]
+        progress["weapon"] = int("weapon" in actor.equipped)
+        progress["study"] = int(bool(actor.magic.unlocked))
+        self.world._emit("story_begun", actor_id, STORY_ID)
+
+    def observe(self, kind, data):
+        # Only these gameplay events can change the bounded tutorial counters.
+        # Count early activity as well as the current chapter so free play
+        # never forces a player to repeat actions just to satisfy the tutorial.
+        if kind not in ("combat_trained", "equipped", "magic_unlocked",
+                        "magic_practiced", "arrived", "hex_arrived"):
+            return
+        story = self.world.state.stories.get(data.get("actor_id"))
+        if not story or story["chapter"] >= len(CHAPTERS):
+            return
+        if kind == "combat_trained":
+            key, gained = "training", data["stamina"]
+        elif kind == "equipped":
+            if data["slot"] != "weapon":
+                return
+            key, gained = "weapon", 1
+        elif kind == "magic_unlocked":
+            key, gained = "study", 1
+        elif kind == "magic_practiced":
+            key, gained = "practice", 1
+        else:
+            key, gained = "journey", 1
+        progress = story["progress"]
+        progress[key] = min(OBJECTIVE_TARGETS[key], progress[key] + gained)
+
+    def advance(self, actor_id, chapter_id):
+        story = self.world.state.stories.get(actor_id)
+        if not story or story["chapter"] >= len(CHAPTERS):
+            raise ActionError("No active story chapter")
+        chapter = CHAPTERS[story["chapter"]]
+        if chapter_id != chapter.id:
+            raise ActionError("That chapter is not your current quest")
+        if any(story["progress"][o.key] < o.target for o in chapter.objectives):
+            raise ActionError("Complete the chapter objectives first")
+        story["chapter"] += 1
+        self.world._emit("story_chapter_completed", actor_id, chapter.id, chapter.title)
+        return {"completed": chapter.id, "finished": story["chapter"] == len(CHAPTERS)}
+
+    def view(self, actor_id):
+        story = self.world.state.stories.get(actor_id)
+        if story is None:
+            return {"status": "available", "title": "The Fallen Star", "total": len(CHAPTERS)}
+        index = story["chapter"]
+        current = CHAPTERS[index] if index < len(CHAPTERS) else None
+        return {"status": "active" if current else "complete",
+                "title": "The Fallen Star", "completed": index, "total": len(CHAPTERS),
+                "current": None if current is None else {
+                    "id": current.id, "title": current.title, "text": current.text,
+                    "conclusion": current.conclusion, "button": current.button,
+                    "objectives": [{"label": o.label, "target": o.target,
+                                    "progress": story["progress"][o.key], "page": o.page}
+                                   for o in current.objectives],
+                    "ready": all(story["progress"][o.key] >= o.target for o in current.objectives),
+                },
+                "journal": [{"title": ch.title, "conclusion": ch.conclusion,
+                             "lore_title": ch.lore_title, "lore": ch.lore} for ch in CHAPTERS[:index]]}
+
+    def assert_valid(self):
+        for actor_id, story in self.world.state.stories.items():
+            if (actor_id not in self.world.actors or self.world.actors[actor_id].kind != "human"
+                    or type(story) is not dict or set(story) != {"version", "chapter", "progress"}
+                    or story["version"] != STORY_ID or type(story["chapter"]) is not int
+                    or not 0 <= story["chapter"] <= len(CHAPTERS)
+                    or type(story["progress"]) is not dict
+                    or set(story["progress"]) != set(OBJECTIVE_TARGETS)
+                    or any(type(v) is not int or not 0 <= v <= OBJECTIVE_TARGETS[k]
+                           for k, v in story["progress"].items())
+                    or any(story["progress"][o.key] < o.target
+                           for ch in CHAPTERS[:story["chapter"]] for o in ch.objectives)):
+                raise AssertionError("Invalid story progression")

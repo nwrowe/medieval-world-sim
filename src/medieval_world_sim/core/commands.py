@@ -24,6 +24,8 @@ _MULTI: Final = frozenset({"multi"})
 COMMAND_SPECS: Final[Mapping[str, CommandSpec]] = MappingProxyType({
     "grant_test_armor": CommandSpec("grant_test_armor", ()),
     "change_appearance": CommandSpec("change_appearance", ("appearance",), _BOTH),
+    "begin_story": CommandSpec("begin_story", (), _BOTH),
+    "advance_story": CommandSpec("advance_story", ("chapter_id",), _BOTH),
     "choose_lineage": CommandSpec("choose_lineage", ("lineage",), _BOTH),
     "allocate_combat_stats": CommandSpec("allocate_combat_stats", ("stats",), _BOTH),
     "train_combat": CommandSpec("train_combat", ("attribute", "stamina"), _BOTH),

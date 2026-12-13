@@ -97,6 +97,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let combatExpiryRefresh = false;
   let combatExpiryRetryAt = 0;
   let lineageCatalog = [];
+  let storyPreview = false;
   let tab = "character";
   const pageHistory = [];
   const THEME_KEY = "oathmere.appearance.theme";
@@ -665,6 +666,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     try {
       const health = await request("/api/health");
       multiMode = health.mode === "multi-account-local";
+      storyPreview = Boolean(health.story_preview);
       inviteRequired = Boolean(health.invite_required);
       emailAuth = Boolean(health.email_auth);
       lineageCatalog = Array.isArray(health.lineages) ? health.lineages : [];
@@ -693,7 +695,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       state = await request("/api/state");
       if (state.started && !state.player.lineage_selected && !pendingIntroduction()) markIntroductionPending();
       if (!preservePage)
-        tab = state.duel && state.duel.role !== "defender" ? "duel" : (state.arena?.gauntlet?.active || state.arena?.pending_race || state.arena?.archery_multiplayer?.match) ? "track" : "character";
+        tab = state.duel && state.duel.role !== "defender" ? "duel" : (state.arena?.gauntlet?.active || state.arena?.pending_race || state.arena?.archery_multiplayer?.match) ? "track" : (storyPreview || (state.player?.story?.status === "active" && state.player.story.completed === 0)) ? "cityhall" : "character";
       if (state.arena?.gauntlet?.active) arenaSection = "gauntlet";
       else if (state.arena?.pending_race && !preservePage) {arenaSection="racing";raceSection="race";raceReplay=null;}
       else if (state.arena?.archery_multiplayer?.match && !preservePage) {arenaSection="archery";archerySection="multiplayer";}
@@ -856,7 +858,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
       // Every combat turn is already reported on the combat screen.
       if (combatAction) success = null;
-       if (path === "/api/new") tab = "character";
+       if (path === "/api/new") tab = state.player.story?.status === "active" ? "cityhall" : "character";
       if (body && ["start_race","race_horse","arena_race"].includes(body.action)) { tab = "track"; arenaSection = "racing"; raceSection = "race"; raceReplay = null; finishedRaceView=null; }
       if (body && body.action === "claim_gauntlet") { tab = "track"; arenaSection = "gauntlet"; }
       if (body && ["start_gauntlet","continue_gauntlet"].includes(body.action)) arenaSection = "gauntlet";
@@ -945,7 +947,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function lineagePromptPage() {
     return '<div class="entry"><div class="entry-card lineage-entry">' +
       '<div class="entry-seal">✦</div><div class="eyebrow onboarding-step">Step 1 of 4 · Lineage</div><h1>Choose your lineage</h1>' +
-      '<p>Four peoples, four distinct strengths. Choose the heritage of your adventurer.</p>' +
+      '<p>Choose the heritage of your adventurer.</p>' +
       '<form id="lineageChoiceForm">' + lineagePicker() +
       '<button class="button full gold" type="submit">Confirm lineage</button></form>' +
       '</div></div>';
@@ -1001,9 +1003,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     return '<div class="entry"><div class="entry-card">' +
       '<div class="entry-seal">✦</div><div class="eyebrow">Step 4 of 4 · Your story begins</div>' +
       '<h1>Welcome to Oathmere</h1>' +
-      '<p>You are dropped into an unfamiliar location with a small amount of gold ' +
-      'and only the clothes on your back. Nobody here knows your name or what ' +
-      'you might become.</p>' +
+      '<p>Long ago, a star fell from the heavens. Magic stirred across the land, and survivors swore an oath to rebuild.</p>' +
+      '<p>You arrive at Crownreach with a handful of coins and no reputation. The star on its banners is a reminder of promises made long before you were born.</p>' +
+      '<p>What you become is yours to decide. Every legacy begins with an oath.</p>' +
       button("Enter Oathmere", 'data-ui="enter-oathmere"', "full gold") +
       '</div></div>';
   }
@@ -1375,7 +1377,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function availableServiceLinks() {
     const p = state.player;
-    const remoteLinks = new Set(["inventory","equipment","magic","guilds","merits"]);
+    const remoteLinks = new Set(["inventory","equipment","magic","guilds","merits","cityhall"]);
     return [...cityLinks.filter(t =>
       t.id === "city" ? Boolean(isAtCity(state) || mappedLocation(state)) :
       t.id === "training-yard" ? Boolean(p.combat_training_location) :
@@ -1414,6 +1416,20 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<h2 id="city-gate-title">You have arrived at the gates of ' + esc(arrival.name) + '</h2>' +
       '<div class="travel-confirm-actions">' + button("Enter", 'data-ui="city-enter"', "gold") + '</div></section></div>';
   }
+  function storyHomePrompt() {
+    const story = state.player.story;
+    if (story?.status !== "active") return "";
+    return '<section class="story-panel" data-story-home><div class="section-kicker">The Fallen Star · Chapter ' +
+      (story.completed + 1) + ' of ' + story.total + '</div><h3>' + esc(story.current.title) + '</h3>' +
+      '<p>Follow your story, or explore Oathmere at your own pace.</p>' +
+      button("View quest", 'data-tab="cityhall"', "secondary") + '</section>';
+  }
+  function storyPreviewControls() {
+    return '<section class="story-panel"><div class="section-kicker">Developer preview · isolated save</div><h3>Restart the story</h3>' +
+      '<p>Start with a fresh test character, default attributes, inventory and quest journal. Your normal character and realm are untouched.</p>' +
+      button("Restart as Human", 'data-ui="story-preview-reset" data-lineage="human"', "secondary") +
+      button("Restart as Elf", 'data-ui="story-preview-reset" data-lineage="elf"', "secondary") + '</section>';
+  }
   function shell() {
     const p = (combatPresentation || state).player;
     const location = (state.cities || []).find(c => c.id === p.city);
@@ -1436,10 +1452,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       magic: renderMagic, home: renderHome,
       companies: renderCompanies, job: renderEmployment, letters: renderLetters,
       inventory: renderInventory, training: renderTraining,
-      character: renderCharacter, equipment: renderEquipment,
+      character: () => storyHomePrompt() + renderCharacter(), equipment: renderEquipment,
       chronicle: renderChronicle, stables: renderStables,
       tavern: renderTavern,
-      cityhall: renderCityHall, harbor: renderHarbor,
+      cityhall: () => renderCityHall() + (storyPreview ? storyPreviewControls() : ""), harbor: renderHarbor,
       church: renderChurch, people: renderPeople, armory: renderArmory,
       duel: renderDuel, track: renderTrack,
       profile: renderProfile,
@@ -1451,7 +1467,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       renderDuel : (renderers[tab] || renderWorld);
     const availableCityLinks = availableServiceLinks();
     const sidebar = availableCityLinks.map(t => navButton(t)).join('');
-    const personalIds = ["character","world","inventory","equipment","magic","guilds","merits","chronicle","letters"];
+    const personalIds = ["character","world","inventory","equipment","magic","guilds","merits","cityhall","chronicle","letters"];
     const personalLinks = personalIds.map(id => [...accountTabs,...availableCityLinks].find(t => t.id === id)).filter(Boolean);
     const immersiveSidebar = '<nav class="immersive-personal" aria-label="Adventurer menu">' + personalLinks.map(t => navButton(t)).join("") + '</nav><div class="immersive-section-label">' + servicesTitle + '</div><nav class="side-nav" aria-label="' + servicesTitle + '">' + availableCityLinks.filter(t => !personalIds.includes(t.id)).map(t => navButton(t)).join("") + '</nav>';
     const topLinks = accountTabs.map(t => navButton(t, "account-button")).join('');
@@ -1961,6 +1977,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         state.caravan_notices = update.caravan_notices;
         caravanRefreshPending = true;
       }
+      if ("story" in update) state.player.story = update.story;
       if (update.player_status) {
         const wasTraveling = Boolean(state.player.destination);
         Object.assign(state.player, update.player_status);
@@ -2158,6 +2175,15 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         frame.innerHTML = draw();
         const next = frame.querySelector(selector);
         if (next && next.innerHTML !== current.innerHTML) current.innerHTML = next.innerHTML;
+      }
+    }
+    if (tab === "cityhall" && !pending) {
+      const current = root.querySelector("[data-story-journal]");
+      if (current && !current.querySelector(":active")) {
+        const frame = document.createElement("div");
+        frame.innerHTML = renderCityHall();
+        const fresh = frame.querySelector("[data-story-journal]");
+        if (fresh && fresh.innerHTML !== current.innerHTML) current.innerHTML = fresh.innerHTML;
       }
     }
     if (tab === "tavern" && !pending) refreshTavern(root);
@@ -2821,8 +2847,22 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         render(); break;
       case "enter-oathmere":
         completeIntroduction();
-        tab = "character";
+        tab = state.player.story?.status === "active" ? "cityhall" : "character";
         render();
+        break;
+      case "story-begin":
+        action("begin_story", {}, null); break;
+      case "story-advance":
+        action("advance_story", {chapter_id:element.dataset.chapter}, null); break;
+      case "story-preview-reset":
+        if (storyPreview && window.confirm("Restart the disposable story test character?")) {
+          completeIntroduction();
+          latestPractice = null;
+          levelCelebration = null;
+          pageHistory.length = 0;
+          tab = "cityhall";
+          send("/api/story-preview/reset", {lineage:element.dataset.lineage}, null);
+        }
         break;
       case "settings-open":
         navigateTo("settings");

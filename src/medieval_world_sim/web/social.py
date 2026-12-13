@@ -156,6 +156,7 @@ def social_view(game: MultiplayerGame, actor_id: str,
         "caravan_notices": projection.get("caravan_notices", []),
         "duel": projection["duel"], "last_duel": projection["last_duel"],
         "course_active": game.world.curriculum_system.view(actor_id)["active"],
+        "story": game.world.story_system.view(actor_id),
         "player_status": {
             **{key: getattr(actor.progression, key) for key in ATTRIBUTES},
             "combat_allocated": actor.progression.combat_allocated,

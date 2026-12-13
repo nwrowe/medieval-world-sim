@@ -1891,3 +1891,9 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
 .archery-match-scores { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .archery-match-scores .mini-card p { margin:5px 0 0; }
 @media(max-width:480px) { .archery-match-scores { grid-template-columns:1fr; } }
+
+/* Introductory quest journal; shared palettes and existing buttons. */
+.quest-objectives {display:grid;gap:8px;margin:16px 0}
+.quest-objective {display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px;border:1px solid var(--line, #796b58);border-radius:8px}
+.quest-objective>div {flex:1;min-width:160px}
+.quest-objective small {display:block;margin-top:4px}

@@ -59,9 +59,10 @@ from .invariants import validate_world
 from .commands import COMMAND_SPECS
 from .exploration import reveal
 
-from ..content.lineages import LINEAGES, select_lineage
+from ..content.lineages import LINEAGES, PLAYABLE_LINEAGES, select_lineage
 from ..content.appearance import change_appearance, valid_appearance
 from ..systems.tavern import TavernSystem
+from ..systems.story import StorySystem
 
 
 class WorldEngine:
@@ -138,6 +139,7 @@ class WorldEngine:
         self.magic_system = MagicSystem(self)
         self.housing_system = HousingSystem(self)
         self.city_contracts = CityContractSystem(self)
+        self.story_system = StorySystem(self)
         if modern_combat:
             activate_attributes(self)
 
@@ -238,6 +240,7 @@ class WorldEngine:
             self.minute, kind, captured, len(self.events) + 1,
             self._current_action_id, 1, event_payload(kind, captured)
         ))
+        self.story_system.observe(kind, self.events[-1].data)
 
     def _actor(self, actor_id: str) -> Actor:
         if type(actor_id) is not str or not actor_id or len(actor_id) > 128:
@@ -306,12 +309,22 @@ class WorldEngine:
         return self.travel.travel_minutes(origin, destination)
 
     @atomic_action
+    def begin_story(self, actor_id: str) -> None:
+        self.story_system.begin(actor_id)
+
+    @atomic_action
+    def advance_story(self, actor_id: str, chapter_id: str) -> dict:
+        return self.story_system.advance(actor_id, chapter_id)
+
+    @atomic_action
     def choose_lineage(self, actor_id: str, lineage: str) -> None:
         actor = self._actor(actor_id)
         self._at_city(actor)
         if any(actor_id in (duel.attacker_id, duel.defender_id)
                for duel in self.state.duels.values()):
             raise ActionError("Finish combat before selecting a lineage")
+        if actor_id in self.state.stories and lineage not in PLAYABLE_LINEAGES:
+            raise ActionError("Humans and elves are the available lineages")
         select_lineage(actor, lineage)
         self._emit("lineage_chosen", actor_id, lineage)
 

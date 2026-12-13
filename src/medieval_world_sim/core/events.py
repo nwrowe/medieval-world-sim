@@ -15,6 +15,8 @@ EVENT_FIELDS = {
         "quality",
         "origin"
     ],
+    "story_begun": ["actor_id", "story_id"],
+    "story_chapter_completed": ["actor_id", "chapter_id", "title"],
     "lineage_chosen": ["actor_id", "lineage"],
     "combat_attributes_allocated": ["actor_id", "stats"],
     "combat_trained": ["actor_id", "attribute", "stamina", "gain"],

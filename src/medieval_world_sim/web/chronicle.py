@@ -25,7 +25,7 @@ HEALTH_EVENTS = {"recovered", "consumed", "church_healed",
                  "tavern_room_rented", "tavern_mead_bought", "mana_restored"}
 RACING_EVENTS = {"archery_started", "archery_finished", "archery_match_created", "archery_match_joined", "archery_match_cancelled", "archery_match_finished", "horse_sold", "arena_race_scheduled", "horse_purchased", "horse_raced", "horse_trained", "stable_training_booked", "stable_training_cancelled", "stable_training_completed", "arena_race_completed", "gauntlet_started", "gauntlet_bout_won", "gauntlet_finished"}
 TRAINING_EVENTS = {"combat_trained"}
-PROGRESSION_EVENTS = {"bounty_accepted", "bounty_cancelled", "bounty_expired", "bounty_completed", "encounter_finished", "level_up", "merit_claimed", "merit_upgrade", "combat_attributes_allocated"}
+PROGRESSION_EVENTS = {"story_begun", "story_chapter_completed", "bounty_accepted", "bounty_cancelled", "bounty_expired", "bounty_completed", "encounter_finished", "level_up", "merit_claimed", "merit_upgrade", "combat_attributes_allocated"}
 ECONOMY_EVENTS = {"regional_bought", "regional_sold", "gathered",
                   "goods_stored", "goods_retrieved", "goods_discarded",
                    "gear_discarded", "city_contract_started", "city_contract_completed",
@@ -186,6 +186,10 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
             text = (f"Bought {info.get('quantity')} {info.get('item')} for {info.get('total')}g")
         case 'regional_sold':
             text = (f"Sold {info.get('quantity')} {info.get('item')} for {info.get('total')}g")
+        case 'story_begun':
+            text = 'Began The Fallen Star'
+        case 'story_chapter_completed':
+            text = f"Completed story chapter: {info.get('title')}"
         case 'home_purchased':
             text = (f"Purchased a {info.get('tier')}")
         case 'home_upgraded':

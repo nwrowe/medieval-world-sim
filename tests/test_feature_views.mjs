@@ -716,6 +716,27 @@ const world = createWorldViews({
   getSelectedAttunements: () => new Set(),
   getLatestPractice: () => null
 });
+const beforeStoryState = state;
+state = {...state, player:{...state.player,story:{
+  status:"active", title:"The Fallen Star", completed:1,total:5,
+  current:{id:"steel",title:"Steel and Resolve",text:"Train and equip.",button:"Continue",ready:false,
+    objectives:[{label:"Train combat attributes",progress:5,target:10,page:"training-yard"},
+                {label:"Equip a weapon",progress:1,target:1,page:"equipment"}]},
+  journal:[{title:"A Stranger at the Gates",conclusion:"Welcome.",lore_title:"The Fall",lore:"A star fell."}]
+}}};
+const storyPage = city.renderCityHall();
+assert.match(storyPage,/Chapter 2 of 5/);
+assert.match(storyPage,/5\/10/);
+assert.match(storyPage,/data-tab="training-yard"/);
+assert.match(storyPage,/data-ui="story-advance" data-chapter="steel" disabled/);
+assert.match(storyPage,/Lore discovered/);
+assert.match(storyPage,/The Fall/);
+state.player.story.current.ready = true;
+assert.doesNotMatch(city.renderCityHall(),/data-ui="story-advance" data-chapter="steel" disabled/);
+state.player.story = {status:"complete",completed:5,total:5,journal:[]};
+assert.match(city.renderCityHall(),/Story complete/);
+assert.doesNotMatch(city.renderCityHall(),/data-ui="story-advance"/);
+state = beforeStoryState;
 const oldPropertyState = state;
 state = {...state,
   player:{...state.player, gold:1000, inventory:{planks:4}, rested:{status:"Rested",bonus_pct:5,effort_remaining:12,remaining_minutes:100,cooldown_remaining:100}},

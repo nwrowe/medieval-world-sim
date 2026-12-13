@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 
 from ..core.commands import MULTIPLAYER_ACTIONS, SINGLE_PLAYER_ACTIONS
 from ..errors import ActionError
-from ..content.lineages import LINEAGES
+from ..content.lineages import LINEAGES, PLAYABLE_LINEAGES
 from .session import GameSession, SaveError
 from .multiplayer import MultiplayerGame, AuthError, SESSION_SECONDS
 from .rate_limit import RateLimiter
@@ -77,7 +77,7 @@ ASSETS = {
     "/world-map.svg": ("world-map.svg", "image/svg+xml"),
 }
 MAX_JSON_BYTES = 16 * 1024
-LINEAGE_CATALOG = [{"id": key, **asdict(spec)} for key, spec in LINEAGES.items()]
+LINEAGE_CATALOG = [{"id": key, **asdict(spec)} for key, spec in LINEAGES.items() if key in PLAYABLE_LINEAGES]
 
 
 def _serializable(result):
@@ -92,13 +92,21 @@ class GameHTTPServer(ThreadingHTTPServer):
 
     def __init__(self, address, game: GameSession | None, token: str | None = None,
                  colab_preview: bool = False, multiplayer: MultiplayerGame | None = None,
-                 email_delivery=None, onboarding_preview=False,
+                 email_delivery=None, onboarding_preview=False, story_preview=False,
                  performance_interval=60, performance_reporter=None):
         if multiplayer is not None and address[0] not in ("127.0.0.1", "localhost"):
             raise ValueError("Multi-account development mode is localhost-only")
         if multiplayer is not None and (token is not None or colab_preview):
             raise ValueError("Multi-account mode cannot use server access codes or frames")
+        self.story_preview = bool(story_preview)
+        self._story_directory = None
+        if self.story_preview:
+            if game is not None or multiplayer is not None or token is not None or colab_preview or address[0] not in ("127.0.0.1", "localhost"):
+                raise ValueError("Story preview requires an isolated localhost server")
+            self._story_directory = tempfile.TemporaryDirectory(prefix="oathmere-story-")
         self.game = game
+        if self.story_preview:
+            self.reset_story_preview("human")
         self.multiplayer = multiplayer
         self.rate_limiter = RateLimiter()
         self.performance = ActionPerformance(
@@ -114,12 +122,28 @@ class GameHTTPServer(ThreadingHTTPServer):
         if multiplayer is not None:
             multiplayer.start_npc_loop()
 
+    def reset_story_preview(self, lineage):
+        if not self.story_preview or self._story_directory is None:
+            raise ActionError("Story preview is not enabled")
+        if not isinstance(lineage, str) or lineage not in PLAYABLE_LINEAGES:
+            raise ActionError("Choose human or elf")
+        # Never touch a real save or shared realm. Each reset gets its own
+        # private temporary file; in-flight old requests cannot write to it.
+        game = GameSession(Path(self._story_directory.name) / (secrets.token_hex(12) + ".json"))
+        game.create("Wayfarer", lineage)
+        from ..content.combat_attributes import STARTING_STATS
+        game.action("allocate_combat_stats", {"stats": STARTING_STATS}, "preview-default-attributes")
+        self.game = game
+        return game.snapshot()
+
     def service_actions(self):
         self.performance.report_due()
 
     def server_close(self):
         super().server_close()
         self.performance.report_due(force=True)
+        if self._story_directory is not None:
+            self._story_directory.cleanup()
 
 
 class GameHandler(BaseHTTPRequestHandler):
@@ -502,8 +526,11 @@ class GameHandler(BaseHTTPRequestHandler):
         if self.server.multiplayer is not None:
             self._multi_get(route)
             return
+        if self.server.story_preview and not self._multi_host_valid():
+            return
         if route == "/api/health":
             self._json(200, {"ok": True, "mode": "single-player",
+                             "story_preview": self.server.story_preview,
                              "lineages": LINEAGE_CATALOG})
         elif route == "/api/state":
             if self._authorized():
@@ -531,10 +558,21 @@ class GameHandler(BaseHTTPRequestHandler):
         if not route.startswith("/api/"):
             self._json(404, {"error": "Not found"})
             return
+        if self.server.story_preview and not self._multi_host_valid():
+            return
         if not self._same_origin() or not self._authorized():
             return
         try:
             data = self._body()
+            if route == "/api/story-preview/reset":
+                if not self.server.story_preview:
+                    self._json(404, {"error": "Not found"})
+                    return
+                if set(data) != {"lineage"}:
+                    raise ActionError("Choose a lineage")
+                state = self.server.reset_story_preview(data["lineage"])
+                self._json(200, {"result": {"reset": True}, "state": state})
+                return
             if route == "/api/new":
                 if not {"name"} <= set(data) or set(data) - {"name", "lineage"}:
                     raise ActionError("Character request requires name and lineage")
@@ -590,6 +628,8 @@ def main(argv=None):
                         help="Optional access code; auto-generated for LAN binds")
     parser.add_argument("--colab-preview", action="store_true",
                         help="Permit Colab notebook iframe preview; localhost only")
+    parser.add_argument("--story-preview", action="store_true",
+                        help="Disposable localhost tutorial sandbox with one-click restart; never touches your save or multiplayer DB")
     parser.add_argument("--onboarding-preview", action="store_true",
                         help="Disposable localhost registration rehearsal; email links go to terminal")
     parser.add_argument("--email-auth", action="store_true",
@@ -601,6 +641,22 @@ def main(argv=None):
         parser.error("--perf-log-seconds must be non-negative")
     if args.dev_live_caravans and not (args.dev_fast_forward and args.dev_seconds_travel):
         parser.error("--dev-live-caravans requires --dev-fast-forward and --dev-seconds-travel")
+    if args.story_preview:
+        if (args.multiplayer_db or args.onboarding_preview or args.email_auth or args.access_token
+                or args.colab_preview or args.host not in ("127.0.0.1", "localhost")
+                or args.issue_invites or args.dev_open_registration or args.dev_fast_forward
+                or args.dev_seconds_travel or args.dev_live_caravans or args.no_npcs):
+            parser.error("--story-preview is an isolated localhost single-player mode")
+        with GameHTTPServer((args.host, args.port), None, story_preview=True,
+                            performance_interval=args.perf_log_seconds,
+                            performance_reporter=emit_report) as server:
+            print(f"Oathmere story playground: http://127.0.0.1:{server.server_port}", flush=True)
+            print("Temporary character only; use Quests to restart as Human or Elf.", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+        return
     preview_dir = None
     delivery = None
     if args.onboarding_preview:

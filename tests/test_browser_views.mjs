@@ -239,7 +239,7 @@ assert.match(appSource, /case "practice": action\("practice_magic", \{ node_id: 
 assert.match(appSource, /learnedSpellMessage\(result\.result\.learned_spells/);
 assert.doesNotMatch(appSource, /"Practice completed"/);
 assert.match(appSource, /id: "harbor", icon: "⚓", title: "Harbor", onlyCity: "crownreach"/);
-assert.match(appSource, /cityhall: renderCityHall, harbor: renderHarbor/);
+assert.match(appSource, /cityhall: \(\) => renderCityHall\(\)/);
 assert.match(stylesSource, /\.shell \{\s*background:\s*radial-gradient\(/);
 assert.match(stylesSource, /:root\[data-theme="dark"\] \.shell \{/);
 assert.match(appSource, /available \+ ' Renown available'/);
@@ -247,7 +247,7 @@ assert.doesNotMatch(appSource, /available \+ ' Renown'\s*\+/);
 assert.match(appSource, /"Renown earned"/);
 assert.doesNotMatch(appSource, /title: "Merits"|"Merit earned"|unspent merit/);
 assert.match(appSource, /type="email" autocomplete="email"/);
-assert.match(appSource, /dropped into an unfamiliar location/);
+assert.match(appSource, /a star fell from the heavens/);
 assert.match(appSource, /setInterval\(checkServerConnection, 5000\)/);
 assert.match(appSource, /cache: "no-store", signal: controller.signal/);
 assert.match(appSource, /function markServerDisconnected\(\)/);

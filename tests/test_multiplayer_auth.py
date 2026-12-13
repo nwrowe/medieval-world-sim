@@ -298,13 +298,19 @@ class MultiAccountHTTPTests(unittest.TestCase):
             status, _, _ = api(port, "POST", "/api/action", selection,
                                headers={"Cookie": cookie})
             self.assertEqual(status, 403)
+            status, rejected, _ = api(port, "POST", "/api/action", selection,
+                                      headers={"Cookie": cookie, "X-CSRF-Token": csrf})
+            self.assertEqual(status, 400)
+            self.assertIn("available lineages", rejected["error"])
+            selection["params"]["lineage"] = "elf"
+            selection["id"] = "valid-birthright"
             status, selected, _ = api(port, "POST", "/api/action", selection,
                                       headers={"Cookie": cookie, "X-CSRF-Token": csrf})
             self.assertEqual(status, 200)
             self.assertTrue(selected["state"]["player"]["lineage_selected"])
-            self.assertEqual(selected["state"]["player"]["lineage"], "dwarf")
+            self.assertEqual(selected["state"]["player"]["lineage"], "elf")
             status, again, _ = api(port, "POST", "/api/action", {
-                "action": "choose_lineage", "params": {"lineage": "elf"},
+                "action": "choose_lineage", "params": {"lineage": "human"},
                 "id": "change-birthright"},
                 headers={"Cookie": cookie, "X-CSRF-Token": csrf})
             self.assertEqual(status, 400)
@@ -312,7 +318,7 @@ class MultiAccountHTTPTests(unittest.TestCase):
                                    headers={"Cookie": cookie})
             self.assertEqual(status, 200)
             self.assertTrue(fresh["player"]["lineage_selected"])
-            self.assertEqual(fresh["player"]["lineage"], "dwarf")
+            self.assertEqual(fresh["player"]["lineage"], "elf")
 
     def test_http_trade_requires_the_correct_recipient_session(self):
         with serve(self.game) as port:

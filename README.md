@@ -298,3 +298,28 @@ For a Colab notebook iframe, start the web server with `--colab-preview` on `127
 ### Hosted private playtest on Render
 
 To play from any phone or desktop without Colab or leaving your own PC running, see [Render deployment](docs/RENDER_DEPLOYMENT.md). The checked-in `render.yaml` provisions a **paid**, single-instance HTTPS web service with a persistent save disk. You must provide a private `GAME_ACCESS_TOKEN` through the Render dashboard. **Do not deploy the single-player game publicly without this token.** This is not multiplayer hosting; review Render's charges before confirming deployment.
+
+### Fallen Star story playtesting
+
+Start a separate disposable tutorial sandbox (no registration or multiplayer
+database required):
+
+```powershell
+python -m medieval_world_sim.web --story-preview --port 8767
+```
+
+Open http://127.0.0.1:8767. The temporary Wayfarer starts with standard combat
+attributes, normal starting assets, and the first chapter of **The Fallen
+Star**. Complete objectives using the real game pages; use the ordinary
+single-player time controls to finish journeys. On **Quests**, choose
+**Restart as Human** or **Restart as Elf** to start over without registering
+again. Every reset creates a fresh disposable local save. This mode does not
+read/write your normal save or multiplayer database and cannot bind to LAN
+addresses.
+
+New characters in normal play are enrolled automatically. Established
+characters can optionally begin the story from Quests. The journal tracks
+objectives from ordinary game events without rescanning history and records
+completed chapters and discovered lore. Humans and elves are currently
+available for new character creation; existing dwarf and orc characters
+retain their lineage, assets and traits.
