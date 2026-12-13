@@ -2,12 +2,37 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from hashlib import sha256
-from .content.equipment_specs import GearSpec, GEAR, OATHBOUND_ARMOR
+from .content.equipment_specs import GearSpec, GEAR, STARTER_KINDS, LINEN_ARMOR
 
-# Each starter gear type is always purchasable as a weak quality-10 version
-# in the capital. Gold goes to an explicit sink; gear creation is logged.
+# Each starter gear type is purchasable as a weak quality-10 version
+# in the capital; regional settlements carry subsets. Gold goes to an explicit sink; gear creation is logged.
 STARTER_QUALITY = 10
-STARTER_PRICES = {kind: spec.base_value for kind, spec in GEAR.items() if kind not in OATHBOUND_ARMOR}
+STARTER_PRICES = {kind: GEAR[kind].base_value for kind in STARTER_KINDS}
+
+def regional_starter_prices(city, deposits):
+    """Available basic gear by city. Premium gear is always manufactured."""
+    if city == "crownreach":
+        return dict(STARTER_PRICES)
+    common = {"sword", "dagger", "shield", "leather_armor", "leather_cap",
+              "leather_boots", "pickaxe", "linen_robe", "linen_hood"}
+    if deposits.get("iron_ore", 0) or deposits.get("coal", 0):
+        common.update(("axe","plate_armor","iron_helm","iron_boots","iron_gauntlets","iron_greaves"))
+    if deposits.get("timber", 0):
+        common.add("bow")
+    if deposits.get("hides", 0):
+        common.update(("leather_gloves","leather_greaves"))
+    if deposits.get("grain", 0) or deposits.get("vegetables",0):
+        common.update(LINEN_ARMOR)
+    return {kind: (STARTER_PRICES[kind]*115+99)//100
+            for kind in STARTER_KINDS if kind in common}
+
+def repair_price(item):
+    missing = item.max_durability - item.durability
+    if not missing:
+        return 0
+    # Pay proportional restoration of base production cost plus workmanship.
+    return max(1, (GEAR[item.kind].base_value * missing * (100 + item.quality)
+                   + 250 * item.max_durability - 1) // (250 * item.max_durability))
 
 
 @dataclass

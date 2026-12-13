@@ -84,6 +84,7 @@ class GameSession:
         self._long_races_after = 0
         self._location_rules_after = 0
         self._item_finds_after = 0
+        self._equipment_rules_after = 0
         self._combat_entry_stamina_after = 0
         self.event_times: dict[int, str] = {}
         if self.save_path.exists():
@@ -157,6 +158,7 @@ class GameSession:
             "arena_long_races_after": self._long_races_after,
             "location_rules_after": self._location_rules_after,
             "item_finds_after": self._item_finds_after,
+            "equipment_rules_after": self._equipment_rules_after,
             "combat_entry_stamina_after": self._combat_entry_stamina_after,
             "records": self.records,
         }
@@ -257,7 +259,11 @@ class GameSession:
             self._item_finds_after = data.get("item_finds_after", len(data["records"]))
             if type(self._item_finds_after) is not int or not 0 <= self._item_finds_after <= len(data["records"]):
                 raise ValueError("Invalid item finds rules cutover")
+            self._equipment_rules_after = data.get("equipment_rules_after",len(data["records"]))
+            if type(self._equipment_rules_after) is not int or not 0 <= self._equipment_rules_after <= len(data["records"]):
+                raise ValueError("Invalid equipment rules cutover")
             for i, record in enumerate(data["records"]):
+                self.world.combat.legacy_equipment_rules = i < self._equipment_rules_after
                 self.world.wilderness.legacy_item_finds = i < self._item_finds_after
                 self.world.wilderness.legacy_rules = i < self._location_rules_after
                 self.world.encounters.legacy_rules = i < self._location_rules_after
@@ -280,6 +286,7 @@ class GameSession:
             activate_attributes(self.world, pending_hero=self._attributes_at_start)
             self.world.wilderness.legacy_rules = False
             self.world.wilderness.legacy_item_finds = False
+            self.world.combat.legacy_equipment_rules = False
             self.world.encounters.legacy_rules = False
             self.world.combat.legacy_swing_stamina = False
             self.world.track_system.legacy_rules = False

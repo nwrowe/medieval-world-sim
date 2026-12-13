@@ -329,7 +329,12 @@ export function createEconomyViews(ctx) {
       (x.quality ? " · Q" + x.quality : "") + '</strong>' +
       '<p class="small">Seller: ' + esc(x.seller) + ' · ' +
       esc(x.quantity) + ' available · ' +
-      esc(money(x.unit_price)) + ' each</p></div>' +
+      esc(money(x.unit_price)) + ' each</p>' +
+      (x.gear_id && x.max_durability ? '<p class="small">' +
+        esc([x.material, x.armor_class, "Durability " + x.durability + "/" + x.max_durability,
+          "Attack +" + x.attack, "Defense +" + x.defense,
+          ...Object.entries(x.modifiers || {}).map(([k,v])=>(v>0?"+":"")+v+"% "+pretty(k)),
+          x.set_id ? pretty(x.set_id) + " set" : ""].filter(Boolean).join(" · ")) + '</p>' : '') + '</div>' +
       '<div class="economy-actions">' +
       (x.can_cancel ? doButton("listing-cancel", "Cancel", 'data-offer-id="' +
         x.id + '"') :

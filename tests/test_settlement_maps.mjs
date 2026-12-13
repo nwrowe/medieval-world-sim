@@ -4,7 +4,7 @@ import {renderCitySvg,generateDistricts,riverClearance,inPolygon,projection} fro
 import {validateLayout,clone} from "../tools/city-builder-model.mjs";
 const layouts=Object.values(CITY_LAYOUTS);
 assert.equal(layouts.length,13,"all world cities and the starter village");
-const services=Object.keys(CITY_SERVICE_NAMES).filter(s=>!["companies","armory","harbor"].includes(s));
+const services=Object.keys(CITY_SERVICE_NAMES).filter(s=>!["companies","harbor"].includes(s));
 for(const l of layouts){
   assert.equal(validateLayout(clone(l)).id,l.id);
   if(l.id==="crownreach")continue; // extensively checked in test_city_renderer

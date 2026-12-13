@@ -89,6 +89,7 @@ COMMAND_SPECS: Final[Mapping[str, CommandSpec]] = MappingProxyType({
     "complete_city_contract": CommandSpec("complete_city_contract", ("contract_id",)),
     "start_city_contract": CommandSpec("start_city_contract", ("contract_id",)),
     "buy_starter_gear": CommandSpec("buy_starter_gear", ("kind",), _BOTH),
+    "repair_gear": CommandSpec("repair_gear", ("gear_id",), _BOTH),
     "equip": CommandSpec("equip", ("gear_id",), _BOTH),
     "unequip": CommandSpec("unequip", ("slot",), _BOTH),
     "attack": CommandSpec("attack", ("defender_id",)),

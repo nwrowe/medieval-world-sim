@@ -211,7 +211,7 @@ export function createCommunityViews(ctx) {
             item.category === "Equipment" ? 'Individual quality and condition vary' : 'No recorded market sales') + '</p></div>' +
           ((low?.city === state.player.city && item.category === 'Resource') || item.market_ask?.city === state.player.city ?
             button('Market', 'data-tab="market"', "secondary") :
-            low && item.category === 'Equipment' && state.player.city === 'crownreach' ?
+            item.category === 'Equipment' && (state.equipment_catalog || []).some(gear => gear.kind === item.id) ?
             button('Armory', 'data-tab="armory"', "secondary") : '') +
           '</div>';
       }).join('');

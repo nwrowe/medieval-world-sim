@@ -747,6 +747,10 @@ class WorldEngine:
         return self.combat.buy_starter_gear(actor_id, kind)
 
     @atomic_action
+    def repair_gear(self, actor_id: str, gear_id: int) -> dict:
+        return self.combat.repair_gear(actor_id, gear_id)
+
+    @atomic_action
     def equip(self, actor_id: str, gear_id: int) -> None:
         return self.combat.equip(actor_id, gear_id)
 

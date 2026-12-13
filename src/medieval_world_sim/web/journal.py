@@ -199,6 +199,9 @@ def create_schema(game: MultiplayerGame) -> None:
     if game.db.execute("SELECT 1 FROM world_meta WHERE name='item_finds_after'").fetchone() is None:
         cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
         game.db.execute("INSERT INTO world_meta(name,value) VALUES('item_finds_after',?)", (str(cutoff).encode(),))
+    if game.db.execute("SELECT 1 FROM world_meta WHERE name='equipment_rules_after'").fetchone() is None:
+        cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('equipment_rules_after',?)", (str(cutoff).encode(),))
     # RNG secrets are never returned to clients or committed to source.
     game.db.execute(
         "INSERT OR IGNORE INTO world_meta(name,value) VALUES('rng_key', ?)",
@@ -265,6 +268,7 @@ def load_world(game: MultiplayerGame) -> None:
     # only rows committed after that exact journal sequence.
     location_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='location_rules_after'").fetchone()[0])
     item_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='item_finds_after'").fetchone()[0])
+    gear_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='equipment_rules_after'").fetchone()[0])
     restored_seq = checkpoint.restore_latest(game)
     registered = set(game.names)
     rows = game.db.execute(
@@ -277,6 +281,7 @@ def load_world(game: MultiplayerGame) -> None:
             activate_attributes(game.world)
         game.world.wilderness.legacy_rules = seq <= location_cutoff
         game.world.wilderness.legacy_item_finds = seq <= item_cutoff
+        game.world.combat.legacy_equipment_rules = seq <= gear_cutoff
         game.world.encounters.legacy_rules = seq <= location_cutoff
         game.world.combat.legacy_swing_stamina = seq <= stamina_cutoff
         game.world.track_system.legacy_rules = seq <= racing_cutoff
@@ -359,6 +364,7 @@ def load_world(game: MultiplayerGame) -> None:
     activate_attributes(game.world)
     game.world.wilderness.legacy_rules = False
     game.world.wilderness.legacy_item_finds = False
+    game.world.combat.legacy_equipment_rules = False
     game.world.encounters.legacy_rules = False
     game.world.combat.legacy_swing_stamina = False
     game.world.track_system.legacy_rules = False

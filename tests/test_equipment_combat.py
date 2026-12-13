@@ -35,8 +35,8 @@ class EquipmentCombatTests(unittest.TestCase):
         trip = w.start_travel("hero", IRONVALE)
         w.advance(trip)
         before = w.total_gold
-        with self.assertRaises(ActionError):
-            w.buy_starter_gear("hero", "sword")
+        gid = w.buy_starter_gear("hero", "sword")
+        self.assertEqual(w.gear[gid].origin, "regional_starter_vendor")
         self.assertEqual(w.total_gold, before)
         with self.assertRaises(ActionError):
             w.buy_starter_gear("hero", "healing_potion")

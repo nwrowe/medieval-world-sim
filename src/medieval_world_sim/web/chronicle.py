@@ -17,7 +17,7 @@ TRAVEL_EVENTS = {"travel_started", "arrived", "hex_explored",
 GUILD_EVENTS = {"guild_founded", "guild_invited", "guild_joined",
                 "guild_role_changed", "guild_left"}
 EQUIPMENT_EVENTS = {"gear_created", "gear_broken", "starter_purchase",
-                    "equipped", "unequipped", "equipment_offered"}
+                    "equipped", "unequipped", "equipment_offered", "gear_repaired"}
 PROPERTY_EVENTS = {"home_purchased", "home_upgraded", "home_facility_built",
                    "vehicle_purchased", "vehicle_selected"}
 MAGIC_EVENTS = {"magic_unlocked", "magic_practiced", "magic_attuned"}
@@ -204,6 +204,8 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
             text = (f"Used {info.get('item')}")
         case 'starter_purchase':
             text = (f"Purchased {str(info.get('item', 'equipment')).replace('_', ' ')} for {info.get('price', 0)}g")
+        case 'gear_repaired':
+            text = f"Repaired {str(info.get('item', 'equipment')).replace('_', ' ')} for {info.get('price', 0)}g"
         case 'equipped':
             text = (f"Equipped {str(gear_kind or info.get('slot', 'gear')).replace('_', ' ')}")
         case 'unequipped':

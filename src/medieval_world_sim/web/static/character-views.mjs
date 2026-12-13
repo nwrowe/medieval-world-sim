@@ -1,4 +1,4 @@
-import {playerVisual,characterMarkup} from "./character-renderer/adapter.mjs";
+import {playerVisual,characterMarkup,visualGear} from "./character-renderer/adapter.mjs";
 const EQUIPMENT_ICONS = {
   all: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   weapon: '<path d="M5 19 19 5l1-3-3 1L3 17m1-4 7 7m-6-1-2 2"/>',
@@ -9,10 +9,12 @@ const EQUIPMENT_ICONS = {
   gloves: '<path d="M7 19 4 13V8a1.5 1.5 0 0 1 3 0v3V4a1.5 1.5 0 0 1 3 0v5-6a1.5 1.5 0 0 1 3 0v6-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v7l-3 5v3H7z"/>',
   greaves: '<path d="M5 3h14l-1 8 2 10h-6l-2-12-2 12H4l2-10z"/>',
   boots: '<path d="M7 3h9v11l5 3v4H3v-4l4-3zM7 7h9M3 18h18"/>',
+  ring: '<circle cx="12" cy="14" r="7"/><path d="m8 6 4-4 4 4-4 3z"/>',
+  amulet: '<path d="M3 3q0 12 9 12t9-12M12 12l4 5-4 5-4-5z"/>',
   tool: '<path d="M3 6q9-8 18 0l-3 3-6-3-6 3zM12 6v15"/>'
 };
 const equipmentIcon = slot => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + EQUIPMENT_ICONS[slot] + '</svg>';
-/* Private player's character, inventory, equipment and capital armory pages.
+/* Private player's character, inventory, equipment and regional armory pages.
  * All mutations remain in the authenticated server and app.js action handlers.
  */
 export function createCharacterViews(ctx) {
@@ -140,13 +142,22 @@ export function createCharacterViews(ctx) {
         characterRow("Residence", homeName)) +
       homeMagicPanel(state) + '</div>';
   }
+  const modifierText = mods => Object.entries(mods || {}).map(([attr, pct]) =>
+    (pct > 0 ? "+" : "") + pct + "% " + pretty(attr)).join(" · ");
+  const gearDetails = gear => {
+    const parts = [gear.material, gear.armor_class || gear.family, modifierText(gear.modifiers)].filter(Boolean);
+    const set = gear.set_id && pretty(gear.set_id) + " five-piece bonus: " + modifierText(gear.set_bonus);
+    return (parts.length ? '<small class="armory-spec">' + esc(parts.join(" · ")) + '</small>' : '') +
+      (set ? '<small class="armory-spec">' + esc(set) + '</small>' : '');
+  };
+
   function renderEquipment() {
     const state = ctx.getState();
     const p = state.player;
     const owned = state.gear || [];
     const equipped = state.equipped || {};
     const slots = ["weapon", "secondary", "offhand", "helm", "body",
-      "gloves", "greaves", "boots", "tool"];
+      "gloves", "greaves", "boots", "ring", "amulet", "tool"];
     const category = ctx.getEquipmentCategory?.() || "all";
     const filters = '<div class="equipment-filters" role="group" aria-label="Filter owned equipment">' +
       ["all", ...slots].map(slot => {
@@ -172,7 +183,7 @@ export function createCharacterViews(ctx) {
         ' · Quality ' + gear.quality + ' · Durability ' + gear.durability +
         '/' + gear.max_durability +
         ' · Attack +' + gear.attack + ' · Defense +' + gear.defense +
-        '</p></div>' +
+        '</p>' + gearDetails(gear) + '</div>' +
         '<div class="button-group">' +
         (inUse ? button("Unequip", 'data-ui="unequip" data-slot="' + esc(gear.slot) + '"' + disabled(isPersonalBusy()), "s secondary") :
           button("Equip", 'data-ui="equip" data-gear-id="' + gear.id + '"' + disabled(isPersonalBusy()), "s secondary")) +
@@ -181,7 +192,7 @@ export function createCharacterViews(ctx) {
           esc(pretty(gear.kind)) + '"' + disabled(isBusy() || !!p.destination) +
           '><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button>' +
         '</div></div>';
-    }).join('') || (owned.length ? '<p class="empty">No items in this category.</p>' : '<p class="empty">You own no equipment yet. Starter gear is sold at Crownreach.</p>');
+    }).join('') || (owned.length ? '<p class="empty">No items in this category.</p>' : '<p class="empty">You own no equipment yet. Starter gear is sold at regional armories.</p>');
     const storedGear = (state.stored_gear_here || []).map(gear =>
       '<div class="equipment-item"><div><h3>' +
       esc(pretty(gear.kind)) + ' · #' + gear.id + '</h3><p>Quality ' +
@@ -193,9 +204,15 @@ export function createCharacterViews(ctx) {
     const otherStores = Object.entries(p.stored_gear_cities || {})
       .filter(([city, count]) => city !== p.city && count > 0)
       .map(([city, count]) => esc(pretty(city)) + ': ' + count).join(' · ');
+    const activeSets = (p.active_equipment_sets || []).map(pretty).join(", ");
+    const artPending = visualGear(playerVisual(state)).unavailable.length ?
+      '<p class="small">Some equipped pieces do not have 3D artwork yet. Their stats still apply.</p>' : '';
+    const totalModifiers = modifierText(p.equipment_modifiers);
+    const bonuses = '<p class="small">' + esc(totalModifiers || "No active equipment modifiers.") +
+      (activeSets ? ' · Complete sets: ' + esc(activeSets) : '') + '</p>';
     return heading("", "Equipment", "") +
       '<div class="profile-grid">' +
-      panel("Equipped Gear", "", characterMarkup(playerVisual(state), state.actor_id || "hero", esc) + slotRows) +
+      panel("Equipped Gear", "", characterMarkup(playerVisual(state), state.actor_id || "hero", esc) + artPending + slotRows + bonuses) +
       panel("Owned Equipment", "", filters + gearRows) +
       '</div><div class="equipment-storage-panel">' +
       panel("Stored Equipment", "Unlimited in Crownreach and other settlements; retrieve it in the same city.", storedGear +
@@ -205,7 +222,7 @@ export function createCharacterViews(ctx) {
   function renderArmory() {
     const state = ctx.getState();
     const p = state.player;
-    const inCapital = p.city === "crownreach" && !p.destination;
+    const atCity = !p.destination && !state.world_map?.in_wilderness;
     const categories = [
       { id: "weapons", label: "Weapons", slots: ["weapon", "secondary"] },
       { id: "armor", label: "Armor & Shields",
@@ -229,18 +246,26 @@ export function createCharacterViews(ctx) {
       '</strong><small class="armory-spec">' + esc(pretty(item.slot)) +
       ' · Attack +' + item.attack + ' · Defense +' + item.defense +
       ' · Durability ' + item.durability + ' · Quality ' + item.quality +
-      '</small></span>' +
+      '</small>' + gearDetails(item) + '</span>' +
       button("Buy · " + money(item.price),
         'data-ui="buy-starter" data-kind="' + esc(item.kind) + '"' +
-        disabled(!inCapital || isBusy() || p.gold < item.price),
+        disabled(!atCity || isBusy() || p.gold < item.price),
         "s secondary") + '</div>').join("") ||
         '<p class="small">No ' + esc(selected.label.toLowerCase()) +
         ' are currently stocked.</p>';
+    const repairRows = (state.gear || []).filter(gear => gear.repair_price > 0).map(gear =>
+      '<div class="inventory-row"><span><strong>' + esc(pretty(gear.kind)) + ' · #' + gear.id +
+      '</strong><small class="armory-spec">Durability ' + gear.durability + '/' + gear.max_durability +
+      '</small></span>' + button("Repair · " + money(gear.repair_price),
+      'data-ui="repair-gear" data-gear-id="' + gear.id + '"' +
+      disabled(!atCity || isPersonalBusy() || p.gold < gear.repair_price), "s secondary") + '</div>').join("") ||
+      '<p class="small">No carried equipment needs repair.</p>';
     return heading("", "Armory & Blacksmith", "") +
-      (inCapital ?
-        panel("Available Equipment", "", tabs + catalog) :
+      (atCity ?
+        '<div class="stack">' + panel("Available Equipment", "Stock varies by city.", tabs + catalog) +
+        panel("Repair Equipment", "Restore durability to its maximum.", repairRows) + '</div>' :
         panel("No armory here", "",
-          '<p class="small">Starter equipment is currently sold only in Crownreach.</p>' +
+          '<p class="small">Visit a settlement to purchase or repair equipment.</p>' +
           button("World Map", 'data-tab="world"', "secondary")));
   }
 

@@ -71,7 +71,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     { id: "bounties", icon: "▤", title: "Bounty Board" },
     { id: "caravan-contracts", icon: "♞", title: "Caravan Contracts" },
     { id: "church", icon: "✝", title: "Church" },
-    { id: "armory", icon: "⚒", title: "Armory", onlyCity: "crownreach" },
+    { id: "armory", icon: "⚒", title: "Armory" },
     { id: "harbor", icon: "⚓", title: "Harbor", onlyCity: "crownreach" },
     { id: "track", icon: "♞", title: "Arena" },
     { id: "training", icon: "✤", title: "University" },
@@ -3318,7 +3318,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         searchScope = element.dataset.scope === "market" ? "market" : "players";
         render(); break;
       case "equipment-category":
-        if (["all", "weapon", "secondary", "offhand", "helm", "body", "gloves", "greaves", "boots", "tool"].includes(element.dataset.category)) {
+        if (["all", "weapon", "secondary", "offhand", "helm", "body", "gloves", "greaves", "boots", "ring", "amulet", "tool"].includes(element.dataset.category)) {
           equipmentCategory = element.dataset.category;
           render();
         }
@@ -3406,6 +3406,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         { vehicle: element.dataset.vehicle }, "Vehicle purchased"); break;
       case "select-vehicle": action("select_vehicle",
         { vehicle: element.dataset.vehicle || null }, "Travel option changed"); break;
+      case "repair-gear": action("repair_gear", {gear_id: Number(element.dataset.gearId)}, "Equipment repaired"); break;
       case "buy-starter": action("buy_starter_gear",
         { kind: element.dataset.kind }, pretty(element.dataset.kind) + " purchased and added to your equipment."); break;
       case "equip": action("equip",

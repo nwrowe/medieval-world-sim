@@ -15,7 +15,9 @@ from ..core.exploration import map_projection
 from ..content.housing import HOMES, HOME_ORDER, FACILITIES, VEHICLES
 from ..content.magic_tree import SCHOOLS
 from ..content.items import ITEMS
-from ..equipment import GEAR, STARTER_PRICES, suggested_value, effective_attack, effective_defense
+from ..equipment import GEAR, STARTER_PRICES, suggested_value, effective_attack, effective_defense, regional_starter_prices, repair_price
+from ..content.equipment_specs import SET_BONUSES
+from ..content.industry import INDUSTRY_PRODUCTS
 from ..content.combat_attributes import ATTRIBUTES, training_location
 from ..systems.consumables import CONSUMABLE_EFFECTS
 from ..systems.cooldowns import MAX_COOLDOWN_MINUTES, FOOD_MINUTES, POTION_MINUTES, remaining
@@ -333,6 +335,7 @@ def player_projection(w, actor_id, age_days=0, housing=None):
     now = w.minute
     housing = w.housing_view(actor_id) if housing is None else housing
     cargo = sum(actor.inventory.values()) + len(actor.gear_ids)
+    modifiers, active_sets = w.combat.loadout_modifiers(actor)
     return {
         "lineage": actor.lineage, "lineage_selected": actor.lineage_selected,
         "appearance": appearance_for(actor),
@@ -353,6 +356,8 @@ def player_projection(w, actor_id, age_days=0, housing=None):
         "combat_training_location": training_location(w, actor),
         "effective_combat_stats": {key: round(w.combat.effective_attribute(actor,key), 2) for key in ATTRIBUTES},
         "critical_rate": w.combat.critical_rate(actor),
+        "equipment_modifiers": modifiers,
+        "active_equipment_sets": active_sets,
         "work": {
             "manual": actor.work.manual,
             "intelligence": actor.work.intelligence,
@@ -476,6 +481,12 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
             for item in RAW_RESOURCES
         ]
     magic_nodes = magic_projection(w, actor_id)
+    def gear_details(spec):
+        return {"material": spec.material, "armor_class": spec.armor_class,
+                "family": spec.family, "set_id": spec.set_id,
+                "modifiers": dict(spec.modifiers),
+                "set_bonus": dict(SET_BONUSES.get(spec.set_id, ()))}
+    local_prices = regional_starter_prices(actor.city, CITIES[actor.city].deposits)
     owned_gear = [
         {
             "id": gid, "kind": w.gear[gid].kind,
@@ -486,6 +497,8 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
             "attack": effective_attack(w.gear[gid]),
             "defense": effective_defense(w.gear[gid]),
             "value": suggested_value(w.gear[gid]),
+            "repair_price": repair_price(w.gear[gid]),
+            **gear_details(GEAR[w.gear[gid].kind]),
         }
         for gid in actor.gear_ids
     ]
@@ -499,12 +512,13 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
         for gid in sorted(actor.stored_gear.get(actor.city, []))
     ]
     gear_catalog = [
-        {"kind": kind, "slot": spec.slot, "price": spec.base_value,
+        {"kind": kind, "slot": spec.slot, "price": local_prices[kind],
+         **gear_details(spec),
          "attack": round(spec.attack * 0.85),
          "defense": round(spec.defense * 0.85),
          "durability": max(5, spec.max_durability // 2),
          "quality": 10}
-        for kind, spec in GEAR.items() if kind in STARTER_PRICES
+        for kind, spec in GEAR.items() if kind in local_prices
     ]
     # Display all catalogued goods, not only currently stocked market items.
     # Unlisted crafted/consumable products have no merchant price; do not
@@ -525,6 +539,16 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
             candidate = (offer.unit_price, offer.city)
             if previous is None or candidate < previous:
                 asks[offer.item] = candidate
+        armory_quotes = {}
+        for city in sorted(actor.discovered_cities):
+            for kind, price in regional_starter_prices(city, CITIES[city].deposits).items():
+                candidate = (price, city)
+                if kind not in armory_quotes or candidate < armory_quotes[kind]:
+                    armory_quotes[kind] = candidate
+        manufacturers = {}
+        for industry, products in INDUSTRY_PRODUCTS.items():
+            for kind in products.keys() & GEAR.keys():
+                manufacturers.setdefault(kind, []).append(industry.replace("_", " "))
         for item in sorted(GOODS | set(GEAR)):
             if item in RAW_RESOURCES:
                 quotes = [w.regional_quote(city, item)
@@ -538,8 +562,9 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
                             if cheapest else None)
                 sell_data = ({"city": highest.city, "price": highest.player_sell_price}
                              if highest else None)
-            elif item in STARTER_PRICES:
-                buy_data = {"city": CAPITAL, "price": STARTER_PRICES[item]}
+            elif item in armory_quotes:
+                price, city = armory_quotes[item]
+                buy_data = {"city": city, "price": price}
                 sell_data = None
             else:
                 buy_data = sell_data = None
@@ -548,8 +573,8 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
             volume = sum(quantity for quantity, _ in sales)
             ask = asks.get(item)
             world_items.append({"id": item, "category": spec.category if spec else "Equipment",
-                "description": spec.description if spec else "Individual equipment with quality and durability.",
-                "source": spec.source if spec else ("Capital starter armory and applicable manufacturers" if item in STARTER_PRICES else "Special equipment; availability varies"),
+                "description": spec.description if spec else " · ".join(filter(None, (GEAR[item].material, GEAR[item].armor_class or GEAR[item].family, "Individual equipment with quality and durability."))),
+                "source": spec.source if spec else ("; ".join((["Regional armories"] if item in STARTER_PRICES else []) + ["Manufactured by " + ", ".join(manufacturers[item])]) if item in manufacturers else "Special equipment; availability varies"),
                 "use": spec.use if spec else "Equip in the " + GEAR[item].slot + " slot",
                 "lowest_buy": buy_data, "highest_sell": sell_data,
                 "market_ask": {"price": ask[0], "city": ask[1]} if ask else None,

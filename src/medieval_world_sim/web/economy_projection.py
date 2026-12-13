@@ -10,7 +10,8 @@ from dataclasses import asdict
 
 from ..content.industry import RECIPES, GOODS, INDUSTRY_PRODUCTS
 from ..content.staffing import positions, occupancy, openings, qualified, active_offer, career_stage, capacity
-from ..equipment import GEAR
+from ..equipment import GEAR, effective_attack, effective_defense
+from ..content.equipment_specs import SET_BONUSES
 
 
 
@@ -157,6 +158,14 @@ def economy_projection(world, actor_id: str, names: dict[str, str]) -> dict:
                 "gear_id": offer.gear_id,
                 "quality": gear.quality if gear else None,
                 "durability": gear.durability if gear else None,
+                **({"max_durability": gear.max_durability,
+                    "attack": effective_attack(gear), "defense": effective_defense(gear),
+                    "material": GEAR[gear.kind].material,
+                    "armor_class": GEAR[gear.kind].armor_class,
+                    "modifiers": dict(GEAR[gear.kind].modifiers),
+                    "set_id": GEAR[gear.kind].set_id,
+                    "set_bonus": dict(SET_BONUSES.get(GEAR[gear.kind].set_id, ()))}
+                   if gear else {}),
                 "can_cancel": offer.seller_id == actor_id or
                     (company is not None and company.owner_id == actor_id),
             })

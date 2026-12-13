@@ -4,6 +4,7 @@ Separate from geography to avoid importing the world generator recursively.
 """
 from dataclasses import dataclass
 from .items import ITEMS, PRODUCTS
+from .equipment_specs import GEAR_RECIPES
 
 RAW_RESOURCES = (
     "iron_ore", "coal", "stone", "timber", "herbs", "grain", "hides", "vegetables", "meat",
@@ -82,6 +83,9 @@ INDUSTRY_PRODUCTS["bakery"]["meal"] = Recipe(
 
 for industry, item, inputs, quantity, *_ in PRODUCTS:
     INDUSTRY_PRODUCTS[industry][item] = Recipe(inputs, {item: quantity})
+
+for industry, item, inputs in GEAR_RECIPES:
+    INDUSTRY_PRODUCTS[industry][item] = Recipe(inputs, {item: 1})
 
 def company_recipe(company):
     """An unselected legacy company continues using its original recipe."""

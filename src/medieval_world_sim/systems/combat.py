@@ -1,7 +1,9 @@
 """Stamina-based, open-world combat with unarmed attacks and progression."""
 from dataclasses import dataclass
 from hashlib import sha256
-from ..equipment import GEAR, STARTER_PRICES, effective_attack, effective_defense
+from ..equipment import GEAR, STARTER_PRICES, effective_attack, effective_defense, regional_starter_prices, repair_price
+from ..content.equipment_specs import equipment_modifiers, LEGACY_STARTER_KINDS
+from ..catalog import CITIES
 from ..errors import ActionError
 from .magic import grow_mana_capacity
 from ..content.lineages import combat_modifiers
@@ -66,6 +68,7 @@ class CombatSystem:
     def __init__(self, world):
         self.world = world
         self.legacy_global_armor = False
+        self.legacy_equipment_rules = False
         # Trusted adapter command timestamps (Unix milliseconds). Stored
         # deadlines and clock-only journal records make replay deterministic.
         self.legacy_combat_limits = False
@@ -112,18 +115,45 @@ class CombatSystem:
 
     def buy_starter_gear(self, actor_id: str, kind: str) -> int:
         actor = self.world._actor(actor_id)
-        if self.world._at_city(actor) != "crownreach":
-            raise ActionError("Starter equipment is sold only in the capital")
-        if kind not in STARTER_PRICES:
+        city = self.world._at_city(actor)
+        if type(kind) is not str or kind not in STARTER_PRICES:
             raise ActionError("Not a starter equipment item")
-        price = STARTER_PRICES[kind]
+        if self.legacy_equipment_rules:
+            if city != "crownreach" or kind not in LEGACY_STARTER_KINDS:
+                raise ActionError("Starter equipment is sold only in the capital")
+            price = STARTER_PRICES[kind]
+        else:
+            price = regional_starter_prices(city, CITIES[city].deposits).get(kind)
+            if price is None:
+                raise ActionError("This armory does not stock that item")
         if actor.gold < price or not self.world._space_for(actor, kind, 1):
             raise ActionError("Insufficient gold or carrying capacity")
         transfer_gold(self.world, actor, None, price)
-        gear = self.world._mint_gear(actor, kind, 10, "capital_starter_vendor")
+        gear = self.world._mint_gear(actor, kind, 10,
+                                    "capital_starter_vendor" if city == "crownreach" else "regional_starter_vendor")
         self.world._emit("starter_purchase", actor_id, gear.id, kind, price)
         self.world.assert_invariants()
         return gear.id
+
+    def repair_gear(self, actor_id: str, gear_id: int) -> dict:
+        w = self.world
+        actor = w._actor(actor_id)
+        w._at_city(actor)
+        if (actor_id in w.state.gauntlets or w.caravans.battle_for(actor_id) or
+                any(actor_id in (d.attacker_id,d.defender_id,*d.assistants) for d in w.state.duels.values())):
+            raise ActionError("Finish combat before repairing gear")
+        if type(gear_id) is not int or gear_id not in actor.gear_ids:
+            raise ActionError("You do not carry that equipment")
+        item = w.gear[gear_id]
+        cost = repair_price(item)
+        if not cost:
+            raise ActionError("Equipment is already fully repaired")
+        restored = item.max_durability - item.durability
+        transfer_gold(w, actor, None, cost)
+        item.durability = item.max_durability
+        w.state.gear_wear.pop(gear_id, None)
+        w._emit("gear_repaired", actor_id, gear_id, item.kind, restored, cost)
+        return {"gear_id":gear_id,"restored":restored,"price":cost}
 
     def equip(self, actor_id: str, gear_id: int) -> None:
         actor = self.world._actor(actor_id)
@@ -175,9 +205,9 @@ class CombatSystem:
             return "Fists", None, SWING_STAMINA["fists"]
         if move == "dagger":
             gear_id = actor.equipped.get("secondary")
-            if gear_id is None or self.world.gear[gear_id].kind != "dagger":
+            if gear_id is None or GEAR[self.world.gear[gear_id].kind].family != "Dagger":
                 raise ActionError("Equip a dagger in your secondary slot first")
-            return "Dagger", "secondary", SWING_STAMINA["dagger"]
+            return self.world.gear[gear_id].kind.replace("_"," ").title(), "secondary", SWING_STAMINA["dagger"]
         if move == "strike":
             gear_id = actor.equipped.get("weapon")
             if gear_id is None:
@@ -196,12 +226,19 @@ class CombatSystem:
                 int.from_bytes(digest[4:8], "big") % 100,
                 80 + int.from_bytes(digest[8:12], "big") % 41)
 
+    def loadout_modifiers(self, actor):
+        if self.legacy_equipment_rules or not self.world.state.combat_attributes_v2:
+            return {}, []
+        return equipment_modifiers(self.world.gear[gid].kind for gid in actor.equipped.values())
+
     def effective_attribute(self, actor, attribute):
         base = getattr(actor.progression, attribute)
         if not self.world.state.combat_attributes_v2:
             return base
         bonus = perk_level(self.world.state.merit_upgrades.get(actor.id, set()), attribute)
-        return base * (100 + 2 * bonus) / 100
+        equipment_pct = self.loadout_modifiers(actor)[0].get(attribute, 0)
+        effective = base * (100 + 2 * bonus) / 100
+        return effective * (100 + equipment_pct) / 100 if equipment_pct else effective
 
     def critical_rate(self, actor):
         return 10 + (perk_level(self.world.state.merit_upgrades.get(actor.id, set()), "critical_rate")

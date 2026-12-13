@@ -142,6 +142,7 @@ EVENT_FIELDS = {
         "actor_id",
         "slot"
     ],
+    "gear_repaired": ["actor_id", "gear_id", "item", "restored", "price"],
     "gear_broken": [
         "actor_id",
         "gear_id",
