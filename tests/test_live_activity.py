@@ -1,5 +1,5 @@
 """Real-time account-scoped notifications, PvP and University action coverage."""
-from realm_fixtures import chart_multiplayer, GOLDMEADOW
+from realm_fixtures import chart_multiplayer, GOLDMEADOW, CapitalStartFixture
 
 import http.client
 import json
@@ -38,7 +38,7 @@ def next_sse_activity(response):
     raise AssertionError("Activity event missing")
 
 
-class PvPSkirmishTests(unittest.TestCase):
+class PvPSkirmishTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         rolls = patch("medieval_world_sim.systems.combat.CombatSystem._duel_rolls",
                       return_value=(50, 50, 100))
@@ -123,7 +123,7 @@ class PvPSkirmishTests(unittest.TestCase):
         self.game.world.assert_invariants()
 
 
-class LiveEventTests(unittest.TestCase):
+class LiveEventTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.game = MultiplayerGame(Path(self.temp.name) / "stream.db", require_invites=False, dev_fast_forward=True)

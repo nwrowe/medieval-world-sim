@@ -1,4 +1,5 @@
 """Automatic server clock rows must never lock out an active play-test realm."""
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -8,7 +9,7 @@ from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.multiplayer import MultiplayerGame
 
 
-class ClockJournalBudgetTests(TestCase):
+class ClockJournalBudgetTests(CapitalStartFixture, TestCase):
     def test_idle_incapacitation_and_reserved_departure_keep_accelerated_clock_running(self):
         start = 1_700_000_000
         with TemporaryDirectory() as directory, patch(

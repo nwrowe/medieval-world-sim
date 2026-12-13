@@ -1,4 +1,5 @@
 """Phase I item sources, manufacturing, recovery, market evidence and replay."""
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -20,7 +21,7 @@ from medieval_world_sim.web.multiplayer import MultiplayerGame
 from test_wilderness_phase1 import walk_to_site, suitable_site
 
 
-class WorldItemTests(TestCase):
+class WorldItemTests(CapitalStartFixture, TestCase):
     def world(self):
         return WorldEngine([Actor("owner", "human", gold=600),
                             Actor("worker", "human", gold=100),

@@ -88,3 +88,8 @@ assert.match(character, /class="equipment-storage-panel"/);
 assert.match(style, /:root\[data-theme="dark"\]/);
 assert.match(style, /\.settings-grid/);
 console.log("Cooldown, merit count, Equipment gap, and Settings contract tests passed");
+
+assert.match(app, /entry\.id === "cityhall" \? state\.player\.story\?\.available_count/);
+assert.match(app, /data-quest-count/);
+assert.match(app, /badge\.hidden = !questCount/);
+assert.match(style, /\.quest-nav-count\[hidden\] \{display:none;\}/);

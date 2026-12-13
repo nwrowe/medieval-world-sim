@@ -319,7 +319,9 @@ class WorldEngine:
     @atomic_action
     def choose_lineage(self, actor_id: str, lineage: str) -> None:
         actor = self._actor(actor_id)
-        self._at_city(actor)
+        # Alderwick supports initial character creation as well as training.
+        if training_location(self, actor) != "Alderwick":
+            self._at_city(actor)
         if any(actor_id in (duel.attacker_id, duel.defender_id)
                for duel in self.state.duels.values()):
             raise ActionError("Finish combat before selecting a lineage")
@@ -331,7 +333,9 @@ class WorldEngine:
     @atomic_action
     def allocate_combat_stats(self, actor_id: str, stats: dict) -> dict:
         actor = self._actor(actor_id)
-        self._at_city(actor)
+        # Alderwick supports initial character creation as well as training.
+        if training_location(self, actor) != "Alderwick":
+            self._at_city(actor)
         if not self.state.combat_attributes_v2 or actor.kind != "human" or actor.progression.combat_allocated:
             raise ActionError("Starting combat attributes have already been set")
         if actor.level != 1 or actor.combat_xp or any(getattr(actor.progression, k) != v for k,v in STARTING_STATS.items()):

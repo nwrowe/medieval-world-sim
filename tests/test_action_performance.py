@@ -1,4 +1,5 @@
 """Performance instrumentation must not affect game state, auth, or responses."""
+from realm_fixtures import CapitalStartFixture
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -72,7 +73,7 @@ class PerformanceAggregatorTests(TestCase):
         self.assertEqual(stats.snapshot()["actions"]["duel_turn"]["full"]["count"], 1)
 
 
-class PerformanceHTTPTests(TestCase):
+class PerformanceHTTPTests(CapitalStartFixture, TestCase):
     def test_real_combat_partial_fallback_and_errors(self):
         with TemporaryDirectory() as directory:
             game = MultiplayerGame(Path(directory) / "realm.sqlite3",

@@ -1,5 +1,5 @@
 """Guild and merit foundations: authority, replay, accounting and safe war schema."""
-from realm_fixtures import scout_session, GOLDMEADOW
+from realm_fixtures import scout_session, GOLDMEADOW, CapitalStartFixture
 
 from pathlib import Path
 import tempfile
@@ -58,7 +58,7 @@ class GuildMembershipTests(unittest.TestCase):
         self.assertEqual(self.world.state.wars, {})
 
 
-class MeritReplayTests(unittest.TestCase):
+class MeritReplayTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.path = Path(self.tmp.name) / "world.json"

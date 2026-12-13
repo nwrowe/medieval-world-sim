@@ -1,5 +1,5 @@
 """New player experience and economic integrity for healing, horses and search."""
-from realm_fixtures import GOLDMEADOW
+from realm_fixtures import GOLDMEADOW, CapitalStartFixture
 
 from pathlib import Path
 import tempfile
@@ -14,7 +14,7 @@ from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.session import GameSession
 
 
-class GameplayExpansionTests(unittest.TestCase):
+class GameplayExpansionTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.path = Path(self.dir.name) / "save.json"

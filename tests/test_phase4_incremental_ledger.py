@@ -1,4 +1,5 @@
 """Phase 4 asset ledger: immutable holdings never incur useless SQL writes."""
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -8,7 +9,7 @@ from medieval_world_sim.web import ledger
 from medieval_world_sim.web.multiplayer import MultiplayerGame
 
 
-class IncrementalLedgerTests(TestCase):
+class IncrementalLedgerTests(CapitalStartFixture, TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()
         self.path = Path(self.temp.name) / "incremental.sqlite3"

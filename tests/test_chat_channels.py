@@ -1,4 +1,5 @@
 """Chat permissions, message privacy and single-player local preview behavior."""
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 import tempfile
 import unittest
@@ -79,7 +80,7 @@ class ChatDomainTests(unittest.TestCase):
         self.world.assert_invariants()
 
 
-class ChatWebReplayTests(unittest.TestCase):
+class ChatWebReplayTests(CapitalStartFixture, unittest.TestCase):
     def test_local_preview_posts_and_reloads_without_npc_impersonation(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "save.json"

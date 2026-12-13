@@ -1,6 +1,6 @@
 """Property construction, replacement, rest and backwards compatibility."""
 import unittest
-from realm_fixtures import charted_world, IRONVALE
+from realm_fixtures import charted_world, IRONVALE, CapitalStartFixture
 from medieval_world_sim.catalog import CAPITAL
 from medieval_world_sim.content.items import ITEMS
 from medieval_world_sim.content.housing import HOMES, HOME_ORDER, FACILITIES
@@ -9,7 +9,7 @@ from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.checkpoint import _encode, _decode
 
 
-class PropertyPhase4Tests(unittest.TestCase):
+class PropertyPhase4Tests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         self.w = charted_world([Actor("owner", "human", city=CAPITAL, gold=2000000)], seed=19)
         self.housing = self.w.housing_system

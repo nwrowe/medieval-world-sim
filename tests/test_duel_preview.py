@@ -3,6 +3,7 @@
 The browser preview has no command; the first physical swing combines
 start and turn in a single authorized transaction.
 """
+from realm_fixtures import CapitalStartFixture
 import unittest
 
 from medieval_world_sim.catalog import CAPITAL
@@ -13,7 +14,7 @@ from medieval_world_sim.core.commands import COMMAND_SPECS
 from medieval_world_sim.web.projection import world_snapshot
 
 
-class CombatPreviewTests(unittest.TestCase):
+class CombatPreviewTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         self.world = WorldEngine([
             Actor("attacker", "human", city=CAPITAL),

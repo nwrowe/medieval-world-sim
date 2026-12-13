@@ -1,4 +1,5 @@
 """Playtest regressions: cargo safety, Tavern, and multi-product employment."""
+from realm_fixtures import CapitalStartFixture
 import tempfile
 import unittest
 from pathlib import Path
@@ -250,7 +251,7 @@ class MultipleProductTests(unittest.TestCase):
             _decode(encoded)
 
 
-class RestartTests(unittest.TestCase):
+class RestartTests(CapitalStartFixture, unittest.TestCase):
     def test_single_player_room_and_mead_survive_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "world.json"

@@ -2,6 +2,7 @@
 
 No external model, network server, mock NPC privileges or sleep necessary.
 """
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -50,7 +51,7 @@ class MagicCharacterProgressionTests(TestCase):
         self.assertEqual(world.actors["mage"].level_xp, outcome.level_xp_gained)
         world.assert_invariants()
 
-class PersistentNPCAutonomyTests(TestCase):
+class PersistentNPCAutonomyTests(CapitalStartFixture, TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()
         self.path = Path(self.temp.name) / "npc-live.sqlite3"

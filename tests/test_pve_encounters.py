@@ -16,10 +16,10 @@ from medieval_world_sim.web.chronicle import _friendly_event
 from medieval_world_sim.web.projection import last_duel_projection, activity_projection
 from medieval_world_sim.systems.merits import pve_progress
 from medieval_world_sim.core.events import event_payload
-from realm_fixtures import chart_multiplayer, charted_world
+from realm_fixtures import chart_multiplayer, charted_world, CapitalStartFixture
 
 
-class EncounterTests(TestCase):
+class EncounterTests(CapitalStartFixture, TestCase):
     def setUp(self):
         self.w = WorldEngine([Actor("hero", "human"), Actor("peer", "human")], modern_combat=True)
         self.a = self.w.actors["hero"]

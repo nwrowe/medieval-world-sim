@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from medieval_world_sim.content.combat_attributes import STARTING_STATS
-from medieval_world_sim.content.story import CHAPTERS
+from medieval_world_sim.content.story import VILLAGE_CHAPTERS, VILLAGE_STORY_ID, STORY_ID
 from medieval_world_sim.core.exploration import map_projection
 from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.checkpoint import _decode, _encode
@@ -30,33 +30,44 @@ class StoryTests(unittest.TestCase):
                 return game.world.story_system.view("hero")
 
             self.assertEqual(view()["current"]["id"], "letter")
+            self.assertEqual(view()["available_count"], 1)
+            self.assertEqual(game.snapshot()["player"]["combat_training_location"], "Alderwick")
+            self.assertEqual(game.snapshot()["world_map"]["position"], [18, 22])
+            self.assertTrue(game.snapshot()["world_map"]["in_wilderness"])
+            self.assertEqual(game.world.state.stories["hero"]["version"], VILLAGE_STORY_ID)
             action("allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
             action("advance_story", {"chapter_id": "letter"}, "letter")
             with self.assertRaises(ActionError):
                 action("advance_story", {"chapter_id": "steel"}, "too-early")
             with self.assertRaises(ActionError):
                 action("advance_story", {"chapter_id": "letter"}, "old-chapter")
-            # Early ordinary actions count even if a later quest has not opened.
+            action("train_combat", {"attribute": "strength", "stamina": 10}, "train")
+            self.assertTrue(view()["current"]["ready"])
+            action("advance_story", {"chapter_id":"steel"}, "steel")
+            self.assertFalse(view()["current"]["ready"])
+            # A wilderness hike does not count as arrival in the city.
+            step = next(s for s in map_projection(game.world, game.world.actors["hero"])["steps"]
+                        if s["label"].startswith("Hex"))
+            trip = action("explore_hex", {"x": step["x"], "y": step["y"]}, "journey")
+            game.advance(trip["minutes"])
+            self.assertFalse(view()["current"]["ready"])
+            action("travel", {"destination":"crownreach"}, "city")
+            self.assertFalse(view()["current"]["ready"])
+            game.advance(game.world.actors["hero"].arrival_minute - game.world.minute)
+            self.assertTrue(view()["current"]["ready"])
+            action("advance_story", {"chapter_id":"road"}, "road")
+            self.assertEqual(view()["current"]["id"], "echoes")
             action("unlock_magic", {"node_id": "divination.read_omens"}, "study")
             action("practice_magic", {"node_id": "divination.read_omens"}, "practice")
-            action("train_combat", {"attribute": "strength", "stamina": 10}, "train")
             gear = action("buy_starter_gear", {"kind":"sword"}, "buy")
             action("equip", {"gear_id":gear}, "equip")
             self.assertTrue(view()["current"]["ready"])
-            action("advance_story", {"chapter_id":"steel"}, "steel")
-            self.assertTrue(view()["current"]["ready"])
             action("advance_story", {"chapter_id":"echoes"}, "echoes")
-            step = min(map_projection(game.world, game.world.actors["hero"])["steps"],
-                       key=lambda s: s["minutes"])
-            trip = action("explore_hex", {"x": step["x"], "y": step["y"]}, "journey")
-            self.assertFalse(view()["current"]["ready"])
-            game.advance(trip["minutes"])
-            self.assertTrue(view()["current"]["ready"])
-            action("advance_story", {"chapter_id":"road"}, "road")
             result = action("advance_story", {"chapter_id":"oath"}, "oath")
             self.assertTrue(result["finished"])
             self.assertEqual(view()["status"], "complete")
-            self.assertEqual(len(view()["journal"]), len(CHAPTERS))
+            self.assertEqual(view()["available_count"], 0)
+            self.assertEqual(len(view()["journal"]), len(VILLAGE_CHAPTERS))
             events = len(game.world.events)
             self.assertEqual(action("advance_story", {"chapter_id":"oath"}, "oath"), result)
             self.assertEqual(len(game.world.events), events)
@@ -75,6 +86,7 @@ class StoryTests(unittest.TestCase):
             game.create("Wayfarer", "human")
             doc = json.loads(path.read_text())
             doc.pop("story_enabled")
+            doc["start_city"] = "crownreach"
             doc["lineage"] = "dwarf"
             path.write_text(json.dumps(doc))
             game = GameSession(path)
@@ -82,6 +94,7 @@ class StoryTests(unittest.TestCase):
             self.assertEqual(game.snapshot()["player"]["story"]["status"], "available")
             game.action("begin_story", {}, "begin")
             self.assertEqual(GameSession(path).snapshot()["player"]["story"]["status"], "active")
+            self.assertEqual(game.world.state.stories["hero"]["version"], STORY_ID)
 
     def test_multiplayer_projection_and_checkpoint_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -90,6 +103,8 @@ class StoryTests(unittest.TestCase):
             try:
                 a = game.register("alice", "secure test password", "Alice")
                 b = game.register("bobby", "secure test password", "Bobby")
+                self.assertEqual(game.world.actors[a].wilderness_hex, (18,22))
+                self.assertEqual(game.snapshot(a)["player"]["story"]["available_count"], 1)
                 with self.assertRaises(ActionError):
                     game.action(a, "choose_lineage", {"lineage":"orc"}, "no-orc")
                 game.action(a, "choose_lineage", {"lineage":"elf"}, "elf")
@@ -129,8 +144,53 @@ class StoryTests(unittest.TestCase):
                 before = game.snapshot(actor_id)["player"]
                 self.assertEqual(before["lineage"], "orc")
                 self.assertEqual(before["story"]["status"], "available")
+                self.assertEqual(before["story"]["available_count"], 1)
                 game.action(actor_id, "begin_story", {}, "begin")
                 self.assertEqual(game.snapshot(actor_id)["player"]["lineage"], "orc")
+            finally:
+                game.close()
+
+    def test_http_registration_starts_in_alderwick(self):
+        from test_multiplayer_auth import serve
+        with tempfile.TemporaryDirectory() as tmp:
+            game = MultiplayerGame(Path(tmp)/"register.sqlite", require_invites=False,
+                                   dev_fast_forward=True, npc_enabled=False)
+            try:
+                with serve(game) as port:
+                    status, reply, headers = api(port, "POST", "/api/auth/register", {
+                        "username":"newwalker", "password":"secure test password",
+                        "display_name":"New Walker"})
+                    self.assertEqual(status, 200)
+                    self.assertEqual(reply["state"]["world_map"]["position"], [18,22])
+                    self.assertTrue(reply["state"]["world_map"]["in_wilderness"])
+                    self.assertEqual(reply["state"]["player"]["story"]["available_count"], 1)
+                    cookie = headers["Set-Cookie"].split(";",1)[0]
+                    csrf = reply["csrf"]
+                    for name, params in (("choose_lineage", {"lineage":"elf"}),
+                                         ("allocate_combat_stats", {"stats":STARTING_STATS})):
+                        status, reply, _ = api(port, "POST", "/api/action",
+                            {"action":name, "params":params, "id":name},
+                            {"Cookie":cookie, "X-CSRF-Token":csrf})
+                        self.assertEqual(status, 200)
+            finally:
+                game.close()
+
+    def test_village_join_replays_without_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "village.sqlite"
+            game = MultiplayerGame(path, require_invites=False, dev_fast_forward=True, npc_enabled=False)
+            try:
+                actor = game.register("walker", "secure test password", "Walker")
+                game.action(actor, "allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
+                game.action(actor, "advance_story", {"chapter_id":"letter"}, "letter")
+                before = game.snapshot(actor)["player"]["story"]
+            finally:
+                game.close()
+            game = MultiplayerGame(path, require_invites=False, dev_fast_forward=True, npc_enabled=False)
+            try:
+                self.assertEqual(game.world.actors[actor].wilderness_hex, (18,22))
+                self.assertEqual(game.snapshot(actor)["player"]["story"], before)
+                self.assertEqual(game.world.state.stories[actor]["version"], VILLAGE_STORY_ID)
             finally:
                 game.close()
 
@@ -163,6 +223,8 @@ class StoryTests(unittest.TestCase):
                     status, reply, _ = api(port,"POST","/api/story-preview/reset",{"lineage":"elf"})
                     self.assertEqual(status,200)
                     self.assertEqual(reply["state"]["player"]["lineage"],"elf")
+                    self.assertEqual(reply["state"]["world_map"]["position"], [18,22])
+                    self.assertEqual(reply["state"]["player"]["story"]["available_count"], 1)
                     self.assertEqual(reply["state"]["player"]["story"]["completed"],0)
                     self.assertEqual(reply["state"]["player"]["gold"],240)
                     self.assertEqual(api(port,"POST","/api/story-preview/reset",{"lineage":"orc"})[0],400)

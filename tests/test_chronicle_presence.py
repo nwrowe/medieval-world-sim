@@ -1,5 +1,5 @@
 """Chronicle audit, legacy save migration and live public city visibility."""
-from realm_fixtures import chart_multiplayer, GOLDMEADOW
+from realm_fixtures import chart_multiplayer, GOLDMEADOW, CapitalStartFixture
 from medieval_world_sim.catalog import CAPITAL, CITIES
 
 from datetime import datetime
@@ -28,7 +28,7 @@ def finish_trip(game, principal, actor_id, receipt_prefix):
 
 
 
-class ChronicleAuditTests(unittest.TestCase):
+class ChronicleAuditTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.db = Path(self.folder.name) / "multi.sqlite"
@@ -44,10 +44,11 @@ class ChronicleAuditTests(unittest.TestCase):
         self.game.close()
         self.folder.cleanup()
 
-    def test_new_players_spawn_crownreach_old_player_spawns_unchanged(self):
+    def test_legacy_capital_spawns_replay_without_relocation(self):
         for actor_id in (self.a, self.b, self.c):
             self.assertEqual(self.game.snapshot(actor_id)["player"]["city"],
                              "crownreach")
+            self.assertIsNone(self.game.world.actors[actor_id].wilderness_hex)
         chart_multiplayer(self.game, self.b)
         self.game.action(self.b, "travel",
                          {"destination": GOLDMEADOW}, "leave")

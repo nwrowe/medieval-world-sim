@@ -1,4 +1,5 @@
 """Combat stamina is paid once per offensive fight; defensive reactions are free."""
+from realm_fixtures import CapitalStartFixture
 import json
 from pathlib import Path
 import tempfile
@@ -11,7 +12,7 @@ from medieval_world_sim.core.engine import WorldEngine
 from medieval_world_sim.core.entities import Actor
 
 
-class WeaponStaminaTests(unittest.TestCase):
+class WeaponStaminaTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         rolls = patch("medieval_world_sim.systems.combat.CombatSystem._duel_rolls",
                       return_value=(50, 50, 100))

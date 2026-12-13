@@ -1,4 +1,5 @@
 """Training Hall, graduated merits, wear interval and stamina economy regressions."""
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 import json
 import tempfile
@@ -11,7 +12,7 @@ from medieval_world_sim.systems.curriculum import DAYS, SCHOOLS
 from medieval_world_sim.web.session import GameSession, SaveError
 
 
-class CurriculumWebTests(unittest.TestCase):
+class CurriculumWebTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "world.json"

@@ -85,3 +85,17 @@ def chart_multiplayer(game, *actor_ids):
 def scout_session(game, destination):
     scout_to(game.world, "hero", destination, game.action,
              lambda minutes, request_id: game.advance(minutes))
+
+
+class CapitalStartFixture:
+    """City-service tests explicitly use the replayable pre-village spawn.
+
+    These tests begin at a capital service, not at the tutorial. Patch only
+    the spawn selection for the duration of the test, including its setup;
+    production registration and the dedicated story tests use Alderwick.
+    """
+    def run(self, result=None):
+        from unittest.mock import patch
+        with patch("medieval_world_sim.web.session.START_CITY", CAPITAL), \
+             patch("medieval_world_sim.web.accounts.START_CITY", CAPITAL):
+            return super().run(result)

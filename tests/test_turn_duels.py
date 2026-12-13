@@ -1,5 +1,5 @@
 """Turn-based encounters, spells, loot, hospitalization and save replay."""
-from realm_fixtures import GREENHOLLOW, GOLDMEADOW
+from realm_fixtures import GREENHOLLOW, GOLDMEADOW, CapitalStartFixture
 
 from pathlib import Path
 import tempfile
@@ -12,7 +12,7 @@ from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.session import GameSession
 
 
-class DuelWebTests(unittest.TestCase):
+class DuelWebTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         rolls = patch("medieval_world_sim.systems.combat.CombatSystem._duel_rolls",
                       return_value=(50, 50, 100))

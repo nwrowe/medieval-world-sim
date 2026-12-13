@@ -1,4 +1,5 @@
 """Phase 3 durability tests: receipts, escrow, reconciliation and SQL rollback."""
+from realm_fixtures import CapitalStartFixture
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,7 +11,7 @@ from medieval_world_sim.web import ledger
 from medieval_world_sim.web.multiplayer import MultiplayerGame
 
 
-class DurableLedgerTests(TestCase):
+class DurableLedgerTests(CapitalStartFixture, TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()
         self.path = Path(self.temp.name) / "durable.sqlite3"

@@ -1,4 +1,5 @@
 """Action patches are opt-in, actor-bound, and equivalent to full projections."""
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -11,7 +12,7 @@ from medieval_world_sim.web.live_delta import activity_delta, apply_activity_del
 from medieval_world_sim.core.entities import WorldEvent
 
 
-class StateDeltaTests(TestCase):
+class StateDeltaTests(CapitalStartFixture, TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()
         self.game = MultiplayerGame(Path(self.temp.name) / "world.sqlite3",

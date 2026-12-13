@@ -1,4 +1,5 @@
 """Adversarial regressions for Phase 1 local multiplayer safety boundaries."""
+from realm_fixtures import CapitalStartFixture
 import hashlib
 import hmac
 import json
@@ -107,7 +108,7 @@ class EnrollmentAbuseTests(unittest.TestCase):
             self.assertEqual(status, 400)
 
 
-class ClockAndRandomnessTests(unittest.TestCase):
+class ClockAndRandomnessTests(CapitalStartFixture, unittest.TestCase):
     def test_trusted_clock_rejects_forged_advance_and_replays(self):
         with tempfile.TemporaryDirectory() as folder:
             db = Path(folder) / "clock.sqlite3"

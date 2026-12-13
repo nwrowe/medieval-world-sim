@@ -1,4 +1,5 @@
 """Phase 9C.3 road battles: shared defense, terminal losses, and durability."""
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -22,7 +23,7 @@ def reserved_trip(w, actor):
     raise AssertionError("No ambush in upcoming departures")
 
 
-class CaravanRaidTests(unittest.TestCase):
+class CaravanRaidTests(CapitalStartFixture, unittest.TestCase):
     def world(self, *ids):
         return WorldEngine([Actor(a, "human") for a in ids])
 

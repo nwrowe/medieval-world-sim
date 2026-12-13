@@ -1,5 +1,5 @@
 """Phase 3 checkpoint recovery: strict JSON, tail replay, escrow and failure atomicity."""
-from realm_fixtures import chart_multiplayer, GOLDMEADOW
+from realm_fixtures import chart_multiplayer, GOLDMEADOW, CapitalStartFixture
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,7 +11,7 @@ from medieval_world_sim.web import checkpoint, ledger
 from medieval_world_sim.web.multiplayer import MultiplayerGame
 
 
-class DurableCheckpointTests(TestCase):
+class DurableCheckpointTests(CapitalStartFixture, TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()
         self.path = Path(self.temp.name) / "checkpoint.sqlite3"

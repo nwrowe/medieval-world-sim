@@ -1,4 +1,5 @@
 """Regional businesses, role skills, proprietor shifts and horse training."""
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -14,7 +15,7 @@ from medieval_world_sim.web.multiplayer import MultiplayerGame
 from medieval_world_sim.web import checkpoint, ledger
 
 
-class CompanyPhase3Tests(TestCase):
+class CompanyPhase3Tests(CapitalStartFixture, TestCase):
     def world(self, industry="forge", city=CAPITAL):
         w = WorldEngine([Actor(actor, "human", city=city, gold=600)
                          for actor in ("owner","worker","client","other")])

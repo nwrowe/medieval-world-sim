@@ -14,7 +14,8 @@ import time
 from ..core.commands import MULTIPLAYER_ACTIONS
 from ..catalog import GEOGRAPHY_FINGERPRINT
 from ..content.catalog import PREVIOUS_GEOGRAPHY_FINGERPRINTS
-from .session import ADVANCE_LIMIT, START_CITY
+from .session import ADVANCE_LIMIT
+from .spawn import START_LOCATIONS
 from . import ledger, checkpoint, npc_runtime
 
 if TYPE_CHECKING:
@@ -319,7 +320,7 @@ def load_world(game: MultiplayerGame) -> None:
             if account is None:
                 raise ValueError("Registered actor has no account")
             city = params.get("city")
-            if city != START_CITY:
+            if city not in START_LOCATIONS:
                 raise ValueError("Invalid registered starting city")
             if set(params) not in ({"city", "lineage"}, {"city", "lineage", "story"}) or ("story" in params and params["story"] is not True):
                 raise ValueError("Unsupported registration journal format")

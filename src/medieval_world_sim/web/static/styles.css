@@ -1897,3 +1897,8 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
 .quest-objective {display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px;border:1px solid var(--line, #796b58);border-radius:8px}
 .quest-objective>div {flex:1;min-width:160px}
 .quest-objective small {display:block;margin-top:4px}
+
+/* Sidebar quest count stays visible in either theme and on mobile. */
+.quest-nav-count {margin-left:auto; min-width:20px; padding:2px 5px; border-radius:10px;
+  background:#d5aa5b; color:#34230f; font-size:11px; font-weight:750; line-height:1.25; text-align:center;}
+.quest-nav-count[hidden] {display:none;}

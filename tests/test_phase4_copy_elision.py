@@ -1,4 +1,5 @@
 """Phase 4 rollback ownership: one world snapshot, unchanged atomic guarantees."""
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -10,7 +11,7 @@ from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.multiplayer import MultiplayerGame
 
 
-class TransactionCopyElisionTests(TestCase):
+class TransactionCopyElisionTests(CapitalStartFixture, TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()
         self.game = MultiplayerGame(Path(self.temp.name) / "world.sqlite3",

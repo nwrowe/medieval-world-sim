@@ -1004,7 +1004,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<div class="entry-seal">✦</div><div class="eyebrow">Step 4 of 4 · Your story begins</div>' +
       '<h1>Welcome to Oathmere</h1>' +
       '<p>Long ago, a star fell from the heavens. Magic stirred across the land, and survivors swore an oath to rebuild.</p>' +
-      '<p>You arrive at Crownreach with a handful of coins and no reputation. The star on its banners is a reminder of promises made long before you were born.</p>' +
+      (state.wilderness?.village?.id === 'site-035' ? '<p>You arrive in Alderwick, a small woodland village, with a handful of coins and no reputation. The star on its signs is a reminder of promises made long before you were born.</p>' : '<p>You begin your journey with a handful of coins and no reputation. The star is a reminder of promises made long before you were born.</p>') +
       '<p>What you become is yours to decide. Every legacy begins with an oath.</p>' +
       button("Enter Oathmere", 'data-ui="enter-oathmere"', "full gold") +
       '</div></div>';
@@ -1360,13 +1360,17 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function navButton(entry, className = "") {
     const locked = combatNavigationLocked();
+    const count = entry.id === "cityhall" ? state.player.story?.available_count || 0 : 0;
     return '<button type="button" class="nav-button ' + className +
       (tab === entry.id ? ' active' : '') +
       (locked ? ' combat-nav-locked' : '') +
       '" data-tab="' + esc(entry.id) + '"' + disabled(locked) +
       ' aria-current="' + (tab === entry.id ? 'page' : 'false') + '">' +
       '<span class="nav-icon" aria-hidden="true">' + navGlyph(entry) + '</span>' +
-      '<span>' + esc(entry.title) + '</span></button>';
+      '<span>' + esc(entry.title) + '</span>' +
+      (entry.id === "cityhall" ? '<span class="quest-nav-count" data-quest-count' +
+        (count ? '' : ' hidden') + ' aria-label="' + count + ' available quests">' + count + '</span>' : '') +
+      '</button>';
   }
   function renderCaravanContracts() {
     const c = state.world_map?.escort;
@@ -2130,6 +2134,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function refreshLiveSurfaces() {
     if (!state || !state.started) return;
+    const questCount = state.player.story?.available_count || 0;
+    for (const badge of root.querySelectorAll("[data-quest-count]")) {
+      badge.hidden = !questCount;
+      if (badge.textContent !== String(questCount)) {
+        badge.textContent = questCount;
+        badge.setAttribute("aria-label", questCount + " available quests");
+      }
+    }
     observeDefensiveHits();
     observeRaceCompletion();
     refreshCaravanNotices();

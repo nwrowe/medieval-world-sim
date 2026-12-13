@@ -1,5 +1,5 @@
 """Small authoritative quest state; no history scans, assets, XP or repeatable rewards."""
-from ..content.story import CHAPTERS, OBJECTIVE_TARGETS, STORY_ID
+from ..content.story import STORY_CHAPTERS, STORY_TARGETS, STORY_ID, VILLAGE_STORY_ID
 from ..errors import ActionError
 
 
@@ -7,15 +7,15 @@ class StorySystem:
     def __init__(self, world):
         self.world = world
 
-    def enroll(self, actor_id):
+    def enroll(self, actor_id, version=STORY_ID):
         """Registration/replay setup: no event to shift existing audit IDs."""
         if actor_id not in self.world.state.stories:
             actor = self.world._actor(actor_id)
             if actor.kind != "human":
                 raise ActionError("Only adventurers can begin the story")
             self.world.state.stories[actor_id] = {
-                "version": STORY_ID, "chapter": 0,
-                "progress": {key: 0 for key in OBJECTIVE_TARGETS},
+                "version": version, "chapter": 0,
+                "progress": {key: 0 for key in STORY_TARGETS[version]},
             }
 
     def begin(self, actor_id):
@@ -38,7 +38,7 @@ class StorySystem:
                         "magic_practiced", "arrived", "hex_arrived"):
             return
         story = self.world.state.stories.get(data.get("actor_id"))
-        if not story or story["chapter"] >= len(CHAPTERS):
+        if not story or story["chapter"] >= len(STORY_CHAPTERS[story["version"]]):
             return
         if kind == "combat_trained":
             key, gained = "training", data["stamina"]
@@ -51,31 +51,40 @@ class StorySystem:
         elif kind == "magic_practiced":
             key, gained = "practice", 1
         else:
-            key, gained = "journey", 1
+            if story["version"] == VILLAGE_STORY_ID:
+                capital = self.world.geography_settlements["crownreach"]
+                if not ((kind == "arrived" and data["city"] == "crownreach")
+                        or (kind == "hex_arrived" and (data["x"], data["y"]) == (capital.x, capital.y))):
+                    return
+                key, gained = "city_arrival", 1
+            else:
+                key, gained = "journey", 1
         progress = story["progress"]
-        progress[key] = min(OBJECTIVE_TARGETS[key], progress[key] + gained)
+        progress[key] = min(STORY_TARGETS[story["version"]][key], progress[key] + gained)
 
     def advance(self, actor_id, chapter_id):
         story = self.world.state.stories.get(actor_id)
-        if not story or story["chapter"] >= len(CHAPTERS):
+        if not story or story["chapter"] >= len(STORY_CHAPTERS[story["version"]]):
             raise ActionError("No active story chapter")
-        chapter = CHAPTERS[story["chapter"]]
+        chapters = STORY_CHAPTERS[story["version"]]
+        chapter = chapters[story["chapter"]]
         if chapter_id != chapter.id:
             raise ActionError("That chapter is not your current quest")
         if any(story["progress"][o.key] < o.target for o in chapter.objectives):
             raise ActionError("Complete the chapter objectives first")
         story["chapter"] += 1
         self.world._emit("story_chapter_completed", actor_id, chapter.id, chapter.title)
-        return {"completed": chapter.id, "finished": story["chapter"] == len(CHAPTERS)}
+        return {"completed": chapter.id, "finished": story["chapter"] == len(chapters)}
 
     def view(self, actor_id):
         story = self.world.state.stories.get(actor_id)
         if story is None:
-            return {"status": "available", "title": "The Fallen Star", "total": len(CHAPTERS)}
+            return {"status": "available", "title": "The Fallen Star", "total": len(STORY_CHAPTERS[STORY_ID]), "available_count": 1}
+        chapters = STORY_CHAPTERS[story["version"]]
         index = story["chapter"]
-        current = CHAPTERS[index] if index < len(CHAPTERS) else None
+        current = chapters[index] if index < len(chapters) else None
         return {"status": "active" if current else "complete",
-                "title": "The Fallen Star", "completed": index, "total": len(CHAPTERS),
+                "title": "The Fallen Star", "completed": index, "total": len(chapters), "available_count": int(current is not None),
                 "current": None if current is None else {
                     "id": current.id, "title": current.title, "text": current.text,
                     "conclusion": current.conclusion, "button": current.button,
@@ -85,18 +94,18 @@ class StorySystem:
                     "ready": all(story["progress"][o.key] >= o.target for o in current.objectives),
                 },
                 "journal": [{"title": ch.title, "conclusion": ch.conclusion,
-                             "lore_title": ch.lore_title, "lore": ch.lore} for ch in CHAPTERS[:index]]}
+                             "lore_title": ch.lore_title, "lore": ch.lore} for ch in chapters[:index]]}
 
     def assert_valid(self):
         for actor_id, story in self.world.state.stories.items():
             if (actor_id not in self.world.actors or self.world.actors[actor_id].kind != "human"
                     or type(story) is not dict or set(story) != {"version", "chapter", "progress"}
-                    or story["version"] != STORY_ID or type(story["chapter"]) is not int
-                    or not 0 <= story["chapter"] <= len(CHAPTERS)
+                    or story["version"] not in STORY_CHAPTERS or type(story["chapter"]) is not int
+                    or not 0 <= story["chapter"] <= len(STORY_CHAPTERS[story["version"]])
                     or type(story["progress"]) is not dict
-                    or set(story["progress"]) != set(OBJECTIVE_TARGETS)
-                    or any(type(v) is not int or not 0 <= v <= OBJECTIVE_TARGETS[k]
+                    or set(story["progress"]) != set(STORY_TARGETS[story["version"]])
+                    or any(type(v) is not int or not 0 <= v <= STORY_TARGETS[story["version"]][k]
                            for k, v in story["progress"].items())
                     or any(story["progress"][o.key] < o.target
-                           for ch in CHAPTERS[:story["chapter"]] for o in ch.objectives)):
+                           for ch in STORY_CHAPTERS[story["version"]][:story["chapter"]] for o in ch.objectives)):
                 raise AssertionError("Invalid story progression")

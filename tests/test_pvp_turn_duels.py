@@ -4,7 +4,7 @@ Human defenders react server-side, without needing an online request or an
 offensive turn. This module explicitly checks outcome limits, permissions,
 replay, obsolete-command rejection, and conserved gold.
 """
-from realm_fixtures import chart_multiplayer, GOLDMEADOW
+from realm_fixtures import chart_multiplayer, GOLDMEADOW, CapitalStartFixture
 
 import json
 from pathlib import Path
@@ -18,7 +18,7 @@ from medieval_world_sim.web.multiplayer import MultiplayerGame
 PASSWORD = "correct horse battery staple"
 
 
-class MultiplayerDuelTests(unittest.TestCase):
+class MultiplayerDuelTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         rolls = patch("medieval_world_sim.systems.combat.CombatSystem._duel_rolls",
                       return_value=(50, 50, 100))

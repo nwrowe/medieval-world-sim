@@ -1,4 +1,5 @@
 """Phase 4: account scoped small SSE packets and exact projection parity."""
+from realm_fixtures import CapitalStartFixture
 import json
 import tempfile
 import unittest
@@ -9,7 +10,7 @@ from medieval_world_sim.web.multiplayer import MultiplayerGame
 from medieval_world_sim.web.projection import world_snapshot
 
 
-class NarrowActivityTests(unittest.TestCase):
+class NarrowActivityTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.game = MultiplayerGame(Path(self.temp.name) / "narrow.db",

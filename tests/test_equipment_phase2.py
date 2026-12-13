@@ -1,4 +1,5 @@
 """Phase II equipment, regional services and action replay."""
+from realm_fixtures import CapitalStartFixture
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,7 +17,7 @@ from medieval_world_sim.web.projection import world_snapshot
 from medieval_world_sim.web.session import GameSession, PLAYER_ID
 
 
-class EquipmentPhase2Tests(TestCase):
+class EquipmentPhase2Tests(CapitalStartFixture, TestCase):
     def world(self):
         return WorldEngine([Actor("hero", "human", gold=1000),
                             Actor("worker", "human", gold=100),

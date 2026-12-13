@@ -1,4 +1,5 @@
 """Combat escape rolls, presence and interface regressions."""
+from realm_fixtures import CapitalStartFixture
 import json
 from pathlib import Path
 import tempfile
@@ -15,7 +16,7 @@ from test_web_client import api
 PASSWORD = "correct horse battery staple"
 
 
-class EscapesAndPresence(unittest.TestCase):
+class EscapesAndPresence(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         rolls = patch("medieval_world_sim.systems.combat.CombatSystem._duel_rolls",
                       return_value=(50, 50, 100))
@@ -153,7 +154,7 @@ class EscapesAndPresence(unittest.TestCase):
         self.assertEqual(self.game.social_snapshot(self.bob)["player_status"]["hp"], 0)
 
 
-class LegacyFleeReplay(unittest.TestCase):
+class LegacyFleeReplay(CapitalStartFixture, unittest.TestCase):
     def test_solo_coin_flip_is_recorded_and_replayed(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "single.json"

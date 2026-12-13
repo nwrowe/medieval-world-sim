@@ -1,5 +1,5 @@
 """Web-client contract: real authorized engine actions, JSON saves and local HTTP."""
-from realm_fixtures import scout_session, GOLDMEADOW
+from realm_fixtures import scout_session, GOLDMEADOW, CapitalStartFixture
 
 from contextlib import contextmanager
 import http.client
@@ -140,7 +140,7 @@ class BrowserEntrypointTests(unittest.TestCase):
         self.assertNotIn("renderHealer", source)
 
 
-class WebSessionTests(unittest.TestCase):
+class WebSessionTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.save = Path(self.temp.name) / "world.json"
@@ -319,7 +319,9 @@ class WebHTTPTests(unittest.TestCase):
             status, data, _ = api(port, "POST", "/api/new", {"name": "Carin Moss"})
             self.assertEqual(status, 200)
             self.assertEqual(data["state"]["name"], "Carin Moss")
-            self.assertEqual(data["state"]["player"]["city"], "crownreach")
+            self.assertEqual(data["state"]["world_map"]["position"], [18, 22])
+            self.assertTrue(data["state"]["world_map"]["in_wilderness"])
+            self.assertEqual(data["state"]["player"]["story"]["available_count"], 1)
             scout_session(self.game, GOLDMEADOW)
             status, data, _ = api(port, "POST", "/api/action",
                                   {"action": "travel",

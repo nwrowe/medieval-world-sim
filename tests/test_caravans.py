@@ -1,4 +1,5 @@
 """Autonomous caravan traffic shares the authoritative game clock and fog."""
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 import tempfile
 import unittest
@@ -13,7 +14,7 @@ from medieval_world_sim.web.live_delta import activity_delta, apply_activity_del
 from medieval_world_sim.worldgen.hexgrid import hex_distance
 
 
-class CaravanNetworkTests(unittest.TestCase):
+class CaravanNetworkTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         self.world = WorldEngine([Actor("hero", "human"), Actor("remote", "human",
             city=next(city for city in CITIES if city != CAPITAL))])

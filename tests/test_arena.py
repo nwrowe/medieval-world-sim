@@ -1,4 +1,5 @@
 """Arena progression, real combat checkpoints, privacy, escrow and durable replay."""
+from realm_fixtures import CapitalStartFixture
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest import TestCase
@@ -14,7 +15,7 @@ from medieval_world_sim.web.projection import last_duel_projection
 from medieval_world_sim.web.chronicle import _friendly_event
 
 
-class ArenaTests(TestCase):
+class ArenaTests(CapitalStartFixture, TestCase):
     def setUp(self):
         self.w = WorldEngine([Actor("hero","human"),Actor("peer","human")], modern_combat=True)
 

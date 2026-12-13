@@ -29,11 +29,14 @@ from ..errors import ActionError
 # Presentation helpers remain available at their established import locations.
 from .chronicle import event_category, _friendly_event, TRADE_EVENTS, COMBAT_EVENTS
 from .projection import world_snapshot
+from .spawn import START_VILLAGE, START_LOCATIONS, spawn_at_village
+from ..content.story import VILLAGE_STORY_ID, STORY_ID
 
 SAVE_VERSION = 5
 PLAYER_ID = "hero"
 INITIAL_GOLD = 240
-START_CITY = CAPITAL
+# Historical save/join field name; the current spawn is a village site.
+START_CITY = START_VILLAGE
 MAX_RECORDS = 20000
 ADVANCE_LIMIT = 1440
 # Browser permissions are defined in the central command registry.
@@ -101,7 +104,8 @@ class GameSession:
         rng = random.Random(self.seed)
         names = list(NPC_NAMES)
         rng.shuffle(names)
-        hero = Actor(PLAYER_ID, "human", city=self.start_city, gold=INITIAL_GOLD)
+        anchor = CAPITAL if self.start_city == START_VILLAGE else self.start_city
+        hero = Actor(PLAYER_ID, "human", city=anchor, gold=INITIAL_GOLD)
         if self.lineage is not None:
             select_lineage(hero, self.lineage)
         actors = [hero]
@@ -112,8 +116,11 @@ class GameSession:
                 actors.append(Actor(npc_id, "npc", city=city, gold=rng.randint(50, 250)))
                 self.npc_names[npc_id] = names.pop() if names else f"Wayfarer {len(self.npc_names) + 1}"
         world = WorldEngine(actors, seed=self.seed)
+        if self.start_city == START_VILLAGE:
+            spawn_at_village(world, hero)
         if self.story_enabled:
-            world.story_system.enroll(PLAYER_ID)
+            version = VILLAGE_STORY_ID if self.start_city == START_VILLAGE else STORY_ID
+            world.story_system.enroll(PLAYER_ID, version)
         return world
 
     def create(self, name: str, lineage: str = "human") -> None:
@@ -200,8 +207,8 @@ class GameSession:
                 raise ValueError("Save journal exceeds prototype limits")
             self.seed = data["seed"]
             self.start_city = data.get("start_city")
-            if self.start_city != START_CITY:
-                raise ValueError("Unknown baseline starting city")
+            if self.start_city not in START_LOCATIONS:
+                raise ValueError("Unknown baseline starting location")
             self.story_enabled = data.get("story_enabled", False)
             if type(self.story_enabled) is not bool:
                 raise ValueError("Invalid story enrollment flag")

@@ -1,4 +1,5 @@
 """9C.2: physical rendezvous, escrow, offline escort travel and slot limits."""
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,7 +13,7 @@ from medieval_world_sim.web.multiplayer import MultiplayerGame
 from medieval_world_sim.web import checkpoint, ledger
 
 
-class EscortTests(unittest.TestCase):
+class EscortTests(CapitalStartFixture, unittest.TestCase):
     def world(self, count=1):
         return WorldEngine([Actor("hero" if i == 0 else f"peer{i}", "human")
                             for i in range(count)])

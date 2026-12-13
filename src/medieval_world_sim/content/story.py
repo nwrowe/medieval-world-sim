@@ -75,4 +75,46 @@ CHAPTERS = (
             "An old tradition holds that survivors of the Fall gathered by a lake and pledged "
             "to rebuild the realm. Its location, the exact words, and even the participants are disputed."),
 )
-OBJECTIVE_TARGETS = {o.key: o.target for chapter in CHAPTERS for o in chapter.objectives}
+
+# The original chapter ordering is part of the saved action journal contract.
+# New characters receive the village-first edition; older saves replay v1.
+VILLAGE_STORY_ID = "fallen_star_v2"
+VILLAGE_CHAPTERS = (
+    Chapter("letter", "A Stranger in Alderwick",
+            "You arrive in Alderwick, a small woodland village. A weathered waykeeper "
+            "named Mara Venn welcomes you beneath a wooden sign bearing a four-pointed star. "
+            "‘Long before this village stood, a star fell from the heavens. They say the land "
+            "changed that night. Whatever brought you here, you have a chance to make a life of your own.’",
+            (), "Mara gives you a letter and points towards the village training yard.",
+            "Accept the letter", CHAPTERS[0].lore_title, CHAPTERS[0].lore),
+    Chapter("steel", "Steel and Resolve",
+            "Before setting out, Mara suggests visiting Alderwick's Training Yard. "
+            "Practice with whichever combat attribute you prefer. A little preparation "
+            "can mean the difference between a safe journey and a long stay in an infirmary.",
+            (Objective("training", "Spend stamina training any combat attribute", 10, "training-yard"),),
+            "Mara unfolds a map. ‘Follow this route southwest to Crownreach. "
+            "You'll find armorers, scholars, and opportunities beyond our little village.’",
+            "Continue", CHAPTERS[1].lore_title, CHAPTERS[1].lore),
+    Chapter("road", "The Road to Crownreach",
+            "Your first journey lies ahead. Crownreach is marked on the map along with "
+            "the route Mara has shared. Open the World Map, select Crownreach, and travel "
+            "there. You may explore other places along the way.",
+            (Objective("city_arrival", "Arrive in Crownreach", 1, "world"),),
+            "You reach the gates of Crownreach. Its banners bear the same star you saw "
+            "in Alderwick. The city is yours to discover.",
+            "Continue", CHAPTERS[3].lore_title, CHAPTERS[3].lore),
+    Chapter("echoes", "Echoes of the Fallen Star",
+            "Explore Crownreach's services. Visit the Armory for a weapon and equip it "
+            "from your Equipment page. Then try your hand at magic. The oldest records "
+            "describe the night the sky burned and the first people who could move power "
+            "with thought alone. Mastery will come with time.",
+            (Objective("weapon", "Equip a weapon from your Equipment page", 1, "equipment"),
+             *CHAPTERS[2].objectives),
+            "The experience leaves you with more questions than answers. You have learned "
+            "the basics of life in Oathmere, but there is far more to discover.",
+            "Continue", CHAPTERS[2].lore_title, CHAPTERS[2].lore),
+    CHAPTERS[4],
+)
+STORY_CHAPTERS = {STORY_ID: CHAPTERS, VILLAGE_STORY_ID: VILLAGE_CHAPTERS}
+STORY_TARGETS = {version: {o.key: o.target for chapter in chapters for o in chapter.objectives}
+                 for version, chapters in STORY_CHAPTERS.items()}

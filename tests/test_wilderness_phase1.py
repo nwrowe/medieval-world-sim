@@ -1,4 +1,5 @@
 """Terrain-grounded wilderness gathering, persistent site decisions and replay."""
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 import tempfile
 import unittest
@@ -230,7 +231,7 @@ class WildernessEngineTests(unittest.TestCase):
         self.assertEqual(clone.site_attempts, w.state.site_attempts)
 
 
-class WildernessPersistenceTests(unittest.TestCase):
+class WildernessPersistenceTests(CapitalStartFixture, unittest.TestCase):
     def test_old_crypt_investigation_replays_after_village_relocation(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "single.json"

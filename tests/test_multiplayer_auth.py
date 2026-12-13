@@ -1,5 +1,5 @@
 """Authenticated local multi-account server and durable shared-world journal tests."""
-from realm_fixtures import chart_multiplayer, GOLDMEADOW
+from realm_fixtures import chart_multiplayer, GOLDMEADOW, CapitalStartFixture
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -43,7 +43,7 @@ def serve(game):
         thread.join(timeout=5)
 
 
-class MultiAccountPersistenceTests(unittest.TestCase):
+class MultiAccountPersistenceTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "accounts.sqlite3"
@@ -191,7 +191,7 @@ class MultiAccountPersistenceTests(unittest.TestCase):
         self.game.world.assert_invariants()
 
 
-class MultiAccountHTTPTests(unittest.TestCase):
+class MultiAccountHTTPTests(CapitalStartFixture, unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.game = MultiplayerGame(Path(self.temp.name) / "players.db", require_invites=False, dev_fast_forward=True)

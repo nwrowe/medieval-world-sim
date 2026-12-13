@@ -1,4 +1,5 @@
 """Full civilian economy: ownership, employment, crafting, escrow and restarts."""
+from realm_fixtures import CapitalStartFixture
 from pathlib import Path
 import tempfile
 import unittest
@@ -193,7 +194,7 @@ class CivilianEconomyEngineTests(unittest.TestCase):
         self.assertNotIn("company", str(other["market_sources"]))
 
 
-class CivilianEconomyPersistenceTests(unittest.TestCase):
+class CivilianEconomyPersistenceTests(CapitalStartFixture, unittest.TestCase):
     def test_single_player_owner_operated_company_survives_restart(self):
         with tempfile.TemporaryDirectory() as root:
             file = Path(root) / "game.json"

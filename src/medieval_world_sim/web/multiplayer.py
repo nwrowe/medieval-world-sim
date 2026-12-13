@@ -22,7 +22,7 @@ import sqlite3
 import threading
 import time
 
-from ..catalog import CITIES
+from ..catalog import CITIES, CAPITAL
 from ..core.exploration import reveal
 from ..core.engine import WorldEngine
 from ..core.transactions import history_memo
@@ -210,6 +210,11 @@ class MultiplayerGame:
                     lineage: str | None = None, *, story: bool = False):
         if actor_id in self.world.actors:
             raise ValueError("Duplicate player registration in world")
+        from .spawn import START_VILLAGE, spawn_at_village
+        from ..content.story import STORY_ID, VILLAGE_STORY_ID
+        village_start = city == START_VILLAGE
+        if village_start:
+            city = CAPITAL  # Anchor for existing wilderness/location systems.
         actor = Actor(actor_id, "human", city=city, gold=INITIAL_GOLD)
         if self.world.state.combat_attributes_v2:
             from ..content.combat_attributes import initialize_actor
@@ -222,8 +227,10 @@ class MultiplayerGame:
             select_lineage(actor, lineage)
         self.world.actors[actor_id] = actor
         self.world.state.initial_gold += INITIAL_GOLD
+        if village_start:
+            spawn_at_village(self.world, actor)
         if story:
-            self.world.story_system.enroll(actor_id)
+            self.world.story_system.enroll(actor_id, VILLAGE_STORY_ID if village_start else STORY_ID)
         self.world.assert_invariants()
 
     def _load_world(self):
