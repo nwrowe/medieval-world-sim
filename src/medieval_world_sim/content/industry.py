@@ -3,6 +3,7 @@
 Separate from geography to avoid importing the world generator recursively.
 """
 from dataclasses import dataclass
+from .items import ITEMS, PRODUCTS
 
 RAW_RESOURCES = (
     "iron_ore", "coal", "stone", "timber", "herbs", "grain", "hides", "vegetables", "meat",
@@ -13,7 +14,7 @@ EQUIPMENT = (
     "bow", "pickaxe",
 )
 CONSUMABLES = ("bread", "meal", "healing_potion", "mana_tonic")
-GOODS = frozenset(RAW_RESOURCES + PROCESSED_RESOURCES + CONSUMABLES)  # Stackable goods only
+GOODS = frozenset(ITEMS)  # All tradeable stackable goods; terrain IDs remain legacy-stable
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,9 @@ INDUSTRY_PRODUCTS["provisioner"]["bread"] = Recipe(
 INDUSTRY_PRODUCTS["bakery"]["meal"] = Recipe(
     {"bread": 1, "meat": 1, "vegetables": 1}, {"meal": 2})
 
+
+for industry, item, inputs, quantity, *_ in PRODUCTS:
+    INDUSTRY_PRODUCTS[industry][item] = Recipe(inputs, {item: quantity})
 
 def company_recipe(company):
     """An unselected legacy company continues using its original recipe."""

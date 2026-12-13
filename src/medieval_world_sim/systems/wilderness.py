@@ -13,6 +13,7 @@ import hmac
 from ..errors import ActionError
 from ..content.catalog import LEGACY_SUNKEN_CRYPT
 from ..content.encounters import site_name
+from ..content.items import FINDS
 
 MAX_HARVEST = 1
 INVESTIGATION_COOLDOWN = 30
@@ -46,6 +47,7 @@ class WildernessSystem:
         self.world = world
         self.replaying = False
         self.legacy_rules = False
+        self.legacy_item_finds = False
 
     def _here(self, actor_id):
         actor = self.world._actor(actor_id)
@@ -161,6 +163,19 @@ class WildernessSystem:
         quantity = (reward + int.from_bytes(digest[8:12], "big") % 2
                     if success and item and approach == "delve" else
                     reward if success and item else 0)
+        # A successful investigation may uncover a site-specific artifact or
+        # material instead of ordinary terrain resources. Higher-cost choices
+        # make distinctive finds more likely, but only yield a single item.
+        if success and not self.legacy_item_finds:
+            pool = FINDS.get(site.kind, ())
+            special_chance = {"survey": 35, "scavenge": 55, "delve": 75}[approach]
+            if pool and int.from_bytes(digest[12:16], "big") % 100 < special_chance:
+                pick = int.from_bytes(digest[16:24], "big") % sum(row[1] for row in pool)
+                for found, weight, *_ in pool:
+                    if pick < weight:
+                        item, quantity = found, 1
+                        break
+                    pick -= weight
         # The worst outcome is a small, nonlethal scrape; it does not initiate
         # an unavoidable duel or prevent a player from leaving the hex.
         damage = min(max(0, actor.hp - 1), max(1, site.danger // 3)) if (

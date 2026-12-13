@@ -29,14 +29,21 @@ export function createCharacterViews(ctx) {
     const carryRows = carried.map(([item, qty]) => {
       const consumable = (p.consumables || []).find(c => c.item === item);
       const track = consumable && p.cooldowns && p.cooldowns[consumable.channel];
-      const canUse = consumable && track &&
-        track.remaining_minutes + consumable.cooldown_minutes <= track.max_minutes &&
-        (consumable.channel === "food" ?
+      const effect = consumable?.effects;
+      const needed = effect ? (
+        (effect.health > 0 && p.hp < p.max_hp) ||
+        (effect.stamina > 0 && p.stamina < p.max_stamina) ||
+        (effect.hunger > 0 && p.hunger > 0) ||
+        (effect.mana > 0 && p.mana < p.max_mana)) :
+        consumable?.channel === "food" ?
           (p.hp < p.max_hp || p.stamina < p.max_stamina || p.hunger > 0) :
-          consumable.item === "mana_tonic" ? p.mana < p.max_mana :
-          p.hp < p.max_hp);
+          consumable?.item === "mana_tonic" ? p.mana < p.max_mana : p.hp < p.max_hp;
+      const canUse = consumable && track && atCity && p.hp > 0 && !p.defeated_until &&
+        track.remaining_minutes + consumable.cooldown_minutes <= track.max_minutes && needed;
+      const effects = effect ? Object.entries(effect).filter(([, n])=>n>0)
+        .map(([key,n]) => (key === "hunger" ? "−" : "+") + n + " " + key).join(" · ") : "";
       return '<div class="stash-row"><div><strong>' + esc(pretty(item)) +
-      '</strong><p>' + qty + ' carried</p></div>' +
+      '</strong><p>' + qty + ' carried' + (effects ? ' · ' + esc(effects) : '') + '</p></div>' +
       (consumable ? button("Use", 'data-ui="consume" data-item="' +
         esc(item) + '"' + disabled(!canUse || isBusy()), "s secondary") : '') +
       '<label class="sr" for="store-' + esc(item) + '">Quantity</label>' +

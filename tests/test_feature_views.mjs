@@ -140,7 +140,19 @@ assert.match(community.renderPeople(), /Restless Sentry/);
 state.wilderness.sites[0].encounter = null;
 assert.doesNotMatch(community.renderPeople(), /Restless Sentry/);
 delete state.wilderness;
-query = "";
+state.world_items = [{id:"old_coin",category:"Collectible",description:"Worn coin",source:"Investigate crypts",use:"Collect and trade",
+  lowest_buy:null,highest_sell:null,market_ask:{price:25,city:"crownreach"},market_value:12.5,market_sales:3,market_volume:4},
+  {id:"moonleaf",category:"Resource",market_value:null}];
+scope = "market"; query = "collectible";
+const catalogSearch = community.renderPeople();
+assert.match(catalogSearch,/old_coin/);
+assert.match(catalogSearch,/Investigate crypts/);
+assert.match(catalogSearch,/25g/);
+assert.match(catalogSearch,/12.5 g · 3 sale\(s\), 4 units/);
+assert.doesNotMatch(catalogSearch,/moonleaf/);
+query = "moonleaf";
+assert.match(community.renderPeople(),/No recorded market sales/);
+scope = "players"; query = ""; state.world_items = [];
 assert.match(community.renderTrade(), /Propose a trade/);
 assert.match(community.renderDuel(), /No active duel/);
 assert.equal(combatTimeRemaining(90000,0),"1:30");
@@ -634,6 +646,14 @@ assert.match(character.renderCharacter(), /immersive-character-crest/);
 assert.match(character.renderEquipment(), /equipment-filters/);
 assert.doesNotMatch(character.renderEquipment(), /Only carried equipment counts/);
 const previousState = state;
+state = {...state, player:{...state.player, mana:0, max_mana:10, hp:24, max_hp:24,
+  inventory:{moonleaf_tonic:1}, cooldowns:{potion:{remaining_minutes:0,max_minutes:1440}},
+  consumables:[{item:"moonleaf_tonic",channel:"potion",cooldown_minutes:180,effects:{mana:16,health:0,stamina:0,hunger:0}}]}};
+assert.match(character.renderInventory(),/\+16 mana/);
+assert.match(character.renderInventory(),/data-ui="consume" data-item="moonleaf_tonic">Use/);
+state.player.mana=10;
+assert.match(character.renderInventory(),/data-ui="consume" data-item="moonleaf_tonic" disabled>Use/);
+state=previousState;
 state = {...state, equipped:{helm:12}, gear:[
   {id:12,slot:"helm",kind:"iron_helm",quality:10,durability:20,max_durability:20,attack:0,defense:2},
   {id:13,slot:"body",kind:"plate_armor",quality:10,durability:30,max_durability:30,attack:0,defense:8}

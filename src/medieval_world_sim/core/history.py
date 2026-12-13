@@ -110,6 +110,8 @@ class HistoryIndex:
         self.progress = defaultdict(Progress)
         self.last_investigation = {}
         self.completed_bounties = defaultdict(set)
+        self.market_open = {}
+        self.market_sales = defaultdict(lambda: deque(maxlen=20))
 
     def sync(self, source):
         # Compare identity as well as length. A failed action can append and
@@ -119,6 +121,23 @@ class HistoryIndex:
             self._reset(source)
         for pos in range(self.cursor, len(source)):
             event = source[pos]
+            data = event.data
+            if event.kind == "offer_posted" and all(k in data for k in ("offer_id", "item", "seller_id", "quantity")):
+                self.market_open[data["offer_id"]] = (data["item"], data["seller_id"], data["quantity"])
+            elif event.kind == "offer_filled":
+                offer_id = data.get("offer_id")
+                listing = self.market_open.get(offer_id)
+                if listing and data.get("quantity", 0) > 0 and data.get("total_price", 0) > 0:
+                    item, seller, count = listing
+                    quantity = data["quantity"]
+                    if data.get("buyer_id") != seller:
+                        self.market_sales[item].append((quantity, data["total_price"]))
+                    if count <= quantity:
+                        self.market_open.pop(offer_id, None)
+                    else:
+                        self.market_open[offer_id] = (item, seller, count - quantity)
+            elif event.kind == "offer_canceled":
+                self.market_open.pop(data.get("offer_id"), None)
             ids = participants(event)
             # None represents the legacy single-player (unfiltered) view.
             for actor_id in (*ids, None):

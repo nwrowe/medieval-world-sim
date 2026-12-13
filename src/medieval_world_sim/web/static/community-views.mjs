@@ -191,25 +191,34 @@ export function createCommunityViews(ctx) {
           '</div>';
       }).join('') :
       (state.world_items || []).filter(item =>
-        pretty(item.id).toLowerCase().includes(query)).map(item => {
+        (pretty(item.id) + " " + item.category).toLowerCase().includes(query)).map(item => {
         const low = item.lowest_buy, high = item.highest_sell;
         return '<div class="equipment-item search-price"><div><h3>' +
           esc(pretty(item.id)) + '</h3><p>' + esc(item.category) + '</p>' +
-          '<p><strong>Lowest buy:</strong> ' +
+          (item.description ? '<p>' + esc(item.description) + '</p>' : '') +
+          (item.source ? '<p><strong>Source:</strong> ' + esc(item.source) + '</p>' : '') +
+          (item.use ? '<p><strong>Use:</strong> ' + esc(item.use) + '</p>' : '') +
+          '<p><strong>Lowest purchase price (merchant):</strong> ' +
           (low ? esc(money(low.price) + ' · ' + pretty(low.city)) : 'No current vendor') +
-          '</p><p><strong>Highest sell:</strong> ' +
+          '</p><p><strong>Highest resale price (merchant):</strong> ' +
           (high ? esc(money(high.price) + ' · ' + pretty(high.city)) : 'No current buy quote') +
-          '</p><p class="small">Player-trade value: not established</p></div>' +
-          (low && low.city === state.player.city && item.category === 'Resource' ?
+          '</p><p><strong>Lowest listed ask:</strong> ' +
+          (item.market_ask ? esc(money(item.market_ask.price) + ' · ' + pretty(item.market_ask.city)) :
+            'No known listing') + '</p>' +
+          '<p class="small"><strong>Observed market price:</strong> ' +
+          (item.market_value != null ? esc(String(item.market_value) + ' g · ' + item.market_sales +
+             ' sale(s), ' + item.market_volume + ' units') :
+            item.category === "Equipment" ? 'Individual quality and condition vary' : 'No recorded market sales') + '</p></div>' +
+          ((low?.city === state.player.city && item.category === 'Resource') || item.market_ask?.city === state.player.city ?
             button('Market', 'data-tab="market"', "secondary") :
             low && item.category === 'Equipment' && state.player.city === 'crownreach' ?
             button('Armory', 'data-tab="armory"', "secondary") : '') +
           '</div>';
       }).join('');
     const hint = searchScope === "players" ? "" :
-      'All known goods and equipment are listed. Buy and sell prices are live NPC merchant quotes ' +
-      'when the merchant can currently trade; unavailable routes show no quote. ' +
-      'Crafted goods have no guaranteed city merchant, and player-trade values are not yet tracked.';
+      'Search by item name or category. Merchant quotes and asking prices are not sale prices. ' +
+      'Observed market prices are the volume-weighted average of up to 20 completed market purchases; ' +
+      'private trades and individually graded equipment are excluded. Prices reflect the last refreshed game state.';
     const suggestions = searchScope === "players" && query ?
       players.slice(0, 8).map(person =>
         '<button type="button" class="search-suggestion" data-ui="profile-open" ' +

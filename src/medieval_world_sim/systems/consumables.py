@@ -18,6 +18,17 @@ CONSUMABLE_EFFECTS = {
     "meal": Consumable(health=2, stamina=20, hunger=2),
     "healing_potion": Consumable(health=8),
     "mana_tonic": Consumable(mana=10),
+    "salted_meat": Consumable(health=2, stamina=12, hunger=1),
+    "berry_tart": Consumable(stamina=12, hunger=1),
+    "hearty_loaf": Consumable(health=1, stamina=15, hunger=2),
+    "hearty_stew": Consumable(health=4, stamina=25, hunger=3),
+    "berry_cordial": Consumable(stamina=18),
+    "bandage": Consumable(health=4),
+    "restorative_salve": Consumable(health=12),
+    "moonleaf_tonic": Consumable(mana=16),
+    "root_elixir": Consumable(stamina=30),
+    "clarity_draught": Consumable(mana=22),
+    "mineral_salve": Consumable(health=8),
 }
 
 

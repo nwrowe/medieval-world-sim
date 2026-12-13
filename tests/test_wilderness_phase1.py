@@ -305,10 +305,12 @@ class WildernessPersistenceTests(unittest.TestCase):
             walk_to_site(lambda a,p,r:game.action(a,p,r),
                          lambda m,r:game.advance(m),game.world,PLAYER_ID,site)
             game.world.wilderness.legacy_rules = True
+            game.world.wilderness.legacy_item_finds = True
             game.action("investigate_site", {"site_id":site.id,"approach":"survey"}, "old")
             old = game.world.state.site_attempts[PLAYER_ID][site.id]
             doc = json.loads(path.read_text())
             doc.pop("location_rules_after")
+            doc.pop("item_finds_after")
             path.write_text(json.dumps(doc))
             restored = GameSession(path)
             self.assertEqual(restored.world.state.site_attempts[PLAYER_ID][site.id], old)

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from medieval_world_sim.catalog import CITIES, RAW_RESOURCES, EQUIPMENT, CONSUMABLES, PROCESSED_RESOURCES
+from medieval_world_sim.catalog import CITIES, RAW_RESOURCES, GOODS
 from medieval_world_sim.equipment import GEAR
 from medieval_world_sim.core.engine import WorldEngine
 from medieval_world_sim.core.entities import Actor
@@ -30,8 +30,7 @@ class GameplayExpansionTests(unittest.TestCase):
     def test_catalog_all_items_and_real_city_quotes(self):
         view = self.game.snapshot()
         catalog = {entry["id"]: entry for entry in view["world_items"]}
-        self.assertEqual(set(catalog), set(RAW_RESOURCES) | set(PROCESSED_RESOURCES)
-                         | set(CONSUMABLES) | set(EQUIPMENT) | set(GEAR))
+        self.assertEqual(set(catalog), set(GOODS) | set(GEAR))
         self.assertEqual(catalog["sword"]["lowest_buy"],
                          {"city": "crownreach", "price": 16})
         self.assertIsNone(catalog["sword"]["highest_sell"])

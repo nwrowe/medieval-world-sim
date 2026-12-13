@@ -9,13 +9,15 @@ from dataclasses import asdict
 import re
 from ..systems.merits import net_worth_estimate
 
-from ..catalog import CAPITAL, CITIES, RAW_RESOURCES, GOODS, PROCESSED_RESOURCES, CONSUMABLES
+from ..catalog import CAPITAL, CITIES, RAW_RESOURCES, GOODS
 from ..core.engine import WorldEngine
 from ..core.exploration import map_projection
 from ..content.housing import HOMES, HOME_ORDER, FACILITIES, VEHICLES
 from ..content.magic_tree import SCHOOLS
+from ..content.items import ITEMS
 from ..equipment import GEAR, STARTER_PRICES, suggested_value, effective_attack, effective_defense
 from ..content.combat_attributes import ATTRIBUTES, training_location
+from ..systems.consumables import CONSUMABLE_EFFECTS
 from ..systems.cooldowns import MAX_COOLDOWN_MINUTES, FOOD_MINUTES, POTION_MINUTES, remaining
 from ..systems.track import HORSES
 from .chronicle import _friendly_event
@@ -381,6 +383,7 @@ def player_projection(w, actor_id, age_days=0, housing=None):
         },
         "consumables": [
             {"item": item, "quantity": actor.inventory.get(item, 0),
+             "effects": asdict(CONSUMABLE_EFFECTS[item]),
              "channel": ("food" if item in FOOD_MINUTES else "potion"),
              "cooldown_minutes": FOOD_MINUTES.get(item, POTION_MINUTES.get(item, 0))}
             for item in (*FOOD_MINUTES, *POTION_MINUTES)
@@ -510,6 +513,18 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
         world_items = ongoing_duel_base["world_items"]
     else:
         world_items = []
+        history = w.history_index
+        # Household purchases can close escrow without an offer_filled event.
+        # All events are synced first; discard obsolete listing metadata.
+        history.market_open = {key: value for key, value in history.market_open.items() if key in w.offers}
+        asks = {}
+        for offer in w.offers.values():
+            if offer.city not in actor.discovered_cities or offer.gear_id is not None:
+                continue
+            previous = asks.get(offer.item)
+            candidate = (offer.unit_price, offer.city)
+            if previous is None or candidate < previous:
+                asks[offer.item] = candidate
         for item in sorted(GOODS | set(GEAR)):
             if item in RAW_RESOURCES:
                 quotes = [w.regional_quote(city, item)
@@ -523,17 +538,23 @@ def world_snapshot(w: WorldEngine | None, actor_id: str, name: str,
                             if cheapest else None)
                 sell_data = ({"city": highest.city, "price": highest.player_sell_price}
                              if highest else None)
-            elif item in GEAR:
-                buy_data = {"city": CAPITAL, "price": GEAR[item].base_value}
+            elif item in STARTER_PRICES:
+                buy_data = {"city": CAPITAL, "price": STARTER_PRICES[item]}
                 sell_data = None
             else:
                 buy_data = sell_data = None
-            world_items.append({"id": item, "category": (
-                "Equipment" if item in GEAR else
-                "Processed" if item in PROCESSED_RESOURCES else
-                "Consumable" if item in CONSUMABLES else "Resource"),
+            spec = ITEMS.get(item)
+            sales = history.market_sales.get(item, ()) if item in GOODS else ()
+            volume = sum(quantity for quantity, _ in sales)
+            ask = asks.get(item)
+            world_items.append({"id": item, "category": spec.category if spec else "Equipment",
+                "description": spec.description if spec else "Individual equipment with quality and durability.",
+                "source": spec.source if spec else ("Capital starter armory and applicable manufacturers" if item in STARTER_PRICES else "Special equipment; availability varies"),
+                "use": spec.use if spec else "Equip in the " + GEAR[item].slot + " slot",
                 "lowest_buy": buy_data, "highest_sell": sell_data,
-                "market_value": None})
+                "market_ask": {"price": ask[0], "city": ask[1]} if ask else None,
+                "market_value": round(sum(total for _, total in sales) / volume, 2) if volume else None,
+                "market_sales": len(sales), "market_volume": volume})
     resale_prices = {q["item"]: q["player_sell_price"] for q in quote_list}
     net_worth = net_worth_estimate(w, actor, resale_prices)
     housing_data = {
