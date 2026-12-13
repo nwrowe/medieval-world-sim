@@ -23,7 +23,7 @@ PROPERTY_EVENTS = {"home_purchased", "home_upgraded", "home_facility_built",
 MAGIC_EVENTS = {"magic_unlocked", "magic_practiced", "magic_attuned"}
 HEALTH_EVENTS = {"recovered", "consumed", "church_healed",
                  "tavern_room_rented", "tavern_mead_bought", "mana_restored"}
-RACING_EVENTS = {"archery_started", "archery_finished", "archery_match_created", "archery_match_joined", "archery_match_cancelled", "archery_match_finished", "horse_sold", "arena_race_scheduled", "horse_purchased", "horse_raced", "horse_trained", "arena_race_completed", "gauntlet_started", "gauntlet_bout_won", "gauntlet_finished"}
+RACING_EVENTS = {"archery_started", "archery_finished", "archery_match_created", "archery_match_joined", "archery_match_cancelled", "archery_match_finished", "horse_sold", "arena_race_scheduled", "horse_purchased", "horse_raced", "horse_trained", "stable_training_booked", "stable_training_cancelled", "stable_training_completed", "arena_race_completed", "gauntlet_started", "gauntlet_bout_won", "gauntlet_finished"}
 TRAINING_EVENTS = {"combat_trained"}
 PROGRESSION_EVENTS = {"bounty_accepted", "bounty_cancelled", "bounty_expired", "bounty_completed", "encounter_finished", "level_up", "merit_claimed", "merit_upgrade", "combat_attributes_allocated"}
 ECONOMY_EVENTS = {"regional_bought", "regional_sold", "gathered",
@@ -35,7 +35,7 @@ ECONOMY_EVENTS = {"regional_bought", "regional_sold", "gathered",
                   "company_application_withdrawn", "company_listed",
                   "company_sold", "company_dissolved",
                   "company_stocked", "company_unstocked", "company_product_selected",
-                  "company_gear_stocked", "company_gear_withdrawn",
+                  "company_gear_stocked", "company_gear_withdrawn", "company_role_changed", "company_worker_dismissed", "company_offer_revoked", "stable_price_changed",
                   "hired", "shift_completed", "job_offered",
                   "wage_changed", "worker_left", "perks_changed",
                   "facility_upgraded", "training_paid", "perk_awarded"}
@@ -262,6 +262,24 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
             text = ("Cancelled the waiting archery match")
         case 'archery_match_finished':
             text = (f"Archery match · {str(info.get('outcome')).title()} · {info.get('score')}–{info.get('opponent_score')} points" + (" (forfeit)" if info.get("reason") == "forfeit" else ""))
+        case 'stable_training_booked':
+            text = f"Booked training for {str(info.get('breed')).replace('_', ' ')} · {info.get('price')}g payable on completion"
+        case 'stable_training_cancelled':
+            text = f"Cancelled training for {str(info.get('breed')).replace('_', ' ')}"
+        case 'stable_training_completed':
+            text = f"Horse training completed: {str(info.get('breed')).replace('_', ' ')} gained {info.get('xp')} XP · {info.get('price')}g"
+        case 'company_worker_dismissed':
+            text = f"Employment ended at {str(info.get('company_id')).replace('_', ' ')}: {who(info.get('worker_id'))}"
+        case 'company_offer_revoked':
+            text = f"Employment offer withdrawn for {who(info.get('worker_id'))}"
+        case 'company_role_changed':
+            text = f"{who(info.get('worker_id'))} reassigned to {info.get('position')}"
+        case 'stable_price_changed':
+            text = f"Horse training fee changed to {info.get('price')}g"
+        case 'shift_completed':
+            text = f"Completed a shift at {str(info.get('company_id')).replace('_', ' ')}"
+            if info.get("gold"):
+                text += f" · {info['gold']}g wages"
         case 'horse_sold':
             text = (f"Sold {str(info.get('breed')).replace('_', ' ')} for {info.get('gold')} gold")
         case 'arena_race_scheduled':

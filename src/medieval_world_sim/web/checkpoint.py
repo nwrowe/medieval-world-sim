@@ -136,8 +136,14 @@ def _decode(value, depth=0):
             paid = value["values"]["first_attack"] or any("failed to escape." not in line and "escaped successfully." not in line for line in logs)
             value = {**value, "values": {**value["values"], "stamina_paid": bool(paid)}}
             present = expected
-        if cls is WorldState and expected - present <= {"bounties", "pve_cooldowns", "caravan_escorts", "caravan_raid_results", "caravan_raid_orders",
-                "caravan_player_raid_results", "caravan_sides", "caravan_raid_cooldowns", "caravan_pvp_pairs", "caravan_battles", "caravan_delays", "horse_training", "horse_xp", "gauntlets", "gauntlet_cooldowns", "gauntlet_results", "gauntlet_best_results", "active_racehorses", "pending_races", "race_history", "archery", "archery_matches", "archery_match_results"} and present <= expected:
+        if cls is WorkStats and present == expected - {"role_experience"}:
+            value = {**value, "values": {**value["values"], "role_experience": {"tag": "dict", "items": []}}}
+            present = expected
+        if cls is Company and present == expected - {"training_price"}:
+            value = {**value, "values": {**value["values"], "training_price": 12}}
+            present = expected
+        if cls is WorldState and expected - present <=  {"bounties", "pve_cooldowns", "caravan_escorts", "caravan_raid_results", "caravan_raid_orders",
+                "caravan_player_raid_results", "caravan_sides", "caravan_raid_cooldowns", "caravan_pvp_pairs", "caravan_battles", "caravan_delays", "horse_training", "horse_xp", "stable_orders", "stable_last_training", "gauntlets", "gauntlet_cooldowns", "gauntlet_results", "gauntlet_best_results", "active_racehorses", "pending_races", "race_history", "archery", "archery_matches", "archery_match_results"} and present <= expected:
             # Additive caravan schema migrations; no change to prior assets.
             value = {**value, "values": {**value["values"], **{
                 name: {"tag": "dict", "items": []} for name in expected - present}}}

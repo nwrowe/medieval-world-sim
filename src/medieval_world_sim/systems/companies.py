@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import re
 
-from ..catalog import CAPITAL, RECIPES, GOODS
-from ..content.industry import INDUSTRY_PRODUCTS, company_recipe
-from ..content.staffing import positions, openings, occupancy, qualified, active_offer, OFFER_MINUTES
+from ..catalog import GOODS
+from ..content.industry import INDUSTRY_PRODUCTS, company_recipe, COMPANY_INDUSTRIES, STABLE_INDUSTRY
+from ..content.staffing import positions, openings, occupancy, qualified, active_offer, OFFER_MINUTES, career_skill
 from ..equipment import GEAR, crafted_quality
 from ..core.entities import Company, Wage
 from ..errors import ActionError
@@ -12,6 +12,9 @@ from ..core.transactions import transfer_gold
 from ..core.quality import ALLOWED_PERKS, company_quality, suggested_wage
 
 HOUR = 60
+HORSE_TRAINING_COOLDOWN = 12 * HOUR
+BOOKING_LIFETIME = 24 * HOUR
+MAX_STABLE_BOOKINGS = 30
 MAX_OWNED_COMPANIES = 1
 MAX_COMPANY_ASSETS_TRANSFER = 10000
 COMPANY_NAME = re.compile(r"[a-z][a-z0-9_-]{2,31}\Z")
@@ -21,13 +24,13 @@ DISPLAY_NAME = re.compile(r"[A-Za-z][A-Za-z0-9 &'._-]{2,39}\Z")
 class CompanySystem:
     def __init__(self, world):
         self.world = world
+        self.legacy_career_rules = False
 
     def found_company(self, owner_id: str, company_id: str, industry: str, investment: int) -> None:
         owner = self.world._actor(owner_id)
-        if self.world._at_city(owner) != CAPITAL:
-            raise ActionError("Founding a company requires being in the capital")
+        city = self.world._at_city(owner)
         self.world._positive(investment, "investment")
-        if (type(industry) is not str or industry not in RECIPES or not isinstance(company_id, str)
+        if (type(industry) is not str or industry not in COMPANY_INDUSTRIES or not isinstance(company_id, str)
                 or not COMPANY_NAME.fullmatch(company_id)
                 or company_id in self.world.companies
                 or company_id in self.world.actors):
@@ -37,7 +40,7 @@ class CompanySystem:
             raise ActionError("One company per owner; sell or dissolve yours first")
         if owner.gold < investment:
             raise ActionError("Insufficient gold to invest")
-        company = Company(company_id, owner_id, industry)
+        company = Company(company_id, owner_id, industry, city=city)
         self.world.companies[company_id] = company
         transfer_gold(self.world, owner, company, investment)
         self.world._emit("company_founded", owner_id, company_id, industry, investment)
@@ -137,6 +140,9 @@ class CompanySystem:
                 self.world._add(owner, item, qty)
         owner.gear_ids.extend(company.gear_ids)
         transfer_gold(self.world, company, owner, company.gold)
+        for client, order in list(self.world.state.stable_orders.items()):
+            if order[0] == company_id:
+                self.cancel_training(client)
         del self.world.companies[company_id]
         self.world._emit("company_dissolved", owner_id, company_id)
 
@@ -393,32 +399,123 @@ class CompanySystem:
     def set_product(self, owner_id: str, company_id: str, product: str) -> None:
         """Choose one of the company's real recipes; stock and assets remain."""
         _, company = self._owned_local(owner_id, company_id)
-        if type(product) is not str or product not in INDUSTRY_PRODUCTS[company.industry]:
+        if type(product) is not str or product not in INDUSTRY_PRODUCTS.get(company.industry, {}):
             raise ActionError("Product is not made by this company")
         company.product = product
         self.world._emit("company_product_selected", owner_id, company_id, product)
 
-    def shift(self, worker_id: str, company_id: str) -> None:
+    def dismiss(self, owner_id, company_id, worker_id):
+        _, company = self._owned_local(owner_id, company_id)
+        if type(worker_id) is not str or worker_id not in company.employees:
+            raise ActionError("Worker is not an employee")
+        del company.employees[worker_id]
+        company.employee_positions.pop(worker_id, None)
+        self.world._emit("company_worker_dismissed", owner_id, company_id, worker_id)
+
+    def revoke_offer(self, owner_id, company_id, worker_id):
+        _, company = self._owned_local(owner_id, company_id)
+        if type(worker_id) is not str or not active_offer(company, worker_id, self.world.minute):
+            raise ActionError("No active employment letter for that worker")
+        company.job_offers.pop(worker_id)
+        company.offer_positions.pop(worker_id, None)
+        company.offer_expires.pop(worker_id, None)
+        self.world._emit("company_offer_revoked", owner_id, company_id, worker_id)
+
+    def promote(self, owner_id, company_id, worker_id, position_id):
+        _, company = self._owned_local(owner_id, company_id)
+        if type(worker_id) is not str or worker_id not in company.employees:
+            raise ActionError("Worker is not an employee")
+        vacancy = next((p for p in openings(company, self.world.minute)
+                        if p["id"] == position_id and qualified(self.world.actors[worker_id], p)), None)
+        if vacancy is None:
+            raise ActionError("Position unavailable or requirements not met")
+        company.employee_positions[worker_id] = position_id
+        self.world._emit("company_role_changed", owner_id, company_id, worker_id, vacancy["title"])
+
+    def set_training_price(self, owner_id, company_id, price):
+        _, company = self._owned_local(owner_id, company_id)
+        if company.industry != STABLE_INDUSTRY or type(price) is not int or not 1 <= price <= 10000:
+            raise ActionError("Choose a horse-training fee between 1 and 10000 gold")
+        company.training_price = price
+        self.world._emit("stable_price_changed", owner_id, company_id, price)
+
+    def training_remaining(self, actor_id):
+        last = self.world.state.stable_last_training.get(actor_id)
+        return max(0, last + HORSE_TRAINING_COOLDOWN - self.world.minute) if last is not None else 0
+
+    def active_booking(self, actor_id):
+        order = self.world.state.stable_orders.get(actor_id)
+        return order if order and order[3] + BOOKING_LIFETIME > self.world.minute else None
+
+    def book_training(self, actor_id, company_id, breed, price):
+        w = self.world
+        actor = w._actor(actor_id)
+        w.arena_system.local(actor)
+        company = w.companies.get(company_id) if type(company_id) is str else None
+        if company is None or company.industry != STABLE_INDUSTRY or company.city != actor.city:
+            raise ActionError("Choose a local horse trainer")
+        if type(breed) is not str or breed not in w.state.horses.get(actor_id, []):
+            raise ActionError("You do not own that horse")
+        if type(price) is not int or price != company.training_price or actor.gold < price:
+            raise ActionError("Training fee changed or you lack gold")
+        if self.training_remaining(actor_id) or self.active_booking(actor_id) or actor_id in w.state.pending_races:
+            raise ActionError("Finish your race, existing booking or training cooldown first")
+        if sum(order[0] == company_id and order[3] + BOOKING_LIFETIME > w.minute
+               for order in w.state.stable_orders.values()) >= MAX_STABLE_BOOKINGS:
+            raise ActionError("This trainer's booking queue is full")
+        w.state.stable_orders[actor_id] = (company_id, breed, price, w.minute)
+        w._emit("stable_training_booked", actor_id, company_id, breed, price)
+
+    def cancel_training(self, actor_id):
+        w = self.world
+        w._actor(actor_id)
+        order = w.state.stable_orders.pop(actor_id, None)
+        if order is None:
+            raise ActionError("No horse training booking")
+        w._emit("stable_training_cancelled", actor_id, order[0], order[1])
+
+    def _training_customer(self, company, worker_id):
+        w = self.world
+        orders = ((client, order) for client, order in w.state.stable_orders.items()
+                  if order[0] == company.id and client != worker_id and self.active_booking(client))
+        for client, order in sorted(orders, key=lambda row: (row[1][3], row[0])):
+            _, breed, price, _ = order
+            if breed not in w.state.horses.get(client, []):
+                continue
+            actor = w.actors[client]
+            if actor.gold < price or actor.city != company.city or self.training_remaining(client) or client in w.state.pending_races:
+                continue
+            try:
+                w.arena_system.local(actor)
+            except ActionError:
+                continue
+            return client, order
+        return None
+
+    def _prepare_shift(self, worker_id, company_id, proprietor=False):
         worker = self.world._actor(worker_id)
-        company = self.world.companies.get(company_id)
-        if company is None or worker_id not in company.employees:
-            raise ActionError("Worker not employed at company")
-        if self.world._at_city(worker) != company.city or self.world.minute < worker.ready_minute:
-            raise ActionError("Worker unavailable at company")
+        company = self.world.companies.get(company_id) if type(company_id) is str else None
+        if company is None or (proprietor and (company.owner_id != worker_id or worker_id in company.employees)) or (not proprietor and worker_id not in company.employees):
+            raise ActionError("Worker not employed at company" if not proprietor else "Only the working proprietor may do this")
+        if self.world._at_city(worker) != company.city:
+            raise ActionError("Travel to the company's city to work")
+        if self.world.minute < worker.ready_minute:
+            raise ActionError("Work cooldown is still active")
         recipe = company_recipe(company)
-        wage = company.employees[worker_id]
+        wage = Wage() if proprietor else company.employees[worker_id]
+        customer = self._training_customer(company, worker_id) if company.industry == STABLE_INDUSTRY else None
+        if company.industry == STABLE_INDUSTRY and customer is None:
+            raise ActionError("No eligible horse training booking")
         for item, amount in recipe.inputs.items():
             if company.inventory.get(item, 0) < amount:
                 raise ActionError(f"Company lacks {item}")
         training_fee = 1 if "training" in company.perks else 0
-        if company.gold < wage.gold + training_fee:
+        if company.gold + (customer[1][2] if customer else 0) < wage.gold + training_fee:
             raise ActionError("Company cannot pay wages and training costs")
-
-        # Preview the transaction before any state is changed.
         future = dict(company.inventory)
         for item, amount in recipe.inputs.items():
             future[item] -= amount
-        produced_gear: list[str] = []
+        produced_gear = []
         for item, amount in recipe.outputs.items():
             if item in GEAR:
                 produced_gear.extend([item] * amount)
@@ -426,13 +523,39 @@ class CompanySystem:
                 future[item] = future.get(item, 0) + amount
         if wage.item in GEAR:
             owned = sum(self.world.gear[g].kind == wage.item for g in company.gear_ids)
-            available = owned + produced_gear.count(wage.item)
-            if available < wage.quantity:
+            if owned + produced_gear.count(wage.item) < wage.quantity:
                 raise ActionError("Company cannot pay equipment wage")
         elif wage.item and future.get(wage.item, 0) < wage.quantity:
             raise ActionError("Company cannot pay material wage")
         if wage.item and not self.world._space_for(worker, wage.item, wage.quantity):
             raise ActionError("Worker carrying capacity exceeded")
+        return worker, company, wage, training_fee, future, produced_gear, customer
+
+    def shift_status(self, worker_id, company_id, proprietor=False):
+        try:
+            self._prepare_shift(worker_id, company_id, proprietor)
+        except ActionError as exc:
+            return str(exc)
+        return ""
+
+    def shift(self, worker_id: str, company_id: str, proprietor=False) -> None:
+        worker, company, wage, training_fee, future, produced_gear, customer = self._prepare_shift(worker_id, company_id, proprietor)
+        career = career_skill(company, worker_id, self.world.minute, proprietor)
+        role_xp = worker.work.role_experience.get(career["skill"], 0) if career else 0
+        role_tier = (career or {}).get("tier", 1)
+        if customer:
+            client, (_, breed, price, _) = customer
+            # Actual trainer labor and feed, never player stamina or rider XP.
+            gain = 2 + min(4, worker.work.experience.get(STABLE_INDUSTRY, 0)//25
+                           + role_xp//30 + (role_tier-1)//2 + (company.facility_level-1)//2)
+            transfer_gold(self.world, self.world.actors[client], company, price)
+            key = (client, breed)
+            self.world.state.horse_xp[key] = self.world.state.horse_xp.get(key, 0) + gain
+            self.world.state.stable_last_training[client] = self.world.minute
+            del self.world.state.stable_orders[client]
+            company.daily_revenue += price
+            company.daily_units_sold += 1
+            self.world._emit("stable_training_completed", client, company_id, worker_id, breed, gain, price)
 
         company.inventory = future
         for kind in produced_gear:
@@ -440,6 +563,8 @@ class CompanySystem:
             # Skills and facilities shift the quality distribution; rare rolls remain rare.
             bonus = (worker.work.experience.get(company.industry, 0) // 6
                      + 2 * (company.facility_level - 1))
+            if not self.legacy_career_rules:
+                bonus += min(6, role_xp // 10 + role_tier - 1) + min(4, company.shifts_completed // 30)
             quality = min(100, baseline + min(20, bonus))
             self.world._mint_gear(company, kind, quality, "crafted")
         if wage.item in GEAR:
@@ -462,12 +587,10 @@ class CompanySystem:
         worker.work.experience[company.industry] = min(
             100, worker.work.experience.get(company.industry, 0) + growth
         )
+        if career and not self.legacy_career_rules:
+            worker.work.role_experience[career["skill"]] = min(100, role_xp + growth)
         worker.work.shifts += 1
         if worker.work.shifts % 5 == 0:
-            occupied = occupancy(company, self.world.minute)
-            slot = next((s for s, occupant in occupied.items()
-                         if occupant == ("employee", worker_id)), None)
-            career = next((p for p in positions(company) if p["id"] == slot), None)
             focus = career["focus"] if career else (
                 "intelligence" if company.industry in ("apothecary", "tavern")
                 else "manual" if company.industry in ("steelworks", "armorer", "forge")

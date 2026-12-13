@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from ..catalog import GOODS
 from ..equipment import GEAR
-from ..core.entities import Actor, Offer
+from ..core.entities import Actor, Company, Offer
 from ..errors import ActionError
 from ..core.transactions import transfer_gold
 
@@ -81,6 +81,10 @@ class MarketSystem:
             raise ActionError("Buyer lacks gold")
         seller = self.world._account(offer.seller_id)
         transfer_gold(self.world, buyer, seller, total)
+        if (isinstance(seller, Company) and not self.world.companies_system.legacy_career_rules
+                and seller.owner_id != initiator_id):
+            seller.daily_revenue += total
+            seller.daily_units_sold += quantity
         if offer.gear_id is not None:
             buyer.gear_ids.append(offer.gear_id)
         else:

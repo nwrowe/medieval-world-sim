@@ -364,6 +364,7 @@ def player_projection(w, actor_id, age_days=0, housing=None):
             "endurance": actor.work.endurance,
             "shifts": actor.work.shifts,
             "experience": dict(actor.work.experience),
+            "role_experience": dict(actor.work.role_experience),
         },
         "mana": actor.magic.mana, "max_mana": actor.magic.max_mana,
         "school_xp": dict(actor.magic.school_xp),

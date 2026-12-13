@@ -93,6 +93,13 @@ EVENT_FIELDS = {
         "item",
         "quantity"
     ],
+    "company_worker_dismissed": ["actor_id", "company_id", "worker_id"],
+    "company_offer_revoked": ["actor_id", "company_id", "worker_id"],
+    "company_role_changed": ["actor_id", "company_id", "worker_id", "position"],
+    "stable_price_changed": ["actor_id", "company_id", "price"],
+    "stable_training_booked": ["actor_id", "company_id", "breed", "price"],
+    "stable_training_cancelled": ["actor_id", "company_id", "breed"],
+    "stable_training_completed": ["actor_id", "company_id", "worker_id", "breed", "xp", "price"],
     "shift_completed": [
         "company_id",
         "worker_id",

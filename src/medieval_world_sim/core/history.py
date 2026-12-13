@@ -25,6 +25,10 @@ def participants(event):
     data = event.data
     if event.kind in TRADE_EVENTS:
         keys = ("maker_id", "recipient_id")
+    elif event.kind in {"stable_training_completed", "company_role_changed", "company_worker_dismissed", "company_offer_revoked"}:
+        keys = ("actor_id", "worker_id")
+    elif event.kind == "shift_completed":
+        keys = ("worker_id",)
     elif event.kind in PRIVATE_CARAVAN_EVENTS:
         keys = ("actor_id",)
     elif event.kind in COMBAT_EVENTS:

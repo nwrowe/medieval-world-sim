@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
-from ..content.industry import RECIPES, GOODS, INDUSTRY_PRODUCTS
-from ..content.staffing import positions, occupancy, openings, qualified, active_offer, career_stage, capacity
+from ..content.industry import RECIPES, GOODS, INDUSTRY_PRODUCTS, STABLE_INDUSTRY, STABLE_RECIPE, company_recipe
+from ..content.staffing import positions, occupancy, openings, qualified, active_offer, career_stage, capacity, role_for, GROWTH_SHIFTS, CAREERS
 from ..equipment import GEAR, effective_attack, effective_defense
+from ..systems.companies import BOOKING_LIFETIME, MAX_STABLE_BOOKINGS
 from ..content.equipment_specs import SET_BONUSES
 
 
@@ -46,6 +47,14 @@ def economy_projection(world, actor_id: str, names: dict[str, str]) -> dict:
     local = (actor.destination is None and actor.wilderness_hex is None
              and actor.defeated_until is None and actor.hp > 0)
     owned = []
+    business = world.companies_system
+    training_providers = []
+    booking = business.active_booking(actor_id)
+    training_remaining = business.training_remaining(actor_id)
+    booking_counts = {}
+    for client, order in world.state.stable_orders.items():
+        if business.active_booking(client):
+            booking_counts[order[0]] = booking_counts.get(order[0], 0) + 1
     jobs = []
     directory = []
     extra_candidates = set()
@@ -58,6 +67,13 @@ def economy_projection(world, actor_id: str, names: dict[str, str]) -> dict:
         taken = occupancy(company, world.minute)
         vacant = openings(company, world.minute)
         my_openings = [dict(p, eligible=qualified(actor, p)) for p in vacant]
+        if local and company.city == actor.city and company.industry == STABLE_INDUSTRY:
+            queued = booking_counts.get(company.id, 0)
+            training_providers.append({"id": company.id, "name": visible_name,
+                "price": company.training_price, "facility": company.facility_level,
+                "shifts": company.shifts_completed, "employees": len(company.employees),
+                "can_book": queued < MAX_STABLE_BOOKINGS and not booking and not training_remaining and actor.gold >= company.training_price
+                            and bool(world.state.horses.get(actor_id)) and actor_id not in world.state.pending_races})
         directory.append({
             "id": company.id, "name": visible_name,
             "industry": company.industry, "city": company.city,
@@ -85,7 +101,13 @@ def economy_projection(world, actor_id: str, names: dict[str, str]) -> dict:
             owned.append({
                 "id": company.id, "name": visible_name, "city": company.city,
                 "industry": company.industry, "gold": company.gold,
-                "product": company.product or next(iter(RECIPES[company.industry].outputs)),
+                "product": company.product or ("horse_training" if company.industry == STABLE_INDUSTRY else next(iter(RECIPES[company.industry].outputs))),
+                "service": company.industry == STABLE_INDUSTRY,
+                "training_price": company.training_price if company.industry == STABLE_INDUSTRY else None,
+                "bookings": booking_counts.get(company.id, 0) if company.industry == STABLE_INDUSTRY else 0,
+                "owner_shift_reason": business.shift_status(actor_id, company.id, proprietor=True),
+                "owner_role_xp": actor.work.role_experience.get(company.industry + ":owner", 0),
+                "next_stage_shifts": GROWTH_SHIFTS[career_stage(company)+1] if career_stage(company)+1 < len(GROWTH_SHIFTS) else None,
                 "inventory": {k: v for k, v in company.inventory.items() if v > 0},
                 "equipment": [{
                     "id": gid, "kind": world.gear[gid].kind,
@@ -95,6 +117,9 @@ def economy_projection(world, actor_id: str, names: dict[str, str]) -> dict:
                 "employees": [{
                     "id": worker, "name": names.get(worker, worker),
                     "wage": asdict(wage),
+                    "industry_xp": world.actors[worker].work.experience.get(company.industry, 0),
+                    "role_xp": world.actors[worker].work.role_experience.get((role_for(company, worker, world.minute) or {}).get("skill"), 0),
+                    "available_positions": [p["id"] for p in vacant if qualified(world.actors[worker], p)],
                     "position": next((p["title"] for p in slots if taken.get(p["id"]) == ("employee", worker)), "Staff member")}
                     for worker, wage in sorted(company.employees.items())],
                 "job_offers": [{
@@ -129,14 +154,20 @@ def economy_projection(world, actor_id: str, names: dict[str, str]) -> dict:
                     for member in sorted(company.applicants)],
             })
         if actor_id in company.employees:
+            reason = business.shift_status(actor_id, company.id)
+            role = role_for(company, actor_id, world.minute) or {}
             jobs.append({
                 "company_id": company.id, "company_name": visible_name,
                 "industry": company.industry,
                 "city": company.city,
                 "wage": asdict(company.employees[actor_id]),
                 "position": next((p["title"] for p in slots if taken.get(p["id"]) == ("employee", actor_id)), "Staff member"),
-                "can_shift": local and actor.city == company.city
-                             and world.minute >= actor.ready_minute,
+                "industry_xp": actor.work.experience.get(company.industry, 0),
+                "role_xp": actor.work.role_experience.get(role.get("skill"), 0),
+                "focus": role.get("focus"),
+                "product": company.product or ("horse_training" if company.industry == STABLE_INDUSTRY else next(iter(company_recipe(company).outputs))),
+                "shift_reason": reason,
+                "can_shift": not reason,
                 "ready_minutes": max(0, actor.ready_minute - world.minute),
             })
 
@@ -170,14 +201,30 @@ def economy_projection(world, actor_id: str, names: dict[str, str]) -> dict:
                     (company is not None and company.owner_id == actor_id),
             })
 
+    career_experience = []
+    for key, xp in sorted(actor.work.role_experience.items()):
+        industry, _, role_id = key.partition(":")
+        roles = CAREERS.get(industry, ())
+        title = ("Working proprietor" if role_id == "owner" else
+                 roles[int(role_id)][0] if role_id.isdigit() and int(role_id) < len(roles) else "Staff member")
+        career_experience.append({"industry": industry, "role": title, "xp": xp})
     return {
+        "career_experience": career_experience,
         "industries": [{
             "id": key, "inputs": dict(recipe.inputs),
             "outputs": dict(recipe.outputs),
             "products": [{
                 "id": label, "inputs": dict(spec.inputs), "outputs": dict(spec.outputs)
             } for label, spec in sorted(INDUSTRY_PRODUCTS[key].items())]
-        } for key, recipe in sorted(RECIPES.items())],
+        } for key, recipe in sorted(RECIPES.items())] + [{
+            "id": STABLE_INDUSTRY, "inputs": dict(STABLE_RECIPE.inputs), "outputs": {},
+            "products": [], "service": True,
+        }],
+        "stable_training": {"providers": training_providers, "remaining_minutes": training_remaining,
+            "booking": {"company": booking[0], "company_name": world.companies[booking[0]].display_name or booking[0],
+                        "breed": booking[1], "price": booking[2], "city": world.companies[booking[0]].city,
+                        "expires_in_minutes": booking[3] + BOOKING_LIFETIME - world.minute}
+                       if booking else None},
         "goods": sorted(GOODS),
         "owned": owned, "directory": directory,
         "jobs": jobs,

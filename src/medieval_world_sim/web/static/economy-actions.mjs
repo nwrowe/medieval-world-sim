@@ -46,6 +46,27 @@ export function createEconomyActions(ctx) {
           }, "Company founded");
           break;
         }
+        case "company-owner-shift":
+          fire("company_owner_shift", {company_id:companyId}, "Production shift completed");
+          break;
+        case "stable-price":
+          fire("stable_set_price", {company_id:companyId, price:whole(company,"training-price",1,10000)}, "Training fee updated");
+          break;
+        case "company-dismiss": {
+          const employee = (ctx.getState().economy?.owned || []).find(c=>c.id===companyId)?.employees.find(w=>w.id===element.dataset.worker);
+          if (!employee) throw Error("Employee no longer listed");
+          ctx.confirmAction({title:"Dismiss "+employee.name+"?",description:"End their employment and open their position. Wages already earned will not be changed.",button:"Dismiss employee",command:"company_dismiss",params:{company_id:companyId,worker_id:employee.id},success:"Employee dismissed"});
+          break;
+        }
+        case "company-revoke-offer":
+          fire("company_revoke_offer", {company_id:companyId,worker_id:element.dataset.worker},"Job offer withdrawn");
+          break;
+        case "company-promote": {
+          const row = element.closest("[data-econ-staff]");
+          fire("company_promote", {company_id:companyId, worker_id:element.dataset.worker,
+            position_id:value(row,"new-role")}, "Role updated");
+          break;
+        }
         case "company-product":
           fire("company_set_product", {
             company_id: companyId, product: value(company, "product"),
@@ -155,10 +176,11 @@ export function createEconomyActions(ctx) {
         }
         case "job-wage": {
           const row = element.closest("[data-econ-staff]");
+          const previous = (ctx.getState().economy?.owned || []).find(c=>c.id===companyId)?.employees.find(w=>w.id===element.dataset.worker)?.wage;
           fire("change_job_wage", {
             company_id: companyId, worker_id: element.dataset.worker,
-            gold: whole(row, "wage-gold", 1),
-            item: "", quantity: 0,
+            gold: whole(row, "wage-gold", previous?.item ? 0 : 1),
+            item: previous?.item || "", quantity: previous?.quantity || 0,
           }, "Employment wages updated");
           break;
         }

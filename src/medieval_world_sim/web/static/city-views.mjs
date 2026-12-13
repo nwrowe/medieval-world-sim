@@ -210,8 +210,22 @@ export function createCityViews(ctx) {
         button("Buy · "+money(h.price),'data-ui="horse-buy" data-breed="'+esc(h.id)+'"'+disabled(locked||p.gold<h.price),"secondary"))+'</div>';
     const owned=arena.horses.filter(h=>h.owned).map(card).join("");
     const available=arena.horses.filter(h=>!h.owned).map(card).join("");
+    const training = state.economy?.stable_training || {};
+    const booking = training.booking;
+    const providers = (training.providers || []).map(provider =>
+      '<div class="economy-job" data-stable-provider><strong>' + esc(provider.name) +
+      '</strong><p class="small">Facility level ' + provider.facility + ' · ' + provider.shifts +
+      ' completed shifts · ' + esc(money(provider.price)) + ' per session</p>' +
+      '<label>Horse <select class="field">' + arena.horses.filter(h=>h.owned).map(h=>'<option value="'+esc(h.id)+'">'+esc(h.name)+'</option>').join("") +
+      '</select></label>' + button("Book training",'data-ui="stable-book" data-company="'+esc(provider.id)+'" data-price="'+provider.price+'"'+disabled(locked||!provider.can_book),"secondary") + '</div>').join("");
+    const trainingPanel = (booking ? '<p>Training booked for '+esc(pretty(booking.breed))+' at '+esc(booking.company_name)+
+      ' · '+esc(money(booking.price))+' payable on completion. Stay in '+esc(pretty(booking.city))+' for training. Expires in '+Math.ceil(booking.expires_in_minutes/60)+' game hours.</p>'+
+      button("Cancel booking",'data-ui="stable-cancel"'+disabled(locked),"secondary") : '') +
+      (training.remaining_minutes ? '<p class="small">Next training available in '+Math.ceil(training.remaining_minutes/60)+' game hours.</p>' : '') +
+      (providers || '<p class="small">No player-owned horse trainers in this city.</p>');
     return heading("","Stables","")+panel("Your current horses","",owned?'<div class="card-grid">'+owned+'</div>':'<p>No horses owned.</p>')+
-      panel("Horses for sale at this location","",available?'<div class="card-grid">'+available+'</div>':'<p>No more horses available.</p>');
+      panel("Horses for sale at this location","",available?'<div class="card-grid">'+available+'</div>':'<p>No more horses available.</p>')+
+      panel("Horse trainers","Training adds horse experience, not rider experience. Payment is due only after a trainer completes your booking. Bookings expire after 24 game hours.",trainingPanel);
   }
   function gauntletRecord(label, record) {
     if(!record) return panel(label,"",'<p>No results yet.</p>');

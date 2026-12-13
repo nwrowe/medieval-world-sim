@@ -59,6 +59,9 @@ class TrackSystem:
             raise ActionError("Finish your race before selling horses")
         if type(breed) is not str or breed not in owned:
             raise ActionError("You do not own that horse")
+        order = state.stable_orders.get(actor_id)
+        if order and order[1] == breed:
+            self.world.companies_system.cancel_training(actor_id)
         price = HORSES[breed]["price"] // 2
         transfer_gold(self.world, None, actor, price)
         owned.remove(breed)

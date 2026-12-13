@@ -87,8 +87,15 @@ for industry, item, inputs, quantity, *_ in PRODUCTS:
 for industry, item, inputs in GEAR_RECIPES:
     INDUSTRY_PRODUCTS[industry][item] = Recipe(inputs, {item: 1})
 
+# Service industries do not enter the physical geography/production catalog.
+STABLE_INDUSTRY = "horse_trainer"
+STABLE_RECIPE = Recipe({"grain": 1, "vegetables": 1}, {})
+COMPANY_INDUSTRIES = frozenset(RECIPES) | {STABLE_INDUSTRY}
+
 def company_recipe(company):
     """An unselected legacy company continues using its original recipe."""
+    if company.industry == STABLE_INDUSTRY:
+        return STABLE_RECIPE
     return INDUSTRY_PRODUCTS[company.industry].get(
         company.product, RECIPES[company.industry])
 

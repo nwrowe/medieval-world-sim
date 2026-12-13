@@ -52,7 +52,7 @@ class CityDemandSystem:
                 quality = company_quality(self.world, company)
                 # Businesses can sell any product their industry is equipped to
                 # make, including equipment produced on a prior selection.
-                produced = {kind for recipe in INDUSTRY_PRODUCTS[company.industry].values()
+                produced = {kind for recipe in INDUSTRY_PRODUCTS.get(company.industry, {}).values()
                             for kind in recipe.outputs}
                 for kind in sorted(produced):
                     if kind not in RETAIL_PRICES or budget <= 0:

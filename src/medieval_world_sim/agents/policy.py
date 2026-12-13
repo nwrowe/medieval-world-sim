@@ -276,6 +276,8 @@ class RuleBasedPolicy:
             return []
         if v.city != company.city:
             return [self._action(18, "travel", destination=company.city)]
+        if company.industry not in RECIPES:
+            return []
         recipe = RECIPES[company.industry]
         proposed: list[Candidate] = []
         # Owners adjust pay to each employee's earned professional skill.
@@ -327,6 +329,8 @@ class RuleBasedPolicy:
         if v.city != c.city:
             return [self._action(18, "travel", destination=c.city)]
         if v.minute < v.ready_minute:
+            return []
+        if c.industry not in RECIPES:
             return []
         recipe = RECIPES[c.industry]
         actual_wage = next((wage for worker, wage, _ in c.employee_pay

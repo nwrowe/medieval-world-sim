@@ -33,7 +33,7 @@ export function createEconomyViews(ctx) {
     const industries = econ.industries || [];
     const section = ctx.getCompanySection ? ctx.getCompanySection() : "overview";
     const canStart = owned.length === 0 && !isBusy() &&
-      state.player.city === "crownreach" && !state.player.destination &&
+      !state.player.destination &&
       !state.world_map?.in_wilderness;
     const industryOptions = industries.map(x =>
       '<option value="' + esc(x.id) + '">' + esc(pretty(x.id)) + '</option>').join("");
@@ -80,18 +80,29 @@ export function createEconomyViews(ctx) {
           line("Facility", "Level " + company.facility_level) +
           line("Completed shifts", company.shifts_completed) +
           line("Career stage", company.career_stage + " / 5") +
+          (company.next_stage_shifts != null ? line("Next stage", company.next_stage_shifts + " total shifts") : "") +
+          (company.owner_role_xp != null ? line("Proprietor XP", company.owner_role_xp + "/100") : "") +
           line("Positions", company.employees.length + " filled / " + company.capacity) +
           line("Daily sales", company.daily_units_sold + " units · " +
             money(company.daily_revenue)) +
           line("Current product", pretty(company.product)) +
           '</div>';
       } else if (section === "production") {
-        content = '<p class="small">Current recipe: ' + esc(tags(current.inputs)) +
+        if (company.service) {
+          content = '<p class="small">Horse training uses grain and vegetables. A shift fulfills an eligible local booking, earns the company the agreed fee and grants horse XP.</p>' +
+            line("Active bookings", company.bookings) +
+            '<div class="economy-controls economy-four"><label>Fee per training session' +
+            input("training-price", company.training_price, 1) + '</label>' +
+            doButton("stable-price", "Set fee", disabled(!canManage)) + '</div>';
+        } else content = '<p class="small">Current recipe: '  + esc(tags(current.inputs)) +
           ' → ' + esc(tags(current.outputs)) + '</p>' +
           '<div class="economy-controls economy-four">' +
           '<label>Produce' + choose("product", productOptions) + '</label>' +
           doButton("company-product", "Select product",
             disabled(!canManage || products.length < 2)) + '</div>';
+        content += '<h4>Work in your own company</h4><p class="small">Consume real inputs and gain experience. No wage is paid to yourself.</p>' +
+          (company.owner_shift_reason ? '<p class="small">' + esc(company.owner_shift_reason) + '</p>' : '') +
+          doButton("company-owner-shift", "Work shift", disabled(!canManage || !!company.owner_shift_reason));
       } else if (section === "stock") {
         content = '<p class="small">Company stock: ' + tags(company.inventory) + '</p>' +
           '<div class="economy-controls economy-four">' +
@@ -144,15 +155,23 @@ export function createEconomyViews(ctx) {
           '<div class="economy-staff" data-econ-staff="' + esc(w.id) + '">' +
           '<strong>' + esc(w.name) + '</strong> · ' + esc(w.position) +
           ' · ' + esc(money(w.wage.gold)) + ' per shift' +
+          (w.wage.item ? ' + ' + esc(pretty(w.wage.item)) + ' ×' + w.wage.quantity : '') +
+          (w.role_xp != null ? '<p class="small">Industry XP ' + w.industry_xp + '/100 · Role XP ' + w.role_xp + '/100</p>' : '') +
           '<div class="economy-controls economy-applicant-controls">' +
-          '<label>Gold per shift' + input("wage-gold", w.wage.gold, 1) + '</label>' +
+          '<label>Gold per shift' + input("wage-gold", w.wage.gold, w.wage.item ? 0 : 1) + '</label>' +
           doButton("job-wage", "Set wage", 'data-worker="' + esc(w.id) +
-            '"' + disabled(!canManage)) + '</div></div>').join("") ||
+            '"' + disabled(!canManage)) + '</div>' +
+          ((w.available_positions || []).length ? '<div class="economy-controls economy-applicant-controls"><label>New role' +
+            choose("new-role", vacant.filter(p=>w.available_positions.includes(p.id)).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.title)+'</option>').join("")) +
+            '</label>' + doButton("company-promote", "Assign role", 'data-worker="'+esc(w.id)+'"'+disabled(!canManage)) + '</div>' : '') +
+          doButton("company-dismiss", "Dismiss", 'data-worker="'+esc(w.id)+'"'+disabled(!canManage)) +
+          '</div>').join("") ||
           '<p class="small">No employees yet.</p>';
         const offers = (company.job_offers || []).map(o =>
           '<div class="economy-job"><strong>' + esc(o.name) + '</strong> · ' +
           esc(o.position) + ' · ' + esc(money(o.wage.gold)) +
-          ' per shift · ' + countdown(o.expires_in_minutes) + '</div>').join("") ||
+          ' per shift · ' + countdown(o.expires_in_minutes) +
+          doButton("company-revoke-offer", "Withdraw offer", 'data-worker="'+esc(o.id)+'"'+disabled(!canManage)) + '</div>').join("") ||
           '<p class="small">No pending offers.</p>';
         const names = (econ.candidates || []).map(c =>
           '<option value="' + esc(c.name) + '"></option>').join("");
@@ -230,6 +249,9 @@ export function createEconomyViews(ctx) {
       esc(job.position || pretty(job.industry)) + ' · ' + esc(money(job.wage.gold)) + " per shift" +
       (job.wage.item ? ' · ' + esc(pretty(job.wage.item)) +
         ' ×' + job.wage.quantity : '') +
+      (job.industry_xp != null ? '<p class="small">Industry XP ' + job.industry_xp + '/100 · Role XP ' + job.role_xp + '/100 · Focus: ' + esc(pretty(job.focus || "work")) + '</p>' : '') +
+      (job.product ? '<p class="small">Current work: ' + esc(pretty(job.product)) + '</p>' : '') +
+      (job.shift_reason ? '<p class="small">' + esc(job.shift_reason) + '</p>' : '') +
       '<div class="economy-actions">' +
       doButton("job-shift", "Work shift", 'data-company="' +
         esc(job.company_id) + '"' + disabled(!job.can_shift)) +
@@ -267,6 +289,8 @@ export function createEconomyViews(ctx) {
       panel("Work stats", "",
         line("Manual", w.manual) + line("Intelligence", w.intelligence) +
         line("Endurance", w.endurance) + line("Shifts completed", w.shifts)) +
+      panel("Trade experience", "", Object.entries(w.experience || {}).map(([trade,xp])=>line(pretty(trade),xp + "/100 XP")).join("") || '<p class="small">Complete paid shifts or work in your own company to gain trade experience.</p>') +
+      ((econ.career_experience || []).length ? panel("Role experience", "", econ.career_experience.map(r=>line(pretty(r.industry)+" · "+r.role,r.xp+"/100 XP")).join("")) : "") +
       panel("My jobs", "", jobs ||
         '<p class="small">No active company employment.</p>') +
       panel("Find a company", "",

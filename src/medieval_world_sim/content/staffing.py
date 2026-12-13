@@ -9,6 +9,7 @@ from __future__ import annotations
 # Title, main attribute, supporting attribute. Each trade has a career ladder:
 # three entry roles and two specialist/supervisory roles unlocked with growth.
 CAREERS = {
+    "horse_trainer": (("Stablehand", "endurance", "manual"), ("Groom", "manual", "endurance"), ("Exercise rider", "endurance", "intelligence"), ("Horse trainer", "intelligence", "endurance"), ("Master trainer", "intelligence", "manual")),
     "steelworks": (("Furnace hand", "manual", "endurance"), ("Ore hauler", "endurance", "manual"), ("Smelter", "manual", "intelligence"), ("Metallurgist", "intelligence", "manual"), ("Furnace master", "manual", "intelligence")),
     "tannery": (("Hide scraper", "manual", "endurance"), ("Curing hand", "endurance", "manual"), ("Leather dresser", "manual", "intelligence"), ("Dye specialist", "intelligence", "manual"), ("Master tanner", "manual", "intelligence")),
     "sawmill": (("Log carrier", "endurance", "manual"), ("Sawyer", "manual", "endurance"), ("Timber grader", "intelligence", "manual"), ("Millwright", "manual", "intelligence"), ("Mill foreman", "endurance", "intelligence")),
@@ -56,8 +57,22 @@ def positions(company) -> list[dict]:
             "id": str(slot), "title": title + (" " + str(slot // len(careers) + 1) if slot >= len(careers) else ""),
             "tier": tier + 1, "requirements": requirements,
             "focus": primary, "support": secondary,
+            "skill": f"{company.industry}:{slot % len(careers)}",
         })
     return result
+
+
+def role_for(company, worker_id, minute):
+    slot = next((s for s, who in occupancy(company, minute).items()
+                 if who == ("employee", worker_id)), None)
+    return next((p for p in positions(company) if p["id"] == slot), None)
+
+
+def career_skill(company, worker_id, minute, proprietor=False):
+    if proprietor:
+        return {"title": "Working proprietor", "skill": company.industry + ":owner",
+                "focus": CAREERS[company.industry][0][1]}
+    return role_for(company, worker_id, minute)
 
 
 def qualified(actor, slot: dict) -> bool:

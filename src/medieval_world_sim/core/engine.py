@@ -635,6 +635,34 @@ class WorldEngine:
         return self.companies_system.suggested_wage(worker_id, company_id)
 
     @atomic_action
+    def company_owner_shift(self, actor_id, company_id):
+        return self.companies_system.shift(actor_id, company_id, proprietor=True)
+
+    @atomic_action
+    def company_dismiss(self, actor_id, company_id, worker_id):
+        return self.companies_system.dismiss(actor_id, company_id, worker_id)
+
+    @atomic_action
+    def company_revoke_offer(self, actor_id, company_id, worker_id):
+        return self.companies_system.revoke_offer(actor_id, company_id, worker_id)
+
+    @atomic_action
+    def company_promote(self, actor_id, company_id, worker_id, position_id):
+        return self.companies_system.promote(actor_id, company_id, worker_id, position_id)
+
+    @atomic_action
+    def stable_set_price(self, actor_id, company_id, price):
+        return self.companies_system.set_training_price(actor_id, company_id, price)
+
+    @atomic_action
+    def stable_book_training(self, actor_id, company_id, breed, price):
+        return self.companies_system.book_training(actor_id, company_id, breed, price)
+
+    @atomic_action
+    def stable_cancel_training(self, actor_id):
+        return self.companies_system.cancel_training(actor_id)
+
+    @atomic_action
     def shift(self, worker_id: str, company_id: str) -> None:
         return self.companies_system.shift(worker_id, company_id)
 

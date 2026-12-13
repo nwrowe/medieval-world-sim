@@ -516,6 +516,12 @@ assert.match(multiplayerArcheryCity.renderTrack(),/You won! · Forfeit/);
 assert.match(city.renderStables(), /Your current horses/);
 assert.match(city.renderStables(), /Horses for sale at this location/);
 assert.match(city.renderStables(), /data-ui="horse-sell"/);
+state.economy = {stable_training:{providers:[{id:"trainer",name:"Silver Stables",price:12,facility:1,shifts:3,can_book:true}],remaining_minutes:0}};
+assert.match(city.renderStables(), /Silver Stables/);
+assert.match(city.renderStables(), /data-ui="stable-book" data-company="trainer" data-price="12"/);
+state.economy.stable_training.booking={company_name:"Silver Stables",breed:"moor_pony",price:12,city:"crownreach",expires_in_minutes:1440};
+assert.match(city.renderStables(), /data-ui="stable-cancel"/);
+delete state.economy;
 // Each track's SVG path has the same measured length for every lane,
 // distinct staggered starts, a shared finish line, and real-time duration.
 for (const [id, furlongs, oval_furlongs, straight_fraction, stretch_m] of [

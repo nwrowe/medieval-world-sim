@@ -40,6 +40,9 @@ class WorldState:
     archery_match_results: dict[str, dict] = field(default_factory=dict)
     horse_training: dict[tuple[str, str], dict[str, int]] = field(default_factory=dict)
     horse_xp: dict[tuple[str, str], int] = field(default_factory=dict)
+    # Client -> (company, breed, agreed price, requested minute).
+    stable_orders: dict[str, tuple[str, str, int, int]] = field(default_factory=dict)
+    stable_last_training: dict[str, int] = field(default_factory=dict)
     gauntlets: dict[str, dict] = field(default_factory=dict)
     gauntlet_cooldowns: dict[str, int] = field(default_factory=dict)
     gauntlet_results: dict[str, dict] = field(default_factory=dict)

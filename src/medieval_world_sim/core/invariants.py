@@ -133,6 +133,8 @@ def validate_world(world: WorldEngine) -> None:
                     account.work.endurance >= 0 and account.work.shifts >= 0 and
                     all(isinstance(v, int) and 0 <= v <= 100
                         for v in account.work.experience.values()) and
+                    all(type(k) is str and type(v) is int and 0 <= v <= 100
+                        for k,v in account.work.role_experience.items()) and
                     (account.id.startswith("arena:") or account.max_hp == 24 + 4 * (account.level - 1) + (
                         5 if "school:physical" in world.state.merit_claims.get(account.id, set())
                         else 0)) and
@@ -418,7 +420,17 @@ def validate_world(world: WorldEngine) -> None:
                 not 0 <= record[1] <= MEAD_DAILY_LIMIT or
                 record[0] > mead_day(world.minute)):
             raise AssertionError("Invalid tavern drink tally")
-    from ..content.industry import INDUSTRY_PRODUCTS
+    from ..content.industry import INDUSTRY_PRODUCTS, STABLE_INDUSTRY
+    for client, (cid, breed, price, requested) in world.state.stable_orders.items():
+        if (client not in world.actors or cid not in world.companies or
+                world.companies[cid].industry != STABLE_INDUSTRY or
+                breed not in world.state.horses.get(client, []) or
+                type(price) is not int or not 1 <= price <= 10000 or
+                type(requested) is not int or not 0 <= requested <= world.minute):
+            raise AssertionError("Invalid horse training booking")
+    for client, minute in world.state.stable_last_training.items():
+        if client not in world.actors or type(minute) is not int or not 0 <= minute <= world.minute:
+            raise AssertionError("Invalid horse training cooldown")
     from ..content.staffing import positions, occupancy, active_offer
     for company in world.companies.values():
         if (type(company.display_name) is not str or
@@ -430,9 +442,10 @@ def validate_world(world: WorldEngine) -> None:
                     for a in company.applicants)):
             raise AssertionError("Invalid company listing or applicants")
         if (type(company.product) is not str or
-                company.product and company.product not in INDUSTRY_PRODUCTS[company.industry]):
+                company.product and company.product not in INDUSTRY_PRODUCTS.get(company.industry, {})):
             raise AssertionError("Invalid company product selection")
-        if not 1 <= company.facility_level <= 5 or company.shifts_completed < 0:
+        if (not 1 <= company.facility_level <= 5 or company.shifts_completed < 0 or
+                type(company.training_price) is not int or not 1 <= company.training_price <= 10000):
             raise AssertionError("Invalid company quality state")
         if (not set(company.employee_positions) <= set(company.employees)
                 or not set(company.offer_positions) <= set(company.job_offers)

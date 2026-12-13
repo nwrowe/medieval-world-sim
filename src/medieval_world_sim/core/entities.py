@@ -41,6 +41,7 @@ class WorkStats:
     endurance: int = 10
     shifts: int = 0
     experience: dict[str, int] = field(default_factory=dict)
+    role_experience: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -337,6 +338,7 @@ class Company:
     offer_positions: dict[str, str] = field(default_factory=dict)
     offer_expires: dict[str, int] = field(default_factory=dict)
     applicant_positions: dict[str, str] = field(default_factory=dict)
+    training_price: int = 12
 
 
 @dataclass

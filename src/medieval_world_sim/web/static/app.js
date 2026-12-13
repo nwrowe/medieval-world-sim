@@ -64,7 +64,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     { id: "guilds", icon: "⚑", title: "Guilds" },
     { id: "merits", icon: "✶", title: "Renown" },
     { id: "market", icon: "⚖", title: "Market" },
-    { id: "companies", icon: "⚒", title: "Companies", onlyCity: "crownreach" },
+    { id: "companies", icon: "⚒", title: "Companies" },
     { id: "job", icon: "▣", title: "Occupation" },
     { id: "stables", icon: "♞", title: "Stables" },
     { id: "training-yard", icon: "⚔", title: "Training Yard" },
@@ -3091,6 +3091,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         if(horse) requestConfirmation({title:"Sell "+horse.name+"?",description:"You will receive "+money(horse.sale_price)+". This horse and its accumulated horse experience will be lost.",button:"Sell horse",command:"sell_racehorse",params:{breed:horse.id},success:"Horse sold"});
         break;
       }
+      case "stable-book": {
+        const form = element.closest("[data-stable-provider]");
+        const breed = form?.querySelector("select")?.value;
+        if (breed) action("stable_book_training",{company_id:element.dataset.company, breed, price:Number(element.dataset.price)},"Training booked");
+        break;
+      }
+      case "stable-cancel": action("stable_cancel_training",{},"Training booking cancelled"); break;
       case "horse-select":
         action("select_racehorse",{breed:element.dataset.breed},null); break;
       case "horse-race":

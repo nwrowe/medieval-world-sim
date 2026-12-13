@@ -92,4 +92,20 @@ assert.deepEqual(sent.pop(),{
   name:"company_set_product",params:{company_id:"river_bakery",product:"meal"}
 });
 assert.equal(actions.handleEconomyClick(target("unhandled","river_bakery")),false);
+assert.equal(actions.handleEconomyClick(target("company-owner-shift","river_bakery")),true);
+assert.deepEqual(sent.pop(),{name:"company_owner_shift",params:{company_id:"river_bakery"}});
+section = "production";
+state.economy.owned[0].service = true;
+state.economy.owned[0].training_price = 12;
+state.economy.owned[0].bookings = 1;
+assert.match(views.renderCompanies(), /Horse training uses grain and vegetables/);
+assert.match(views.renderCompanies(), /stable-price/);
+assert.match(views.renderCompanies(), /company-owner-shift/);
+state.economy.jobs[0].industry_xp=15;
+state.economy.jobs[0].role_xp=6;
+state.economy.jobs[0].shift_reason="No eligible horse training booking";
+state.economy.career_experience=[{industry:"horse_trainer",role:"Groom",xp:6}];
+assert.match(views.renderEmployment(), /Industry XP 15\/100/);
+assert.match(views.renderEmployment(), /No eligible horse training booking/);
+assert.match(views.renderEmployment(), /Role experience/);
 console.log("Economy views and delegated action handling passed");
