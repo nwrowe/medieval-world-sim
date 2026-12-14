@@ -13,7 +13,7 @@ PRIVATE_CARAVAN_EVENTS = {"caravan_raid", "caravan_player_battle",
 COMBAT_EVENTS = {"duel_started", "duel_round", "duel_finished", "duel_fled",
                  "duel_defender_fled", "duel_draw", "duel_flee_attempt",
                  "combat", "spell_cast", *PRIVATE_CARAVAN_EVENTS}
-QUEST_EVENTS = {"quest_accepted", "quest_completed"}
+QUEST_EVENTS = {"quest_accepted", "quest_completed", "quest_item_received", "quest_item_returned"}
 CONTEXT_EVENTS = { *QUEST_EVENTS,"starter_purchase", "gear_created", "equipped", "unequipped",
                   "hex_journey_started", "hex_arrived", "travel_started", "travel_stopped",
                   "duel_started", "duel_finished", "duel_draw", "duel_fled",

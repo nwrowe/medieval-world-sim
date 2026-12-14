@@ -1,6 +1,6 @@
 """Encounter identities and regional difficulty, separate from terrain geometry."""
 from dataclasses import dataclass
-from .tutorial import THIEF_SITE_ID, ROUTE_VERSIONS, thief_hex
+from .tutorial import THIEF_SITE_ID, ROUTE_VERSIONS, TUTORIAL_ID, STOLEN_POUCH, thief_hex
 from types import SimpleNamespace
 
 @dataclass(frozen=True)
@@ -11,6 +11,7 @@ class Encounter:
     archetype: str
     weapon: str
     attack: int
+    quest_drops: tuple[str, ...] = ()
 
 # Authored sites in the reviewed seed-7 map. The IDs and coordinates stay
 # unchanged so existing exploration saves and caravan identities remain valid.
@@ -57,10 +58,12 @@ def tutorial_thief_site(world, actor_id=None):
     version = story.get("version")
     x, y = thief_hex(version)
     return SimpleNamespace(id=THIEF_SITE_ID, x=x, y=y, kind="bandit_camp",
-                           name="Northern woods" if version in ROUTE_VERSIONS else "Eastern woods")
+                           name="Northern woods" if version in ROUTE_VERSIONS else "Eastern woods", version=version)
 
 def profile(world, site):
     if site.id == THIEF_SITE_ID:
+        if getattr(site, "version", None) == TUTORIAL_ID:
+            return Encounter(site.name, "Elin’s Pickpocket", 1, "bandit", "club", 1, (STOLEN_POUCH,))
         return Encounter(site.name, "Elin’s Cutpurse", 1, "bandit", "club", 1)
     if site.kind == "village":
         return None

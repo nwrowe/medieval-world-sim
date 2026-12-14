@@ -27,6 +27,7 @@ export function createCharacterViews(ctx) {
     const atCity = !p.destination && !state.world_map?.in_wilderness;
     const stash = atCity ? (p.stored_here || {}) : {};
     const carried = Object.entries(p.inventory).filter(([, qty]) => qty > 0).sort();
+    const questItems = Object.entries(p.quest_items || {}).filter(([, qty]) => qty > 0);
     const stored = Object.entries(stash).filter(([, qty]) => qty > 0).sort();
     const carryRows = carried.map(([item, qty]) => {
       const consumable = (p.consumables || []).find(c => c.item === item);
@@ -68,6 +69,8 @@ export function createCharacterViews(ctx) {
       '<p class="empty">Nothing stored in this city.</p>';
     return heading("", "Inventory", "") + '<div class="stack">' +
       panel("Carried goods", "", carryRows) +
+      (questItems.length ? panel("Quest items", "", questItems.map(([item, qty]) =>
+        '<div class="stash-row"><div><strong>' + esc(pretty(item)) + '</strong><p>' + qty + ' carried</p></div></div>').join("")) : "") +
       panel("Stored Goods", atCity ? "Available in " + pretty(p.city) : "",
         atCity ? stashRows : '<p class="empty">Storage is unavailable outside a city.</p>') +
       '</div>';
@@ -113,7 +116,7 @@ export function createCharacterViews(ctx) {
         characterRow("Experience toward next level", p.level_xp + " / " + xpNext) +
         characterRow("Health", p.hp + " / " + p.max_hp) +
         characterRow("Stamina", p.stamina + " / " + p.max_stamina) +
-        characterRow("Mana", p.mana + " / " + p.max_mana) +
+        (p.story?.hidden_pages?.includes("magic") ? "" : characterRow("Mana", p.mana + " / " + p.max_mana)) +
         characterRow("Age", p.age_days + (p.age_days === 1 ?
           " day" : " days"))) +
       panel("Combat Attributes", "",
@@ -140,7 +143,7 @@ export function createCharacterViews(ctx) {
         characterRow("Gold", money(p.gold)) +
         characterRow("Estimated net worth", money(state.net_worth_estimate)) +
         characterRow("Residence", homeName)) +
-      homeMagicPanel(state) + '</div>';
+      (p.story?.hidden_pages?.includes("magic") ? "" : homeMagicPanel(state)) + '</div>';
   }
   const modifierText = mods => Object.entries(mods || {}).map(([attr, pct]) =>
     (pct > 0 ? "+" : "") + pct + "% " + pretty(attr)).join(" · ");

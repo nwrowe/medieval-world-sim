@@ -772,7 +772,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     pending = true;
     const overnight = body?.action === "rent_tavern_room" ||
       (body?.action === "complete_quest" && body.params?.quest_id === "shelter" &&
-       ["fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(state?.player?.story?.version));
+       ["fallen_star_v4", "fallen_star_v5", "fallen_star_v6", "fallen_star_v7"].includes(state?.player?.story?.version));
     if (overnight) tutorialNight = true;
     const combatAction = path === "/api/action" && ["engage_duel","duel_turn","caravan_raid_turn","flee_duel"].includes(body?.action);
     const priorCombat = combatAction ? {...state, player:{...state.player}, duel:state.duel, users:state.users} : null;
@@ -875,6 +875,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         confirmationIntent = {title:"Quest item received", description:result.result.reward_message,
           button:"Acknowledge", acknowledgeOnly:true};
       }
+      if (body?.action === "complete_quest" && result.result?.removed_message) {
+        confirmationIntent = {title:"Quest item returned", description:result.result.removed_message,
+          button:"Acknowledge", acknowledgeOnly:true};
+      }
       if (typeof success === "function") notify(success(result.result));
       else if (success !== null) notify(body && body.action === "cast_spell" && result.result ?
         result.result.message : success);
@@ -885,13 +889,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       tutorialNight = false;
       pending = false;
       render();
-      if (overnight) {
-        const dawn = document.createElement("div");
-        dawn.className = "quest-dawn-fade";
-        dawn.setAttribute("aria-hidden", "true");
-        root.appendChild(dawn);
-        setTimeout(() => dawn.remove(), 650);
-      }
+      if (overnight) revealFromDark();
     }
   }
   function action(name, params, success) {
@@ -1020,10 +1018,36 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         trainingOptions(p.stamina) + '</select><button type="submit" class="button s gold"' +
         disabled(isBusy() || p.stamina<5) + '>Train</button></form>').join(""));
   }
+  function revealFromDark() {
+    const dawn = document.createElement("div");
+    dawn.className = "quest-dawn-fade";
+    dawn.setAttribute("aria-hidden", "true");
+    root.appendChild(dawn);
+    setTimeout(() => dawn.remove(), 650);
+  }
+  let enteringOathmere = false;
+  function enterOathmere() {
+    if (enteringOathmere) return;
+    enteringOathmere = true;
+    const night = document.createElement("div");
+    night.className = "quest-night-fade";
+    night.setAttribute("aria-hidden", "true");
+    // Mount outside the render root so a live snapshot cannot interrupt the fade.
+    document.body.appendChild(night);
+    setTimeout(() => {
+      completeIntroduction();
+      tab = state.player.story?.status === "active" ? "cityhall" : "character";
+      render();
+      night.remove();
+      revealFromDark();
+      enteringOathmere = false;
+    }, 450);
+  }
   function introductionPage() {
-    if (["fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(state.player.story?.version))
-      return '<div class="entry"><div class="entry-card"><h1>Your story begins</h1>' +
-        button("Continue", 'data-ui="enter-oathmere"', "full gold") + '</div></div>';
+    if (["fallen_star_v4", "fallen_star_v5", "fallen_star_v6", "fallen_star_v7"].includes(state.player.story?.version))
+      return '<div class="entry"><div class="entry-card"><div class="entry-seal">✦</div>' +
+        '<div class="eyebrow">Step 4 of 4 · Your story begins</div><h1>Welcome to Oathmere</h1>' +
+        button("Enter Oathmere", 'data-ui="enter-oathmere"', "full gold") + '</div></div>';
     return '<div class="entry"><div class="entry-card">' +
       '<div class="entry-seal">✦</div><div class="eyebrow">Step 4 of 4 · Your story begins</div>' +
       '<h1>Welcome to Oathmere</h1>' +
@@ -1306,8 +1330,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       Math.max(0, p.arrival_minute - state.minute) : 0;
     const travel = p.destination ?
       '<button class="cooldown-chip activity-clickable" type="button" data-activity-key="travel" data-ui="activity-travel" ' +
-      timerAttrs("Traveling to " + (p.hex_target ? "hex (" + p.hex_target.join(",") + ")" : pretty(p.destination)) + " · ", tripMinutes * 60) + ' ' +
-      'aria-label="' + esc("Traveling to " + (p.hex_target ? "hex " + p.hex_target.join(", ") : pretty(p.destination))) + '">' +
+      timerAttrs("Traveling to " + (p.hex_target ? "(" + p.hex_target.join(", ") + ")" : pretty(p.destination)) + " · ", tripMinutes * 60) + ' ' +
+      'aria-label="' + esc("Traveling to " + (p.hex_target ? "(" + p.hex_target.join(", ") + ")" : pretty(p.destination))) + '">' +
       '<span aria-hidden="true">♞</span><strong' + (secureWorldClock ? ' data-timer-display' : '') + '>' +
       esc(secureWorldClock ? compactWallTime(timerSeconds(tripMinutes * 60)) :
         state.dev_travel_seconds ? tripMinutes + "s" : simDuration(tripMinutes)) +
@@ -1486,8 +1510,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function tutorialPagePrompt(page) {
     const story = state?.player?.story;
     const quests = story?.quests || [];
-    const revised = ["fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(story?.version);
-    const labels = {shelter:"Speak with Elin", letter:"Speak with Mara", armory:"Speak with the armorer", guilds:"Learn about guilds"};
+    const revised = ["fallen_star_v4", "fallen_star_v5", "fallen_star_v6", "fallen_star_v7"].includes(story?.version);
+    const labels = {shelter:"Speak with Elin", letter:"Speak with Mara", armory:"Speak with the armorer", guilds:"Explore guilds"};
     const prompts = quests.filter(q => q.can_interact && q.interact_page === page && !(revised && q.id === "shelter")).map(q =>
       '<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' + esc(q.interaction?.intro || q.text) + '</p>' +
       button(q.interaction?.label || q.interaction_button || labels[q.id], 'data-ui="quest-interact" data-quest="' + esc(q.id) + '"' + disabled(isBusy()), "gold") + '</section>');
@@ -1510,10 +1534,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           button("Complete quest", 'data-ui="quest-complete" data-quest="' + esc(q.id) + '"' + disabled(isBusy()), "gold") + '</section>');
       }
     }
-    if (page === "tavern" && story?.version === "fallen_star_v6" && story.chapter === 5) {
-      const guidance = story.journal?.find(q => q.id === "letter");
-      if (guidance) prompts.push('<section class="story-panel tutorial-context" data-tutorial-context><p>' + esc(guidance.conclusion) + '</p></section>');
-    }
     if (page === "armory") {
       for (const q of quests.filter(q => q.ready && q.interact_page === page && q.interaction)) {
         prompts.push('<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' + esc(q.interaction.response) + '</p>' +
@@ -1522,7 +1542,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     }
     if (page === "world") {
       for (const q of quests.filter(q => q.status === "accepted" && (q.guide === "world" || q.can_fight))) {
-        const hint = q.map_target ? "Follow the highlighted hex (" + q.map_target.join(", ") + ")." : "Follow your quest objectives.";
+        const hint = q.map_target ? "Travel to the highlighted region (" + q.map_target.join(", ") + ")." : "Follow your quest objectives.";
         prompts.push('<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' +
           esc(q.can_fight ? (q.encounter?.intro || "You spot the cutpurse near the trees and raise your dagger.") : hint) + '</p>' +
           (q.can_fight ? button(q.encounter?.button || "Confront Elin’s Cutpurse", 'data-ui="quest-fight"' + disabled(isBusy()), "gold") : '') + '</section>');
@@ -1545,7 +1565,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       tavern: '[data-ui="tavern-room"]',
     };
     for (const node of root.querySelectorAll(Object.values(actions).join(",") + ', [data-ui="quest-interact"], [data-ui="quest-dialogue"], [data-ui="quest-fight"], [data-ui="quest-complete"]')) {
-      const relevant = (actions[tab] && node.matches(actions[tab]) && guides.has(tab)) ||
+      const roomNeeded = quests.some(q => q.status === "accepted" && q.guide === "tavern" &&
+        q.objectives?.some(o => o.key === "room" && o.progress < o.target));
+      const relevant = (actions[tab] && node.matches(actions[tab]) && guides.has(tab) &&
+        (tab !== "tavern" || roomNeeded)) ||
         (node.dataset.ui === "quest-interact" || node.dataset.ui === "quest-dialogue" || node.dataset.ui === "quest-fight" || node.dataset.ui === "quest-complete");
       node.classList.toggle("quest-guide", !node.disabled && Boolean(relevant));
     }
@@ -1611,7 +1634,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       meterStat("Life", defensivePlayback.current?.remaining_hp ?? p.hp,
         defensivePlayback.current?.max_hp ?? p.max_hp, "health", p.health_next_sim_seconds) +
       meterStat("Stamina", p.stamina, p.max_stamina, "stamina", p.stamina_next_sim_seconds) +
-      meterStat("Mana", p.mana, p.max_mana, "mana", p.mana_next_sim_seconds) +
+      (p.story?.hidden_pages?.includes("magic") ? "" : meterStat("Mana", p.mana, p.max_mana, "mana", p.mana_next_sim_seconds)) +
       '<div class="gold-total"><strong>' +
       esc(money(p.gold)) + '</strong></div>' +
       '<div class="cooldown-strip activity-strip" aria-label="Active activities">' +
@@ -1938,10 +1961,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<h2 id="level-title">LEVEL ' + levelCelebration.to + '!</h2>' +
       '<div class="level-gains"><span>+' +
       (levelCelebration.to - levelCelebration.from) + ' level</span>' +
-      '<span>+' + levelCelebration.hp + ' Health Capacity</span>' +
+      (levelCelebration.hp > 0 ? '<span>+' + levelCelebration.hp + ' Health Capacity</span>' : '') +
       (levelCelebration.strength > 0 ? '<span>+' + levelCelebration.strength + ' Strength</span>' : '') +
       (levelCelebration.defense > 0 ? '<span>+' + levelCelebration.defense + ' Defense</span>' : '') +
-      (levelCelebration.mana > 0 ? '<span>+' + levelCelebration.mana +
+      (levelCelebration.mana > 0 && !state.player.story?.hidden_pages?.includes("magic") ? '<span>+' + levelCelebration.mana +
         ' Mana Capacity</span>' : '') + '</div>' +
       button("Continue", 'data-ui="dismiss-level"', "gold") +
       '</div></div>';
@@ -3004,16 +3027,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         emailLink = null; authMessage = ""; render(); break;
       case "onboarding-appearance-done":
         appearanceDone = true;
-        if (["fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(state.player.story?.version)) {
-          completeIntroduction();
-          tab = "cityhall";
-        } else try { localStorage.setItem(introKey(state.actor_id), "welcome"); } catch {}
+        try { localStorage.setItem(introKey(state.actor_id), "welcome"); } catch {}
         render(); break;
       case "enter-oathmere":
-        completeIntroduction();
-        tab = state.player.story?.status === "active" ? "cityhall" : "character";
-        render();
-        break;
+        enterOathmere(); break;
       case "quest-opening-continue":
         openingScene = Math.min(openingScene + 1, state.player.story.opening_scenes.length - 1);
         render(); break;
@@ -3293,9 +3310,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         if (!t?.room_available) break;
         requestConfirmation({
           title: "Rent a room?",
-          description: "Pay " + t.room_price + " gold to double Life, Stamina and Mana recovery for 30 game minutes. If your rested cooldown is ready, also gain 14 rested efforts (+5% training). Available again after 24 game hours.",
+          description: "Pay " + t.room_price + " gold to temporarily enhance Health, Stamina and Mana recovery.",
           button: "Rent room", command: "rent_tavern_room",
-          params: {}, success: "Room rented; recovery doubled"
+          params: {}, success: "Room rented. Your recovery is enhanced."
         });
         break;
       }

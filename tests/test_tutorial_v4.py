@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from medieval_world_sim.content.combat_attributes import STARTING_STATS
-from medieval_world_sim.content.tutorial import DIALOGUE_TUTORIAL_ID, GUIDED_ROUTE_TUTORIAL_ID, ROUTE_VERSIONS, TUTORIAL_ID, TUTORIAL_TEXT
+from medieval_world_sim.content.tutorial import DIALOGUE_TUTORIAL_ID, GUIDED_ROUTE_TUTORIAL_ID, ROUTE_VERSIONS, CURRENT_RULE_VERSIONS, PREVIOUS_TUTORIAL_ID, TUTORIAL_ID, TUTORIAL_TEXT, V6_TEXT
 from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.session import GameSession
 
@@ -49,7 +49,8 @@ class TutorialV4Tests(unittest.TestCase):
 
                 self.assertEqual(story()["version"], self.version)
                 revised = self.version in ROUTE_VERSIONS
-                v6 = self.version == TUTORIAL_ID
+                v6 = self.version in CURRENT_RULE_VERSIONS
+                v7 = self.version == TUTORIAL_ID
                 wood_hex = (20, 22) if v6 else (19, 22)
                 if revised:
                     self.assertEqual(game.snapshot()["world_map"]["towns"], [])
@@ -57,10 +58,11 @@ class TutorialV4Tests(unittest.TestCase):
                     with self.assertRaises(ActionError):
                         action("travel", destination="crownreach")
                 self.assertEqual(len(story()["opening_scenes"]), 3)
-                copy = TUTORIAL_TEXT["quests"]
-                lines = TUTORIAL_TEXT["elin_dialogue"]
+                text = V6_TEXT if self.version == PREVIOUS_TUTORIAL_ID else TUTORIAL_TEXT
+                copy = text["quests"]
+                lines = text["elin_dialogue"]
                 if v6:
-                    self.assertEqual(story()["opening_scenes"], TUTORIAL_TEXT["opening_scenes"])
+                    self.assertEqual(story()["opening_scenes"], text["opening_scenes"])
                     self.assertEqual(story()["current"]["title"], copy["shelter"]["title"])
                     self.assertEqual(story()["current"]["objectives"][0]["label"], copy["shelter"]["objectives"]["innkeeper"])
                 else:
@@ -194,8 +196,23 @@ class TutorialV4Tests(unittest.TestCase):
                         action("duel_turn", move="dagger", node_id="")
                     self.assertEqual(game.world.state.last_duels["hero"]["outcome"], "won")
                     self.assertFalse(story()["current"]["can_fight"])
+                    if v7:
+                        self.assertEqual(game.snapshot()["last_duel"]["opponent_name"], "Elin’s Pickpocket")
+                        self.assertEqual(player()["quest_items"], {"stolen_coin_pouch": 1})
+                        self.assertEqual(game.snapshot()["last_duel"]["item_drops"],
+                                         [{"item": "stolen_coin_pouch", "name": "stolen coin pouch", "quantity": 1}])
+                        # It is never a tradable or discardable resource.
+                        self.assertNotIn("stolen_coin_pouch", player()["inventory"])
+                        self.assertEqual(GameSession(path).snapshot()["player"]["quest_items"], player()["quest_items"])
+                        with self.assertRaises(ActionError):
+                            quest("complete", "thief")
+                    else:
+                        self.assertEqual(player()["quest_items"], {})
                     travel(18, 22)
-                    quest("complete", "thief")
+                    finished_thief = quest("complete", "thief")
+                    if v7:
+                        self.assertIn("removed from your inventory", finished_thief["removed_message"])
+                        self.assertEqual(player()["quest_items"], {})
                     self.assertEqual(player()["gold"], 30 if revised else 12)
                     self.assertEqual(story()["available_count"], 1 if v6 else 2 if revised else 3)
                     if revised:
@@ -247,7 +264,10 @@ class TutorialV4Tests(unittest.TestCase):
                             quest("interact", "guilds")
                             quest("complete", "guilds")
                             self.assertEqual(story()["current"]["text"], copy["oath"]["description"])
-                            quest("accept", "oath")
+                            if v7:
+                                self.assertTrue(story()["current"]["continue_only"])
+                            else:
+                                quest("accept", "oath")
                             quest("complete", "oath")
                             self.assertEqual(story()["status"], "complete")
                     else:
@@ -299,6 +319,10 @@ class TutorialV5Tests(TutorialV4Tests):
 
 
 class TutorialV6Tests(TutorialV4Tests):
+    version = PREVIOUS_TUTORIAL_ID
+
+
+class TutorialV7Tests(TutorialV4Tests):
     version = TUTORIAL_ID
 
     def test_preview_reset_drops_previously_revealed_route(self):

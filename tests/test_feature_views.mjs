@@ -752,6 +752,22 @@ state.player.story = {version:"fallen_star_v6",status:"complete",chapter:8,total
 assert.match(city.renderCityHall(),/A new ending/);
 assert.match(city.renderCityHall(),/Your tale continues/);
 
+state.player.story = {version:"fallen_star_v7",status:"active",chapter:7,total:7,
+ quests:[{id:"oath",title:"Origins of Oathmere",text:"The survivors rebuilt.",status:"available",continue_only:true,can_accept:true,objectives:[]}],journal:[]};
+const endingPage = city.renderCityHall();
+assert.match(endingPage,/data-ui="quest-complete" data-quest="oath">Continue/);
+assert.doesNotMatch(endingPage,/Accept quest|Complete quest/);
+state.player.story.dialogue = {node:"unopened"};
+assert.equal(city.renderTavern(),"");
+state.player.story.dialogue.node = "greeting";
+assert.match(city.renderTavern(),/Temporarily enhance Health, Stamina and Mana recovery/);
+state.player.quest_items = {stolen_coin_pouch:1};
+const inventoryWithPouch = character.renderInventory();
+assert.match(inventoryWithPouch,/Quest items/);
+assert.match(inventoryWithPouch,/stolen[ _]coin[ _]pouch/i);
+assert.doesNotMatch(inventoryWithPouch,/data-item="stolen_coin_pouch"/);
+delete state.player.quest_items;
+
 state = beforeStoryState;
 const oldPropertyState = state;
 state = {...state,
@@ -912,6 +928,9 @@ const bountyVictory={...state,duel:null,last_duel:{
   report_log:["Round 2: [[player:alice]] (Sword) hit [[pve:site-1:player:alice]] for 4 damage"]}};
 assert.equal(combatOutcome(bountyVictory).message,"Alice defeated Restless Sentry and claimed a bounty, earning 8 gold and 10 experience.");
 assert.equal(combatOutcome(bountyVictory).tone,"success");
+assert.equal(combatOutcome(bountyVictory,{outcome:"won",pve:true,opponent_name:"Elin’s Pickpocket",xp:11,
+  item_drops:[{item:"stolen_coin_pouch",name:"stolen coin pouch",quantity:1}]}).message,
+  "Alice defeated Elin’s Pickpocket, earning 11 experience and a stolen coin pouch.");
 const winHtml=createCommunityViews({...helpers,getState:()=>bountyVictory,getPending:()=>false}).renderDuel();
 assert.match(winHtml,/combat-result-summary success/);
 assert.match(winHtml,/and claimed a bounty, earning 8 gold and 10 experience/);

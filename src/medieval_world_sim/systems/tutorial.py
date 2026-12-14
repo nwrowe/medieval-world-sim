@@ -3,8 +3,13 @@ from ..content.tutorial import (TUTORIAL_ID, TUTORIAL_VERSIONS, STAGES_BY_VERSIO
                                 QUESTS_BY_VERSION, QUEST_STAGE_BY_VERSION, REWARD_BY_VERSION,
                                 OPENING_SCENES_BY_VERSION, DIALOGUE_BY_VERSION, DIALOGUE_VERSIONS, village_position,
                                 FIREWOOD_HEX, firewood_hex, thief_hex, THIEF_SITE_ID, at_alderwick,
-                                ROUTE_VERSIONS, V6_INTERACTIONS, TUTORIAL_TEXT)
+                                ROUTE_VERSIONS, CURRENT_RULE_VERSIONS, PREVIOUS_TUTORIAL_ID, V6_TEXT, TUTORIAL_TEXT,
+                                STOLEN_POUCH, QUEST_ITEM_NAMES)
 from ..errors import ActionError
+
+
+def writing(version):
+    return TUTORIAL_TEXT if version == TUTORIAL_ID else V6_TEXT if version == PREVIOUS_TUTORIAL_ID else {}
 
 
 class Tutorial:
@@ -18,6 +23,8 @@ class Tutorial:
             "quests": {q.id: {"status": "locked", "counts": {o.key: 0 for o in q.objectives}}
                        for q in quests.values()},
         }
+        if version == TUTORIAL_ID:
+            story["quest_items"] = {}
         self.world.state.initial_gold += story["reserve"]
         if version in DIALOGUE_VERSIONS:
             story["dialogue"] = "unopened"
@@ -32,7 +39,7 @@ class Tutorial:
         stages = STAGES_BY_VERSION[story["version"]]
         if story["stage"] < len(stages):
             for q in stages[story["stage"]]:
-                if story["version"] == TUTORIAL_ID and q.id == "letter" and story["quests"]["training"]["status"] != "completed":
+                if story["version"] in CURRENT_RULE_VERSIONS and q.id == "letter" and story["quests"]["training"]["status"] != "completed":
                     continue
                 story["quests"][q.id]["status"] = "available"
 
@@ -77,8 +84,8 @@ class Tutorial:
         self.world._emit("quest_accepted", actor_id, q.id, q.title,
                          q.text, tuple(o.label for o in q.objectives))
         if q.id == "thief" and story["version"] in ROUTE_VERSIONS:
-            message = (TUTORIAL_TEXT["quests"]["thief"]["reward_message"]
-                       if story["version"] == TUTORIAL_ID else "You received a rusty dagger.")
+            message = (writing(story["version"])["quests"]["thief"]["reward_message"]
+                       if story["version"] in CURRENT_RULE_VERSIONS else "You received a rusty dagger.")
             return {"quest_id": q.id, "reward_message": message}
         return {"quest_id": q.id}
 
@@ -117,13 +124,32 @@ class Tutorial:
                 any(actor_id in (d.attacker_id, d.defender_id, *d.assistants)
                     for d in self.world.state.duels.values()))
 
+    def quest_items(self, actor_id):
+        story = self.state(actor_id)
+        return dict(story.get("quest_items", {})) if story else {}
+
+    def award_encounter_items(self, actor_id, drops):
+        """Protected quest loot, separate from tradable cargo and production."""
+        story = self.state(actor_id)
+        if not story or story["version"] != TUTORIAL_ID:
+            return []
+        awarded = []
+        for item in drops:
+            if item == STOLEN_POUCH and self.thief_available(actor_id) and not story["quest_items"].get(item):
+                story["quest_items"][item] = 1
+                awarded.append({"item": item, "name": QUEST_ITEM_NAMES[item], "quantity": 1})
+                self.world._emit("quest_item_received", actor_id, item, QUEST_ITEM_NAMES[item], 1)
+        return awarded
+
     def _progress(self, actor, entry, o, q):
         key = o.key
         if key == "village":
             wood_target = next((objective.target for objective in q.objectives if objective.key == "wood"), 0)
             return int(at_alderwick(self.world, actor) and
                        min(entry["counts"].get("wood", 0), actor.inventory.get("timber", 0)) >= wood_target
-                       and entry["counts"].get("thief", 1))
+                       and entry["counts"].get("thief", 1)
+                       and (q.id != "thief" or self.state(actor.id)["version"] != TUTORIAL_ID
+                            or self.quest_items(actor.id).get(STOLEN_POUCH, 0)))
         if key == "city":
             return int(actor.destination is None and actor.wilderness_hex is None and actor.city == "crownreach")
         if key == "wood":
@@ -133,7 +159,10 @@ class Tutorial:
         return entry["counts"][key]
 
     def complete(self, actor_id, quest_id):
-        story, q, entry = self._quest(actor_id, quest_id, "accepted")
+        existing = self.state(actor_id)
+        narrative = bool(existing and existing["version"] == TUTORIAL_ID and quest_id == "oath"
+                         and existing["quests"]["oath"]["status"] == "available")
+        story, q, entry = self._quest(actor_id, quest_id, "available" if narrative else "accepted")
         actor = self.world._actor(actor_id)
         if not self._local(actor, q) or any(self._progress(actor, entry, o, q) < o.target for o in q.objectives):
             raise ActionError("Complete the objectives and return to the quest giver")
@@ -141,6 +170,11 @@ class Tutorial:
             actor.inventory["timber"] -= next(o.target for o in q.objectives if o.key == "wood")
             if not actor.inventory["timber"]:
                 del actor.inventory["timber"]
+        removed_message = None
+        if q.id == "thief" and story["version"] == TUTORIAL_ID:
+            del story["quest_items"][STOLEN_POUCH]
+            self.world._emit("quest_item_returned", actor_id, STOLEN_POUCH, QUEST_ITEM_NAMES[STOLEN_POUCH], 1)
+            removed_message = "The stolen coin pouch was removed from your inventory."
         if q.id == "shelter" and story["version"] in DIALOGUE_VERSIONS:
             if self._in_combat(actor_id):
                 raise ActionError("Finish combat before resting")
@@ -154,14 +188,15 @@ class Tutorial:
             story["reserve"] -= q.gold
             actor.gold += q.gold
         entry["status"] = "completed"
-        if q.id == "training" and story["version"] == TUTORIAL_ID:
+        if q.id == "training" and story["version"] in CURRENT_RULE_VERSIONS:
             story["quests"]["letter"]["status"] = "available"
         self.world._emit("quest_completed", actor_id, q.id, q.title, q.conclusion, q.gold)
         stages = STAGES_BY_VERSION[story["version"]]
         if all(story["quests"][x.id]["status"] == "completed" for x in stages[story["stage"]]):
             story["stage"] += 1
             self._open(story)
-        return {"completed": q.id, "finished": story["stage"] == len(stages)}
+        return {"completed": q.id, "finished": story["stage"] == len(stages),
+                **({"removed_message": removed_message} if removed_message else {})}
 
     def observe(self, kind, data):
         story = self.state(data.get("actor_id"))
@@ -169,7 +204,7 @@ class Tutorial:
             return
         actor = self.world._actor(data["actor_id"])
         if kind == "wilderness_gathered" and data["item"] == "timber":
-            if story["version"] == TUTORIAL_ID and actor.wilderness_hex != FIREWOOD_HEX:
+            if story["version"] in CURRENT_RULE_VERSIONS and actor.wilderness_hex != FIREWOOD_HEX:
                 return
             key, gained = "wood", data["quantity"]
         elif kind == "encounter_finished" and data["site_id"] == THIEF_SITE_ID and data["outcome"] == "won":
@@ -205,7 +240,7 @@ class Tutorial:
             if projected["progress"] >= o.target:
                 continue
             if o.key == "wood":
-                if version == TUTORIAL_ID:
+                if version in CURRENT_RULE_VERSIONS:
                     return "gathering" if actor.wilderness_hex == FIREWOOD_HEX and not actor.destination else "world"
                 return "world" if at_alderwick(self.world, actor) or actor.destination or actor.wilderness_hex is None else "gathering"
             if o.key == "thief":
@@ -244,18 +279,19 @@ class Tutorial:
                         town = self.world.geography_settlements["crownreach"]
                         map_target = [town.x, town.y]
                     elif q.id == "firewood" and entry["status"] == "accepted" and objectives[0]["progress"] < objectives[0]["target"]:
-                        map_target = list(firewood_hex(version)) if version == TUTORIAL_ID or at_alderwick(self.world, actor) else None
+                        map_target = list(firewood_hex(version)) if version in CURRENT_RULE_VERSIONS or at_alderwick(self.world, actor) else None
                     elif q.id == "thief" and entry["status"] == "accepted" and not entry["counts"]["thief"]:
                         map_target = list(thief_hex(version))
                     elif q.location == "village":
                         map_target = list(village_position(self.world))
-                copy = TUTORIAL_TEXT["quests"][q.id] if version == TUTORIAL_ID else {}
+                copy = writing(version).get("quests", {}).get(q.id, {})
                 current.append({"id": q.id, "title": q.title, "text": q.text, "status": entry["status"],
                                 "conclusion": q.conclusion, "objectives": objectives, "ready": ready,
                                 "guide": guide, "map_target": map_target, "gold": q.gold,
                                 "can_accept": local or (q.id == "road" and at_alderwick(self.world, actor)),
                                 "interact_page": {"shelter":"tavern","letter":"tavern","armory":"armory","guilds":"guilds"}.get(q.id),
-                                **({"interaction": V6_INTERACTIONS[q.id].copy()} if version == TUTORIAL_ID and q.id in V6_INTERACTIONS else {}),
+                                **({"interaction": copy["interaction"].copy()} if "interaction" in copy else {}),
+                                **({"continue_only": True} if version == TUTORIAL_ID and q.id == "oath" else {}),
                                 **({"encounter": copy["encounter"].copy()} if "encounter" in copy else {}),
                                 **({"interaction_button": copy["interaction_button"]} if "interaction_button" in copy else {}),
                                 "can_interact": entry["status"] == "accepted" and local and
@@ -270,7 +306,7 @@ class Tutorial:
             line, options = DIALOGUE_BY_VERSION[version][node]
             dialogue = {"node": node, "text": line, "options": [{"id": value, "label": label} for value, label, _ in options]}
         return {"version": story["version"], "status": "active" if current else "complete",
-                "title": TUTORIAL_TEXT["story_title"] if version == TUTORIAL_ID else "The Fallen Star",
+                "title": writing(version).get("story_title", "The Fallen Star"),
                 "chapter": index + 1, "total": len(stages),
                 "completed": sum(e["status"] == "completed" for e in story["quests"].values()),
                 "available_count": sum(q["status"] == "available" for q in current),
@@ -281,8 +317,8 @@ class Tutorial:
                    if revised and story["quests"]["shelter"]["status"] == "available" else {}),
                 "hidden_pages": (["training-yard"] if index < 3 else []) +
                                 (["magic", "guilds"] if index < 5 else []),
-                **({"ending": {"title": quests["oath"].title, "text": TUTORIAL_TEXT["quests"]["oath"]["ending"]}}
-                   if version == TUTORIAL_ID and not current else {}),
+                **({"ending": {"title": quests["oath"].title, "text": writing(version)["quests"]["oath"]["ending"]}}
+                   if version in CURRENT_RULE_VERSIONS and not current else {}),
                 "journal": [{"id": q.id, "title": q.title, "conclusion": q.conclusion}
                             for q in quests.values() if story["quests"][q.id]["status"] == "completed"]}
 
@@ -295,6 +331,11 @@ class Tutorial:
             fields.add("dialogue")
             assert story["dialogue"] in DIALOGUE_BY_VERSION[version]
             assert (story["dialogue"] == "welcome") == bool(story["quests"]["shelter"]["counts"]["innkeeper"])
+        if version == TUTORIAL_ID:
+            fields.add("quest_items")
+            thief = story["quests"]["thief"]
+            expected = {STOLEN_POUCH: 1} if thief["status"] == "accepted" and thief["counts"]["thief"] else {}
+            assert story["quest_items"] == expected
         assert set(story) == fields
         assert type(story["stage"]) is int and 0 <= story["stage"] <= len(stages)
         assert set(story["quests"]) == set(quests)
@@ -303,7 +344,7 @@ class Tutorial:
         for qid, entry in story["quests"].items():
             stage = QUEST_STAGE_BY_VERSION[version][qid]
             allowed = {"completed"} if stage < story["stage"] else {"locked"} if stage > story["stage"] else {"available", "accepted", "completed"}
-            if version == TUTORIAL_ID and qid == "letter" and stage == story["stage"] and story["quests"]["training"]["status"] != "completed":
+            if version in CURRENT_RULE_VERSIONS and qid == "letter" and stage == story["stage"] and story["quests"]["training"]["status"] != "completed":
                 allowed = {"locked"}
             assert set(entry) == {"status", "counts"} and entry["status"] in allowed
             targets = {o.key: o.target for o in quests[qid].objectives}

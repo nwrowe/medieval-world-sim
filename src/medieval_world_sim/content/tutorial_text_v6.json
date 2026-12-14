@@ -1,0 +1,144 @@
+{
+  "story_title": "The Fallen Star",
+  "opening_scenes": [
+    "You awaken to the smell of cookfires; your stomach aches with hunger. Cold earth presses on you, and you realize you are lying in a field of grass. You stand unsteadily, brushing off stray leaves and twigs. Your clothes are damp, and your pockets are empty. Looking around, you see a nearby stand of alder trees. Smoke curls from a handful of thatched roofs in the distance. Unsure of what to do, you make your way towards the distant cluster of buildings.",
+    "You approach the small village as twilight fades to dusk. There is just enough light to read a wooden sign that swings at the entrance: Alderwick. You play the word in your mind, testing it. Do you know this place? Uncertain, you continue toward the center of town and the smell of cooking meats and breads.",
+    "The dirt path is empty of people as you approach the only stone building in the village. A board over the doorway shows an image of a jumping fish. Voices and laughter come from within. You have no coin, but you could use a warm meal and some information on where you are."
+  ],
+  "elin_dialogue": {
+    "unopened": {
+      "text": "You step towards the inn and open the door.",
+      "choices": {
+        "speak": "Step into the tavern"
+      }
+    },
+    "greeting": {
+      "text": "The inn's patrons go silent as you enter, curious yet wary of the newcomer. A graying, heavyset woman shuffles towards you, her presence identifying her as the innkeeper. She eyes your dirty boots disapprovingly as she approaches. ‘There is warm stew and fresh baked bread, but food and drink cost coin, stranger.’",
+      "choices": {
+        "no_coin": "I have no coin",
+        "where": "Where am I?"
+      }
+    },
+    "where": {
+      "text": "The innkeeper furrows her brow, a touch of confusion showing through her stern demeanor. ‘This is Alderwick, of course, just a stone's throw from Crownreach and the heart of the Aurelian Empire. Now are you going to hand over some coin or continue to waste my time?’",
+      "choices": {
+        "no_coin": "I have none"
+      }
+    },
+    "work": {
+      "text": "‘Well, I cannot feed every lost soul who comes through my door.’ The innkeeper looks you up and down, considering. ‘But there is work to be done, if you are willing.’ She stops abruptly. ‘You're going to ask me for a room for the night as well, aren't you?’",
+      "choices": {
+        "yes": "Yes, please"
+      }
+    },
+    "work_after_where": {
+      "text": "‘Well, I cannot afford to feed every lost soul who comes through my door.’ The innkeeper looks you up and down, considering. ‘But there is work to be done, if you are willing.’ She stops abruptly. ‘You're going to ask me for a room for the night as well, aren't you?’",
+      "choices": {
+        "yes": "Yes, please"
+      }
+    },
+    "welcome": {
+      "text": "The innkeeper grunts in annoyance, but you appear to have won her over. ‘I'm Elin, the purveyor of this establishment. Welcome to Alderwick.’",
+      "choices": {}
+    }
+  },
+  "quests": {
+    "shelter": {
+      "title": "A Stranger at Dusk",
+      "objectives": {
+        "innkeeper": "Speak with the tavern innkeeper"
+      },
+      "conclusion": "Elin offers you a meal and a room for the night in exchange for tomorrow's work. You awaken rested, with your health and stamina restored."
+    },
+    "firewood": {
+      "title": "An Honest Day's Work",
+      "description": "Refreshed from a night's rest, you make your way down from your room towards the inn's common area. Elin greets you and points to the dwindling woodpile beside the hearth. ‘Bring me four bundles of dry timber. Don't cut down our own trees, mind you; the woodlands just outside the village should have what I need. Find something that has already fallen but hasn't yet gone to rot. Bring the timber back here and your room and board is paid.’",
+      "objectives": {
+        "wood": "Gather 4 timber in the woods east of Alderwick (20, 22)",
+        "village": "Return to Alderwick with the timber"
+      },
+      "conclusion": "Elin examines the dry timber and nods approvingly. ‘That settles your debt, stranger. You kept your word.’"
+    },
+    "thief": {
+      "title": "A Debt in Steel",
+      "description": "‘If you're going to hang around here, I have a job for you that I'd rather not risk my staff with.’ Elin lowers her voice. ‘A pickpocket stole a coin pouch from one of my guests and fled into the woods. I would deal with it myself, but I cannot leave my guests. Take this old dagger, if you are willing to help. Equip it before you go. Look for the thief in the area north of Alderwick. I'm willing to pay you a share of the gold you recover.’",
+      "objectives": {
+        "weapon": "Equip a weapon",
+        "thief": "Defeat Elin's Cutpurse in the northern woods",
+        "village": "Return to Alderwick"
+      },
+      "conclusion": "You return to the tavern with the stolen pouch. Elin's relief is plain. ‘Keep the dagger, and take these coins in payment.’ Elin looks you up and down, appraising. ‘But one lucky fight doesn't make you ready for the road. You ought to learn how to defend yourself properly.’",
+      "encounter": {
+        "intro": "You spot the cutpurse near the trees and raise your dagger.",
+        "button": "Confront Elin’s Cutpurse"
+      },
+      "reward_message": "You received a rusty dagger."
+    },
+    "training": {
+      "title": "Steel and Resolve",
+      "description": "A small training yard stands between the houses of Alderwick. Get some training in before venturing out further.",
+      "objectives": {
+        "training": "Spend 10 Stamina training any combat attribute"
+      },
+      "conclusion": "You leave the yard with aching muscles and a little more confidence."
+    },
+    "letter": {
+      "title": "The Waykeeper's Guidance",
+      "description": "Elin nods in satisfaction at seeing your training progress. ‘The training yard will keep you fit, but there's more to training your combat attributes than meets the eye. We have a visitor staying at the inn by the name of Mara Venn. You can identify Mara by the four-pointed star on her cloak. Speak to her if you want to learn of the true magic of this place.’",
+      "objectives": {
+        "waykeeper": "Speak with Mara Venn at the tavern"
+      },
+      "conclusion": "You look at your map: the road to Crownreach lies southwest.",
+      "interaction": {
+        "intro": "As you enter the common area, a woman you had not noticed previously sits at a table in the corner, alone. A four-pointed star adorns a cloak that is pulled up over her head, hiding her face in shadow.",
+        "label": "Approach Mara Venn",
+        "response": "Mara pulls down her hood to reveal a surprisingly kind, youthful face. ‘Elin tells me you're new to this place?' She waves a hand, indicating for you to sit. 'The old stories say a star once fell upon the land, and strange occurances began to arise in its wake. The waykeepers follow the path of that star, and ever since the Fall they guide those that are new to its teachings. If you want answers, the waykeepers in Crownreach can help you.’ She flicks a finger, and an unlit candle on the table sparks to life. She offers to mark the route on your map."
+      }
+    },
+    "road": {
+      "title": "The Road to Crownreach",
+      "description": "Alderwick has begun to feel familiar, but the questions that brought you here remain. Mara has marked the road to Crownreach on your map; follow the route to the city's gates.",
+      "objectives": {
+        "city": "Arrive in Crownreach"
+      },
+      "conclusion": "The city walls tower around you, their banners bearing the same star as Mara's cloak. You are no longer quite the stranger who woke beneath the alders, but countless questions still remain. Perhaps Crownreach will help to answer some of these questions."
+    },
+    "armory": {
+      "title": "Tools of the Trade",
+      "description": "Crownreach's armorers sell weapons and protective equipment. You already have a dagger; learn where to obtain better gear as your fortunes grow.",
+      "objectives": {
+        "armory": "Speak with the armorer in Crownreach"
+      },
+      "conclusion": "The armorer explains the value of a sound blade and well-fitted armor.",
+      "interaction": {
+        "intro": "The armorer looks up from a workbench, where a blade and several pieces of armor lie waiting to be finished.",
+        "label": "Speak with the armorer",
+        "response": "The armorer gestures toward the equipment. ‘A good weapon increases the damage you deal. Armor reduces the damage you take on the parts of your body it covers. Quality determines how effective a piece of equipment is; durability is its remaining condition. Equipment wears with use, so keep an eye on its durability and repair it when needed.’"
+      }
+    },
+    "magic": {
+      "title": "Echoes of the Fallen Star",
+      "description": "You happen upon a waykeeper in the streets of Crownreach. When you stop them, they are all too happy to introduce you to their craft. They explain that magic appeared after the Fall, though nobody quite agrees on why. They suggest studying the foundations of the path of the star. True mastery alludes most, but for the truly blessed it may come with time.",
+      "objectives": {
+        "study": "Begin studying any spell"
+      },
+      "conclusion": "The experience raises more questions than answers."
+    },
+    "guilds": {
+      "title": "Shared Purpose",
+      "description": "Not everyone in Crownreach walks alone. Guilds bring together people with common interests and ambitions. Explore them, and join one if you so choose.",
+      "objectives": {
+        "guild": "Visit the guild hall"
+      },
+      "conclusion": "You begin to understand how people make a place for themselves in the realm.",
+      "interaction_button": "Learn about guilds"
+    },
+    "oath": {
+      "title": "Origins of Oathmere",
+      "description": "The waykeepers speak of a gathering in the years following the Fall. With their homes destroyed and winter approaching, survivors gathered together and swore to help one another rebuild. What began as a small settlement grew over generations, and the land eventually became known as Oathmere.",
+      "objectives": {},
+      "conclusion": "You have learned something of the history of this land, though little to explain how you came to awaken in it.",
+      "ending": "For now, Crownreach seems as good a place as any to begin looking for answers."
+    }
+  }
+}

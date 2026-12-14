@@ -205,8 +205,9 @@ class EncounterSystem:
             _, _, reward, _ = w.state.bounties.pop(aid)
             w.actors[aid].gold += reward
             w._emit("bounty_completed", aid, site_id, spec.name, reward)
+        drops = w.story_system.tutorial.award_encounter_items(aid, spec.quest_drops) if outcome == "won" and spec.quest_drops else []
         w._emit("encounter_finished", aid, site_id, spec.name, outcome, reward, spec.tier)
-        return reward
+        return reward, drops
 
     def counter(self, foe, player, region):
         """Enemy-owned spell/weapon choice uses the same combat rolls and pairs."""

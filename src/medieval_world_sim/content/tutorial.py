@@ -1,13 +1,16 @@
 """The innkeeper-led Fallen Star tutorial, versioned independently of old saves."""
 from dataclasses import dataclass, replace
+from pathlib import Path
 from .story import Objective
 from .tutorial_text import load_tutorial_text, apply_quest_text, apply_dialogue_text
 
 LEGACY_TUTORIAL_ID = "fallen_star_v3"
 DIALOGUE_TUTORIAL_ID = "fallen_star_v4"
 GUIDED_ROUTE_TUTORIAL_ID = "fallen_star_v5"
-TUTORIAL_ID = "fallen_star_v6"
-ROUTE_VERSIONS = (GUIDED_ROUTE_TUTORIAL_ID, TUTORIAL_ID)
+PREVIOUS_TUTORIAL_ID = "fallen_star_v6"
+TUTORIAL_ID = "fallen_star_v7"
+CURRENT_RULE_VERSIONS = (PREVIOUS_TUTORIAL_ID, TUTORIAL_ID)
+ROUTE_VERSIONS = (GUIDED_ROUTE_TUTORIAL_ID, *CURRENT_RULE_VERSIONS)
 DIALOGUE_VERSIONS = (DIALOGUE_TUTORIAL_ID, *ROUTE_VERSIONS)
 TUTORIAL_VERSIONS = (LEGACY_TUTORIAL_ID, *DIALOGUE_VERSIONS)
 ALDERWICK_ID = "site-035"
@@ -226,18 +229,24 @@ V6_RULES = (
           if q.id == "magic" else q for q in V5_STAGES[5]),
     V5_STAGES[6],
 )
+# V7 adds the quest-item drop and single-step finale. Freeze V6 prose for
+# historical journals, keeping tutorial_text.json the only active writing file.
+V6_TEXT = load_tutorial_text(V6_RULES, V5_DIALOGUE, Path(__file__).with_name("tutorial_text_v6.json"))
 TUTORIAL_TEXT = load_tutorial_text(V6_RULES, V5_DIALOGUE)
-V6_STAGES = apply_quest_text(V6_RULES, TUTORIAL_TEXT)
-V6_INTERACTIONS = {qid: copy["interaction"] for qid, copy in TUTORIAL_TEXT["quests"].items()
-                   if "interaction" in copy}
+V6_STAGES = apply_quest_text(V6_RULES, V6_TEXT)
+V7_STAGES = apply_quest_text(V6_RULES, TUTORIAL_TEXT)
+STOLEN_POUCH = "stolen_coin_pouch"
+QUEST_ITEM_NAMES = {STOLEN_POUCH: "stolen coin pouch"}
 OPENING_SCENES_BY_VERSION = {DIALOGUE_TUTORIAL_ID: OPENING_SCENES,
                              GUIDED_ROUTE_TUTORIAL_ID: OPENING_SCENES,
+                             PREVIOUS_TUTORIAL_ID: tuple(V6_TEXT["opening_scenes"]),
                              TUTORIAL_ID: tuple(TUTORIAL_TEXT["opening_scenes"])}
 DIALOGUE_BY_VERSION = {DIALOGUE_TUTORIAL_ID: DIALOGUE,
                        GUIDED_ROUTE_TUTORIAL_ID: V5_DIALOGUE,
+                       PREVIOUS_TUTORIAL_ID: apply_dialogue_text(V5_DIALOGUE, V6_TEXT),
                        TUTORIAL_ID: apply_dialogue_text(V5_DIALOGUE, TUTORIAL_TEXT)}
 STAGES_BY_VERSION = {LEGACY_TUTORIAL_ID: STAGES, DIALOGUE_TUTORIAL_ID: V4_STAGES,
-                     GUIDED_ROUTE_TUTORIAL_ID: V5_STAGES, TUTORIAL_ID: V6_STAGES}
+                     GUIDED_ROUTE_TUTORIAL_ID: V5_STAGES, PREVIOUS_TUTORIAL_ID: V6_STAGES, TUTORIAL_ID: V7_STAGES}
 QUEST_STAGE_BY_VERSION = {version: {q.id: i for i, stage in enumerate(stages) for q in stage}
                           for version, stages in STAGES_BY_VERSION.items()}
 
@@ -252,7 +261,7 @@ def thief_hex(version):
 
 
 def firewood_hex(version):
-    return FIREWOOD_HEX if version == TUTORIAL_ID else LEGACY_FIREWOOD_HEX
+    return FIREWOOD_HEX if version in CURRENT_RULE_VERSIONS else LEGACY_FIREWOOD_HEX
 
 
 def village_position(world):

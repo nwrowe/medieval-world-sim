@@ -9,7 +9,7 @@
     "unopened": {
       "text": "You step towards the inn and open the door.",
       "choices": {
-        "speak": "Step into the tavern"
+        "speak": "Enter the tavern"
       }
     },
     "greeting": {
@@ -64,13 +64,13 @@
       "description": "‘If you're going to hang around here, I have a job for you that I'd rather not risk my staff with.’ Elin lowers her voice. ‘A pickpocket stole a coin pouch from one of my guests and fled into the woods. I would deal with it myself, but I cannot leave my guests. Take this old dagger, if you are willing to help. Equip it before you go. Look for the thief in the area north of Alderwick. I'm willing to pay you a share of the gold you recover.’",
       "objectives": {
         "weapon": "Equip a weapon",
-        "thief": "Defeat Elin's Cutpurse in the northern woods",
-        "village": "Return to Alderwick"
+        "thief": "Defeat Elin’s Pickpocket in the northern woods",
+        "village": "Return the stolen coin pouch to Elin in Alderwick"
       },
       "conclusion": "You return to the tavern with the stolen pouch. Elin's relief is plain. ‘Keep the dagger, and take these coins in payment.’ Elin looks you up and down, appraising. ‘But one lucky fight doesn't make you ready for the road. You ought to learn how to defend yourself properly.’",
       "encounter": {
-        "intro": "You spot the cutpurse near the trees and raise your dagger.",
-        "button": "Confront Elin’s Cutpurse"
+        "intro": "You spot the pickpocket near the trees and raise your dagger.",
+        "button": "Confront Elin’s Pickpocket"
       },
       "reward_message": "You received a rusty dagger."
     },
@@ -92,7 +92,7 @@
       "interaction": {
         "intro": "As you enter the common area, a woman you had not noticed previously sits at a table in the corner, alone. A four-pointed star adorns a cloak that is pulled up over her head, hiding her face in shadow.",
         "label": "Approach Mara Venn",
-        "response": "Mara pulls down her hood to reveal a surprisingly kind, youthful face. ‘Elin tells me you're new to this place?' She waves a hand, indicating for you to sit. 'The old stories say a star once fell upon the land, and strange occurances began to arise in its wake. The waykeepers follow the path of that star, and ever since the Fall they guide those that are new to its teachings. If you want answers, the waykeepers in Crownreach can help you.’ She flicks a finger, and an unlit candle on the table sparks to life. She offers to mark the route on your map."
+        "response": "Mara pulls down her hood to reveal a surprisingly kind, youthful face. ‘Elin tells me you're new to this place?’ She waves a hand, indicating for you to sit. ‘The old stories say a star once fell upon the land, and strange occurrences began to arise in its wake. The waykeepers follow the path of that star, and ever since the Fall they guide those that are new to its teachings.’ She flicks a finger, and an unlit candle on the table sparks to life. ‘If you want answers, the waykeepers in Crownreach are where I would start.’ She offers to mark the route on your map."
       }
     },
     "road": {
@@ -122,7 +122,7 @@
       "objectives": {
         "study": "Begin studying any spell"
       },
-      "conclusion": "The experience raises more questions than answers."
+      "conclusion": "You learn to train the magic of the Fall, but the experience raises more questions than answers."
     },
     "guilds": {
       "title": "Shared Purpose",
@@ -131,11 +131,11 @@
         "guild": "Visit the guild hall"
       },
       "conclusion": "You begin to understand how people make a place for themselves in the realm.",
-      "interaction_button": "Learn about guilds"
+      "interaction_button": "Explore guilds"
     },
     "oath": {
       "title": "Origins of Oathmere",
-      "description": "The waykeepers speak of a gathering in the years following the Fall. With their homes destroyed and winter approaching, survivors gathered together and swore to help one another rebuild. What began as a small settlement grew over generations, and the land eventually became known as Oathmere.",
+      "description": "The waykeepers speak of challenges in the years following the Fall. With their homes destroyed and winter approaching, survivors gathered together and swore to help one another rebuild. What began as a small settlement grew over generations. The land eventually became known as Oathmere.",
       "objectives": {},
       "conclusion": "You have learned something of the history of this land, though little to explain how you came to awaken in it.",
       "ending": "For now, Crownreach seems as good a place as any to begin looking for answers."

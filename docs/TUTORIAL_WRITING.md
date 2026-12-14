@@ -97,8 +97,8 @@ pull the updated branch onto your machine. Do not upload or edit saved player
 journal data.
 
 Text changes apply to new and existing characters on the current tutorial
-version (v6); an in-progress quest retains its ID, requirements and progress.
-Earlier tutorial versions remain frozen for compatibility. Historical
+version (v7); an in-progress quest retains its ID, requirements and progress.
+Earlier tutorial versions remain frozen for compatibility; leave tutorial_text_v6.json unchanged. Historical
 Chronicle entries restored from an older checkpoint may retain their original
 wording; journal replay may regenerate those entries with the revised wording.
 Previously recorded request receipts may also retain their original notification text. No text edit resets a character or changes the

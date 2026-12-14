@@ -16,6 +16,8 @@ EVENT_FIELDS = {
         "origin"
     ],
     "quest_accepted": ["actor_id", "quest_id", "title", "description", "objectives"],
+    "quest_item_received": ["actor_id", "item", "name", "quantity"],
+    "quest_item_returned": ["actor_id", "item", "name", "quantity"],
     "quest_completed": ["actor_id", "quest_id", "title", "conclusion", "gold"],
     "story_begun": ["actor_id", "story_id"],
     "story_chapter_completed": ["actor_id", "chapter_id", "title"],

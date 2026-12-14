@@ -109,6 +109,10 @@ export function combatOutcome(state, result = state?.last_duel) {
     const xp = result.xp_awarded ?? result.xp;
     if (xp) rewards.push(xp + " experience");
     if (result.war_honor) rewards.push(result.war_honor + " Honor");
+    for (const drop of result.item_drops || []) {
+      rewards.push(drop.quantity === 1 ? (/^[aeiou]/i.test(drop.name) ? "an " : "a ") + drop.name :
+        drop.quantity + " × " + drop.name);
+    }
     const suffix = (result.pve && result.gold ? " and claimed a bounty" : "") +
       (rewards.length ? ", earning " + rewards.join(" and ") : "") + ".";
     return make("Victory","success",own + " defeated " + opponent + suffix,
@@ -445,8 +449,9 @@ export function createCommunityViews(ctx) {
       combatName(id, person.name, state) + '</h3></div>' +
       characterMarkup(visual, "combat:" + id, esc, {front:true, impact:hit}) +
       progress(person.hp, person.max_hp) + '<p>' + person.hp + ' / ' + person.max_hp + ' HP</p>' +
-      '<div class="combat-mana">' + progress(mana, maxMana) +
-      '<p>' + mana + ' / ' + maxMana + ' mana</p></div></section>';
+      (!state.player.story?.hidden_pages?.includes("magic") ?
+        '<div class="combat-mana">' + progress(mana, maxMana) +
+        '<p>' + mana + ' / ' + maxMana + ' mana</p></div>' : '') + '</section>';
   }
 
   function combatPortraits(state, target, impacts = []) {
@@ -541,7 +546,7 @@ export function createCommunityViews(ctx) {
         result.outcome === "opponent_fled" ? "Opponent retreated" : "Retreated"
       ) : "No active duel";
       const opponent = result && (state.users || []).find(u => u.id === result.opponent_id);
-      const text = result?.arena ? combatOutcome(state,result)?.message : result?.pve ? (result.outcome === "won" ? result.opponent_name + " defeated" + (result.gold ? " · Bounty earned: " + money(result.gold) : "") : result.outcome === "draw" ? (result.draw_reason === "timeout" ? "Time expired." : "Fifteen rounds completed.") : result.outcome === "lost" ? "You were incapacitated." : "You withdrew.") : result?.caravan ? (result.outcome === "won" ?
+      const text = result?.arena ? combatOutcome(state,result)?.message : result?.pve ? (result.outcome === "won" ? combatOutcome(state, result)?.message : result.outcome === "draw" ? (result.draw_reason === "timeout" ? "Time expired." : "Fifteen rounds completed.") : result.outcome === "lost" ? "You were incapacitated." : "You withdrew.") : result?.caravan ? (result.outcome === "won" ?
         "Caravan defeated · " + money(result.gold) + " earned" :
         result.outcome === "draw" ? (result.draw_reason === "timeout" ? "Time expired." : "Round limit reached.") + " The caravan continues. No spoils." :
         result.outcome === "fled" ? "You withdrew from the raid." : "The caravan held the field.") :
@@ -621,7 +626,7 @@ export function createCommunityViews(ctx) {
       combatLog(duel, state) :
       '<p class="small">No combat rounds recorded yet.</p>';
     return heading("", (duel.arena ? "Gauntlet · "+duel.stage+"/10 · " : "Combat · ") + duel.opponent_name,
-      (defending ? "Defending automatically · " : "Choose your move · ") +
+      (defending ? "Defending automatically · " : "") +
       "Round " + (duel.round + 1) +
       (duel.max_rounds ? " of " + duel.max_rounds : "") +
       "") + combatTimer(duel) +

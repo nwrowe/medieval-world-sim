@@ -188,7 +188,7 @@ class TravelSystem:
                     from ..content.encounters import site_name
                     return site_name(self.world, place)
                 return place.name
-        return f"Hex ({target[0]},{target[1]})"
+        return f"({target[0]}, {target[1]})"
 
     @staticmethod
     def _path(start, target, previous):

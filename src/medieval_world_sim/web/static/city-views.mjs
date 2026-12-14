@@ -645,26 +645,28 @@ export function createCityViews(ctx) {
     const routes = {"training-yard":"Training Yard",equipment:"Equipment",magic:"Magic",world:"World Map"};
     const navigate = (page,label) => button(label, 'data-tab="' + esc(page) + '"', "secondary");
     let content = '';
-    if (["fallen_star_v3", "fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(story?.version)) {
+    if (["fallen_star_v3", "fallen_star_v4", "fallen_star_v5", "fallen_star_v6", "fallen_star_v7"].includes(story?.version)) {
       const cards = (story.quests || []).map(q => {
         const accepted = q.status === "accepted";
         return '<section class="story-panel quest-card"><div class="section-kicker">' +
-          (accepted ? (q.ready ? "Ready to complete" : "In progress") : "Available quest") +
+          (q.continue_only ? "Story" : accepted ? (q.ready ? "Ready to complete" : "In progress") : "Available quest") +
           '</div><h3>' + esc(q.title) + '</h3><p>' + esc(q.text) + '</p>' +
           (q.objectives.length ? '<div class="quest-objectives">' + q.objectives.map(o =>
             '<div class="quest-objective"><div><strong>' + (accepted && o.progress >= o.target ? "✓ " : "") +
             esc(o.label) + '</strong>' + (accepted ? '<small>' + o.progress + '/' + o.target + '</small>' : '') +
             '</div></div>').join('') + '</div>' : '') +
           (q.gold ? '<p class="small">Reward: ' + q.gold + ' gold</p>' : '') +
-          (!accepted ? button("Accept quest", 'data-ui="quest-accept" data-quest="' + esc(q.id) + '"' +
+          (q.continue_only ? button("Continue", 'data-ui="quest-complete" data-quest="' + esc(q.id) + '"' +
             disabled(!q.can_accept || isBusy()), "gold") :
-            (q.can_fight ? button(q.encounter?.button || "Confront Elin’s Cutpurse", 'data-ui="quest-fight"' + disabled(isBusy()), "gold") : '') +
-            (q.ready && !(["fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(story.version) && q.id === "shelter") ? '<p>' + esc(q.interaction?.response || q.conclusion) + '</p>' : '') +
-            button("Complete quest", 'data-ui="quest-complete" data-quest="' + esc(q.id) + '"' +
-              disabled(!q.ready || isBusy()), "gold")) + '</section>';
+          !accepted ? button("Accept quest", 'data-ui="quest-accept" data-quest="' + esc(q.id) + '"' +
+            disabled(!q.can_accept || isBusy()), "gold") :
+            (q.can_fight ? '<div class="quest-dialogue-options">' + button(q.encounter?.button || "Confront Elin’s Cutpurse", 'data-ui="quest-fight"' + disabled(isBusy()), "gold") + '</div>' : '') +
+            (q.ready && !(["fallen_star_v4", "fallen_star_v5", "fallen_star_v6", "fallen_star_v7"].includes(story.version) && q.id === "shelter") ? '<p>' + esc(q.interaction?.response || q.conclusion) + '</p>' : '') +
+            '<div class="quest-dialogue-options">' + button("Complete quest", 'data-ui="quest-complete" data-quest="' + esc(q.id) + '"' +
+              disabled(!q.ready || isBusy()), "gold") + '</div>') + '</section>';
       }).join('');
       return heading("", "Quests", "") + '<div class="stack" data-story-journal>' +
-        '<div class="section-kicker">' + (["fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(story.version) && story.chapter < 4 ? "" : esc(story.title || "The Fallen Star") + " · ") + (story.status === "complete" ? "Complete" : "Chapter " + story.chapter + " of " + story.total) + '</div>' +
+        '<div class="section-kicker">' + (["fallen_star_v4", "fallen_star_v5", "fallen_star_v6", "fallen_star_v7"].includes(story.version) && story.chapter < 4 ? "" : esc(story.title || "The Fallen Star") + " · ") + (story.status === "complete" ? "Complete" : "Chapter " + story.chapter + " of " + story.total) + '</div>' +
         (cards || '<section class="story-panel"><h3>' + esc(story.ending?.title || "An Oath of Your Own") + '</h3><p>' + esc(story.ending?.text || "Your journey is yours to choose. Every legacy begins with an oath.") + '</p></section>') +
         ((story.journal || []).length ? panel("Story journal", "", story.journal.map(q =>
           '<div class="mini-card"><strong>' + esc(q.title) + '</strong><p>' + esc(q.conclusion) + '</p></div>').join('')) : '') + '</div>';
@@ -774,6 +776,8 @@ export function createCityViews(ctx) {
   }
   function renderTavern() {
     const state = ctx.getState();
+    // The entrance scene is deliberately separate from the services inside.
+    if (state.player.story?.dialogue?.node === "unopened") return "";
     const t = state.tavern || {};
     const remaining = t.room_cooldown_remaining || 0;
     const status = '<p class="small" data-tavern-status="room"' +
@@ -782,7 +786,7 @@ export function createCityViews(ctx) {
     return heading("", state.wilderness?.village ? "Elin’s Tavern" : "Wayfarer's Tavern", "") +
       '<div class="stack">' +
       panel("Rent a room", "",
-        '<p>Double Health, Stamina and Mana recovery for 30 minutes. Also grants 14 rested efforts (+5% training) if your shared 24-hour rest cooldown is ready.</p>' +
+        '<p>Temporarily enhance Health, Stamina and Mana recovery</p>' +
         '<p class="small" data-tavern-status="rested"' + (state.player.rested?.bonus_pct ? '>' + esc(state.player.rested.status) + ' · ' + state.player.rested.effort_remaining + ' efforts remaining' : ' hidden>') + '</p>' +
         '<p class="small" data-tavern-status="rest-cooldown"' + (state.player.rested?.cooldown_remaining ? '>Rested condition can be refreshed in ' + esc(dur(state.player.rested.cooldown_remaining)) + '.' : ' hidden>') + '</p>' +
         status +

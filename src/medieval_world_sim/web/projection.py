@@ -377,6 +377,7 @@ def player_projection(w, actor_id, age_days=0, housing=None):
         "school_xp": dict(actor.magic.school_xp),
         "attuned_paths": list(actor.magic.attuned_paths),
         "inventory": dict(actor.inventory),
+        "quest_items": w.story_system.tutorial.quest_items(actor.id),
         "stored_here": dict(actor.storage.get(actor.city, {})),
         "stored_gear_cities": {
             city: len(ids) for city, ids in actor.stored_gear.items()
