@@ -15,7 +15,7 @@ The single common root, \`arcane_fundamentals\`, is known by all new characters.
 | III | Specialization (choose branches) | Tier II 100/100 (180 school XP) | 25 |
 | IV | Advanced mastery | Tier III 100/100 (420 school XP) | 40 |
 
-Unlocking is free and does not consume school XP. Practicing an eligible unlocked node grants school-specific XP, with skill-dependent, seeded success and small failure credit. Practice becomes trivial and stops granting XP beyond per-tier caps (Tier I 80, II 180, III 420, IV 1000); this encourages progression. **Current practice pacing:** each practice attempt costs mana and gives one base school XP (with applicable housing/lineage bonuses). Failed attempts still teach basic lessons. There is **no separate timed practice cooldown**; players may train repeatedly whenever they have sufficient mana. The UI's tier meter reaches **100/100 at its actual practice ceiling**, at exactly the mastery prerequisite for the next tier: for example, Tier I ends at 80 school XP and Soothe Wounds then becomes untrainable; Field Healing then becomes visible and can be unlocked for study. Only mastered and active (attuned, if specialized) spells can be cast. Completing the mastery threshold triggers a learned-spell notification. Older saved XP, unlocks, and attunements are preserved.
+Unlocking is free and does not consume school XP. Practicing an eligible unlocked node grants school-specific XP, with skill-dependent, seeded success and small failure credit. Practice becomes trivial and stops granting XP beyond per-tier caps (Tier I 80, II 180, III 420, IV 1000); this encourages progression. **Current practice pacing:** each practice attempt costs stamina and gives one base school XP (with applicable housing/lineage bonuses). Failed attempts still teach basic lessons. There is **no separate timed practice cooldown**; players may train repeatedly whenever they have sufficient stamina (casting still consumes mana). The UI's tier meter reaches **100/100 at its actual practice ceiling**, at exactly the mastery prerequisite for the next tier: for example, Tier I ends at 80 school XP and Soothe Wounds then becomes untrainable; Field Healing then becomes visible and can be unlocked for study. Only mastered and active (attuned, if specialized) spells can be cast. Completing the mastery threshold triggers a learned-spell notification. Older saved XP, unlocks, and attunements are preserved.
 
 **Mana** replenishes +1 per 10 simulated minutes, whether time is advanced in one big chunk or several smaller chunks. It replenishes independently of stamina. Practicing consumes mana regardless of success. This is a prototype balance; numbers are content constants that can be adjusted after gameplay testing.
 
@@ -44,7 +44,7 @@ Tier I and II nodes remain available without attunement. This preserves long-ter
 
 The shared player/NPC command allowlist now includes:
 - \`unlock_magic\` with \`node_id\`: begin studying an eligible node for free.
-- \`practice_magic\` with \`node_id\`: pay mana, roll deterministic chance, earn school XP; returns a detached result including newly mastered spell IDs.
+- \`practice_magic\` with \`node_id\`: pay stamina, roll deterministic chance, earn school XP; returns a detached result including newly mastered spell IDs.
 - \`attune_magic\` with \`paths\`: switch the active Tier III specializations, with cooldown.
 - \`world.magic_tree(actor_id, school=None)\`: return detached read-only \`MagicNodeStatus\` records with the requirements, eligibility and active state for later UI integration.
 

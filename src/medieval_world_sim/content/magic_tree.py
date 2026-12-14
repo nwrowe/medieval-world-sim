@@ -21,6 +21,8 @@ MAGIC_XP_PER_MANA = 20
 MANA_REGEN_MINUTES = 10
 TIER_XP = {1: 0, 2: 30, 3: 120, 4: 350}
 TIER_MANA_COST = {1: 8, 2: 15, 3: 25, 4: 40}
+# Practice and casting have independent costs and resource pools.
+TIER_PRACTICE_STAMINA_COST = {1: 8, 2: 15, 3: 25, 4: 40}
 TIER_DIFFICULTY = {1: 20, 2: 32, 3: 45, 4: 55}
 # Low-tier practice eventually stops awarding XP. Higher-tier training is
 # required to continue progressing, even when mana is plentiful.

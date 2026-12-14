@@ -772,7 +772,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     pending = true;
     const overnight = body?.action === "rent_tavern_room" ||
       (body?.action === "complete_quest" && body.params?.quest_id === "shelter" &&
-       ["fallen_star_v4", "fallen_star_v5"].includes(state?.player?.story?.version));
+       ["fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(state?.player?.story?.version));
     if (overnight) tutorialNight = true;
     const combatAction = path === "/api/action" && ["engage_duel","duel_turn","caravan_raid_turn","flee_duel"].includes(body?.action);
     const priorCombat = combatAction ? {...state, player:{...state.player}, duel:state.duel, users:state.users} : null;
@@ -1021,7 +1021,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         disabled(isBusy() || p.stamina<5) + '>Train</button></form>').join(""));
   }
   function introductionPage() {
-    if (["fallen_star_v4", "fallen_star_v5"].includes(state.player.story?.version))
+    if (["fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(state.player.story?.version))
       return '<div class="entry"><div class="entry-card"><h1>Your story begins</h1>' +
         button("Continue", 'data-ui="enter-oathmere"', "full gold") + '</div></div>';
     return '<div class="entry"><div class="entry-card">' +
@@ -1486,11 +1486,11 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function tutorialPagePrompt(page) {
     const story = state?.player?.story;
     const quests = story?.quests || [];
-    const revised = ["fallen_star_v4", "fallen_star_v5"].includes(story?.version);
+    const revised = ["fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(story?.version);
     const labels = {shelter:"Speak with Elin", letter:"Speak with Mara", armory:"Speak with the armorer", guilds:"Learn about guilds"};
     const prompts = quests.filter(q => q.can_interact && q.interact_page === page && !(revised && q.id === "shelter")).map(q =>
-      '<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' + esc(q.text) + '</p>' +
-      button(labels[q.id], 'data-ui="quest-interact" data-quest="' + esc(q.id) + '"' + disabled(isBusy()), "gold") + '</section>');
+      '<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' + esc(q.interaction?.intro || q.text) + '</p>' +
+      button(q.interaction?.label || labels[q.id], 'data-ui="quest-interact" data-quest="' + esc(q.id) + '"' + disabled(isBusy()), "gold") + '</section>');
     if (page === "tavern") {
       if (revised && story.dialogue) {
         const d = story.dialogue;
@@ -1506,7 +1506,17 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           esc(morning.text) + '</p>' + button("Accept quest", 'data-ui="quest-accept" data-quest="firewood"' + disabled(isBusy()), "gold") + '</section>');
       }
       for (const q of quests.filter(q => q.status === "accepted" && q.ready && ["shelter","firewood","thief","rest","letter"].includes(q.id) && !(revised && q.id === "shelter"))) {
-        prompts.push('<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' + esc(q.conclusion) + '</p>' +
+        prompts.push('<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' + esc(q.interaction?.response || q.conclusion) + '</p>' +
+          button("Complete quest", 'data-ui="quest-complete" data-quest="' + esc(q.id) + '"' + disabled(isBusy()), "gold") + '</section>');
+      }
+    }
+    if (page === "tavern" && story?.version === "fallen_star_v6" && story.chapter === 5) {
+      const guidance = story.journal?.find(q => q.title === "The Waykeeper's Guidance");
+      if (guidance) prompts.push('<section class="story-panel tutorial-context" data-tutorial-context><p>' + esc(guidance.conclusion) + '</p></section>');
+    }
+    if (page === "armory") {
+      for (const q of quests.filter(q => q.ready && q.interact_page === page && q.interaction)) {
+        prompts.push('<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' + esc(q.interaction.response) + '</p>' +
           button("Complete quest", 'data-ui="quest-complete" data-quest="' + esc(q.id) + '"' + disabled(isBusy()), "gold") + '</section>');
       }
     }
@@ -1524,7 +1534,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const quests = state?.player?.story?.quests || [];
     const guides = new Set(quests.map(q => q.guide));
     const targets = new Set(quests.filter(q => q.map_target).map(q => q.map_target.join(",")));
-    for (const node of root.querySelectorAll(".nav-button[data-tab], .city-service-link[data-tab], [data-city-service][data-tab]")) {
+    for (const node of root.querySelectorAll(".nav-button[data-tab]")) {
       node.classList.toggle("quest-guide", !combatNavigationLocked() && guides.has(node.dataset.tab) && node.dataset.tab !== tab);
     }
     const actions = {
@@ -2336,6 +2346,15 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           old.innerHTML = fresh.innerHTML;
       }
     }
+    if (tab === "magic" && !pending) {
+      // A clock push may restore enough stamina to practice without a page
+      // refresh. Update controls in place, keeping the open school and scene.
+      for (const control of root.querySelectorAll('button[data-ui="practice"]')) {
+        const node = state.magic_nodes?.find(n => n.node_id === control.dataset.node);
+        control.disabled = !node?.can_practice || isBusy() ||
+          Boolean(state.world_map?.in_wilderness) || state.player.stamina < node.practice_stamina_cost;
+      }
+    }
     if (tab === "training-yard") {
       const rested = root.querySelector("[data-training-rest]");
       if (rested) {
@@ -2985,7 +3004,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         emailLink = null; authMessage = ""; render(); break;
       case "onboarding-appearance-done":
         appearanceDone = true;
-        if (["fallen_star_v4", "fallen_star_v5"].includes(state.player.story?.version)) {
+        if (["fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(state.player.story?.version)) {
           completeIntroduction();
           tab = "cityhall";
         } else try { localStorage.setItem(introKey(state.actor_id), "welcome"); } catch {}

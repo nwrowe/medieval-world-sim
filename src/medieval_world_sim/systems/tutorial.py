@@ -2,7 +2,8 @@
 from ..content.tutorial import (TUTORIAL_ID, TUTORIAL_VERSIONS, STAGES_BY_VERSION,
                                 QUESTS_BY_VERSION, QUEST_STAGE_BY_VERSION, REWARD_BY_VERSION,
                                 OPENING_SCENES, DIALOGUE_BY_VERSION, DIALOGUE_VERSIONS, village_position,
-                                FIREWOOD_HEX, thief_hex, THIEF_SITE_ID, at_alderwick)
+                                FIREWOOD_HEX, firewood_hex, thief_hex, THIEF_SITE_ID, at_alderwick,
+                                ROUTE_VERSIONS, V6_INTERACTIONS)
 from ..errors import ActionError
 
 
@@ -31,6 +32,8 @@ class Tutorial:
         stages = STAGES_BY_VERSION[story["version"]]
         if story["stage"] < len(stages):
             for q in stages[story["stage"]]:
+                if story["version"] == TUTORIAL_ID and q.id == "letter" and story["quests"]["training"]["status"] != "completed":
+                    continue
                 story["quests"][q.id]["status"] = "available"
 
     def state(self, actor_id):
@@ -74,7 +77,7 @@ class Tutorial:
         self.world._emit("quest_accepted", actor_id, q.id, q.title,
                          q.text, tuple(o.label for o in q.objectives))
         return {"quest_id": q.id, **({"reward_message": "You received a rusty dagger."}
-                                     if q.id == "thief" and story["version"] == TUTORIAL_ID else {})}
+                                     if q.id == "thief" and story["version"] in ROUTE_VERSIONS else {})}
 
     def interact(self, actor_id, quest_id):
         story, q, entry = self._quest(actor_id, quest_id, "accepted")
@@ -141,13 +144,15 @@ class Tutorial:
             # A scripted, once-only night. Never advance the shared realm clock.
             actor.hp = actor.max_hp
             actor.stamina = actor.max_stamina
-        if q.id == "letter" and story["version"] == TUTORIAL_ID:
+        if q.id == "letter" and story["version"] in ROUTE_VERSIONS:
             from ..core.exploration import reveal_route_to_city
             reveal_route_to_city(self.world, actor, "crownreach")
         if q.gold:
             story["reserve"] -= q.gold
             actor.gold += q.gold
         entry["status"] = "completed"
+        if q.id == "training" and story["version"] == TUTORIAL_ID:
+            story["quests"]["letter"]["status"] = "available"
         self.world._emit("quest_completed", actor_id, q.id, q.title, q.conclusion, q.gold)
         stages = STAGES_BY_VERSION[story["version"]]
         if all(story["quests"][x.id]["status"] == "completed" for x in stages[story["stage"]]):
@@ -161,6 +166,8 @@ class Tutorial:
             return
         actor = self.world._actor(data["actor_id"])
         if kind == "wilderness_gathered" and data["item"] == "timber":
+            if story["version"] == TUTORIAL_ID and actor.wilderness_hex != FIREWOOD_HEX:
+                return
             key, gained = "wood", data["quantity"]
         elif kind == "encounter_finished" and data["site_id"] == THIEF_SITE_ID and data["outcome"] == "won":
             key, gained = "thief", 1
@@ -195,6 +202,8 @@ class Tutorial:
             if projected["progress"] >= o.target:
                 continue
             if o.key == "wood":
+                if version == TUTORIAL_ID:
+                    return "gathering" if actor.wilderness_hex == FIREWOOD_HEX and not actor.destination else "world"
                 return "world" if at_alderwick(self.world, actor) or actor.destination or actor.wilderness_hex is None else "gathering"
             if o.key == "thief":
                 return "cityhall" if actor.wilderness_hex == thief_hex(version) and not actor.destination else "world"
@@ -215,7 +224,7 @@ class Tutorial:
         if index < len(stages):
             for q in stages[index]:
                 entry = story["quests"][q.id]
-                if entry["status"] == "completed":
+                if entry["status"] in ("completed", "locked"):
                     continue
                 objectives = [{"key": o.key, "label": o.label, "page": o.page,
                                "target": o.target, "progress": self._progress(actor, entry, o, q)
@@ -232,7 +241,7 @@ class Tutorial:
                         town = self.world.geography_settlements["crownreach"]
                         map_target = [town.x, town.y]
                     elif q.id == "firewood" and entry["status"] == "accepted" and objectives[0]["progress"] < objectives[0]["target"]:
-                        map_target = list(FIREWOOD_HEX) if at_alderwick(self.world, actor) else None
+                        map_target = list(firewood_hex(version)) if version == TUTORIAL_ID or at_alderwick(self.world, actor) else None
                     elif q.id == "thief" and entry["status"] == "accepted" and not entry["counts"]["thief"]:
                         map_target = list(thief_hex(version))
                     elif q.location == "village":
@@ -242,6 +251,7 @@ class Tutorial:
                                 "guide": guide, "map_target": map_target, "gold": q.gold,
                                 "can_accept": local or (q.id == "road" and at_alderwick(self.world, actor)),
                                 "interact_page": {"shelter":"tavern","letter":"tavern","armory":"armory","guilds":"guilds"}.get(q.id),
+                                **({"interaction": V6_INTERACTIONS[q.id].copy()} if version == TUTORIAL_ID and q.id in V6_INTERACTIONS else {}),
                                 "can_interact": entry["status"] == "accepted" and local and
                                     any(o["key"] in ("innkeeper","waykeeper","armory","guild") and not o["progress"] for o in objectives),
                                 "can_fight": q.id == "thief" and self.thief_available(actor_id) and
@@ -284,6 +294,8 @@ class Tutorial:
         for qid, entry in story["quests"].items():
             stage = QUEST_STAGE_BY_VERSION[version][qid]
             allowed = {"completed"} if stage < story["stage"] else {"locked"} if stage > story["stage"] else {"available", "accepted", "completed"}
+            if version == TUTORIAL_ID and qid == "letter" and stage == story["stage"] and story["quests"]["training"]["status"] != "completed":
+                allowed = {"locked"}
             assert set(entry) == {"status", "counts"} and entry["status"] in allowed
             targets = {o.key: o.target for o in quests[qid].objectives}
             assert set(entry["counts"]) == set(targets)

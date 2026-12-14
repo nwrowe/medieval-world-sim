@@ -767,7 +767,7 @@ const novice = {
   node_id: "restoration.soothe_wounds", title: "Soothe wounds",
   school: "restoration", tier: 1, role: "healing", description: "Mend minor injuries.",
   prerequisites: [], school_xp: 80, required_xp: 0,
-  mana_cost: 8, unlocked: true,
+  mana_cost: 8, practice_stamina_cost: 8, unlocked: true,
   eligible: false, active: true, mastered: true,
   can_practice: false, castable: true
 };
@@ -836,15 +836,15 @@ assert.doesNotMatch(tierThree,/Master Healer|Tier 4/);
 assert.equal(learnedSpellMessage([novice.node_id],[novice]),"You have learned Soothe wounds!");
 assert.equal(learnedSpellMessage([],[novice]),"");
 assert.doesNotMatch(world.renderMagic(), /XP needed/);
-state = { ...state, minute: 0, player:{...state.player,school_xp:{restoration:30}}, magic_nodes: [{
+state = { ...state, minute: 0, player:{...state.player,school_xp:{restoration:30},mana:0,stamina:8}, magic_nodes: [{
   ...novice, mastered: false, can_practice: true,
   practice_ready_minute: 120, school_xp: 30
 }] };
-const manaOnly = world.renderMagic();
-assert.match(manaOnly, /Practice · 8 mana/);
-assert.doesNotMatch(manaOnly, /ready in 120m/);
-assert.doesNotMatch(manaOnly, /data-ui="practice"[^>]+disabled/);
-state = { ...state, player: { ...state.player, mana: 2 } };
+const staminaOnly = world.renderMagic();
+assert.match(staminaOnly, /Practice · 8 stamina/);
+assert.doesNotMatch(staminaOnly, /ready in 120m/);
+assert.doesNotMatch(staminaOnly, /data-ui="practice"[^>]+disabled/);
+state = { ...state, player: { ...state.player, mana: 100, stamina: 7 } };
 assert.match(world.renderMagic(), /data-ui="practice"[^>]+disabled/);
 // Casting belongs to the Home screen, not the Magic training screen.
 state = { ...state, player: { ...state.player, mana: 100, hp: 18,
@@ -881,7 +881,7 @@ const practiceContext = createWorldViews({
   getSelectedAttunements: () => new Set(),
   getLatestPractice: () => ({
     nodeId: latestPracticeNode, success: true,
-    xp_gained: 1, mana_spent: 8, roll: 7, chance: 95,
+    xp_gained: 1, mana_spent: 0, stamina_spent: 8, roll: 7, chance: 95,
     learned_spells: []
   })
 });
@@ -892,7 +892,7 @@ latestPracticeNode = "divination.read_omens";
 const omenResult = practiceContext.renderMagic();
 assert.match(omenResult, /You lay a handful of old coins beneath a candle and search their shifting shadows for a pattern\./);
 assert.doesNotMatch(omenResult, /In the archive tower/);
-assert.doesNotMatch(practiceResult, /practice-rewards|practice-note|\+1 XP|−8 mana|rolled \/|Practice has no wage/);
+assert.doesNotMatch(practiceResult, /practice-rewards|practice-note|\+1 XP|−8 stamina|rolled \/|Practice has no wage/);
 console.log("Community, city, magic and storage view modules passed smoke tests");
 
 // Finished reports and popups share the same outcome, including bounty and XP.

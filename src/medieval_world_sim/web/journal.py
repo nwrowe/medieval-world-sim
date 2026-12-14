@@ -189,6 +189,9 @@ def create_schema(game: MultiplayerGame) -> None:
     if game.db.execute("SELECT 1 FROM world_meta WHERE name='combat_entry_stamina_after'").fetchone() is None:
         cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
         game.db.execute("INSERT INTO world_meta(name,value) VALUES('combat_entry_stamina_after',?)", (str(cutoff).encode(),))
+    if game.db.execute("SELECT 1 FROM world_meta WHERE name='magic_stamina_after'").fetchone() is None:
+        cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('magic_stamina_after',?)", (str(cutoff).encode(),))
     if game.db.execute("SELECT 1 FROM world_meta WHERE name='arena_racing_v2_after'").fetchone() is None:
         cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
         game.db.execute("INSERT INTO world_meta(name,value) VALUES('arena_racing_v2_after',?)", (str(cutoff).encode(),))
@@ -267,6 +270,7 @@ def load_world(game: MultiplayerGame) -> None:
     training_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='scaled_training_after'").fetchone()[0])
     curve_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='training_060_after'").fetchone()[0])
     stamina_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='combat_entry_stamina_after'").fetchone()[0])
+    magic_stamina_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='magic_stamina_after'").fetchone()[0])
     racing_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='arena_racing_v2_after'").fetchone()[0])
     long_race_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='arena_long_races_after'").fetchone()[0])
     arena_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='arena_daily_after'").fetchone()[0])
@@ -296,6 +300,7 @@ def load_world(game: MultiplayerGame) -> None:
         game.world.housing_system.legacy_property_rules = seq <= property_cutoff
         game.world.encounters.legacy_rules = seq <= location_cutoff
         game.world.combat.legacy_swing_stamina = seq <= stamina_cutoff
+        game.world.magic_system.legacy_mana_practice = seq <= magic_stamina_cutoff
         game.world.track_system.legacy_rules = seq <= racing_cutoff
         game.world.track_system.legacy_scheduled_distance = seq <= long_race_cutoff
         game.world.city_contracts.legacy_rules = seq <= racing_cutoff
@@ -384,6 +389,7 @@ def load_world(game: MultiplayerGame) -> None:
     game.world.housing_system.legacy_property_rules = False
     game.world.encounters.legacy_rules = False
     game.world.combat.legacy_swing_stamina = False
+    game.world.magic_system.legacy_mana_practice = False
     game.world.track_system.legacy_rules = False
     game.world.track_system.legacy_scheduled_distance = False
     game.world.city_contracts.legacy_rules = False

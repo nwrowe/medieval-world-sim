@@ -261,6 +261,8 @@ def event_payload(kind: str, details: tuple) -> dict[str, object]:
     # from historical checkpoint events when constructing public payloads.
     if kind in ("magic_unlocked", "magic_practiced") and len(details) == len(labels) + 1:
         details = details[:-1]
+    if kind == "magic_practiced" and len(details) == len(labels) + 2:
+        labels = [*labels, "practice_resource", "stamina_spent"]
     # New caravan reports carry their complete shared battle log. Historical
     # journal/checkpoint events retain the original payload and event IDs.
     if kind == "encounter_finished" and len(details) == len(labels) + 1:

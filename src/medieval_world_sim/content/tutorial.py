@@ -4,13 +4,16 @@ from .story import Objective
 
 LEGACY_TUTORIAL_ID = "fallen_star_v3"
 DIALOGUE_TUTORIAL_ID = "fallen_star_v4"
-TUTORIAL_ID = "fallen_star_v5"
-DIALOGUE_VERSIONS = (DIALOGUE_TUTORIAL_ID, TUTORIAL_ID)
+GUIDED_ROUTE_TUTORIAL_ID = "fallen_star_v5"
+TUTORIAL_ID = "fallen_star_v6"
+ROUTE_VERSIONS = (GUIDED_ROUTE_TUTORIAL_ID, TUTORIAL_ID)
+DIALOGUE_VERSIONS = (DIALOGUE_TUTORIAL_ID, *ROUTE_VERSIONS)
 TUTORIAL_VERSIONS = (LEGACY_TUTORIAL_ID, *DIALOGUE_VERSIONS)
 ALDERWICK_ID = "site-035"
 THIEF_SITE_ID = "alderwick-thief"
-FIREWOOD_HEX = (19, 22)  # The wooded hex immediately east of Alderwick.
-LEGACY_THIEF_HEX = FIREWOOD_HEX
+LEGACY_FIREWOOD_HEX = (19, 22)
+FIREWOOD_HEX = (20, 22)  # Woods east of Alderwick.
+LEGACY_THIEF_HEX = LEGACY_FIREWOOD_HEX
 THIEF_HEX = (18, 20)  # Northern woods, two hexes from Alderwick.
 STARTING_QUEST_GOLD = 36
 
@@ -187,7 +190,7 @@ V5_DIALOGUE = {
     "work": (V5_WORK, DIALOGUE["work"][1]),
     "work_after_where": (V5_WORK, DIALOGUE["work_after_where"][1]),
 }
-DIALOGUE_BY_VERSION = {DIALOGUE_TUTORIAL_ID: DIALOGUE, TUTORIAL_ID: V5_DIALOGUE}
+DIALOGUE_BY_VERSION = {DIALOGUE_TUTORIAL_ID: DIALOGUE, GUIDED_ROUTE_TUTORIAL_ID: V5_DIALOGUE, TUTORIAL_ID: V5_DIALOGUE}
 V5_MORNING = (
     "Refreshed from a night's rest, you make your way down from your room towards the common area. "
     "The innkeeper greets you and points to the dwindling woodpile beside the hearth. "
@@ -215,7 +218,51 @@ V5_STAGES = (
      QUESTS["letter"]),
     *V4_STAGES[4:],
 )
-STAGES_BY_VERSION = {LEGACY_TUTORIAL_ID: STAGES, DIALOGUE_TUTORIAL_ID: V4_STAGES, TUTORIAL_ID: V5_STAGES}
+# V6 keeps old quest IDs but introduces the next sequence of tutorial scenes.
+V6_INTERACTIONS = {
+    "letter": {
+        "intro": "As you enter the common area, a woman you had not noticed previously sits at a table in the corner, alone. "
+                 "A four-pointed star adorns a cloak that is pulled up over her head, hiding her face in shadow.",
+        "label": "Approach Mara Venn",
+        "response": "Mara pulls down her hood, revealing a surprisingly kind, youthful face. ‘The old stories say a star once fell upon this land, "
+                    "and strange powers appeared in its wake. The waykeepers follow the path of the star, and guide those that are new to its teachings. "
+                    "If you want answers, the waykeepers in Crownreach can help you.’ She offers to mark the route on your map.",
+    },
+    "armory": {
+        "intro": "The armorer looks up from a workbench, where a blade and several pieces of armor lie waiting to be finished.",
+        "label": "Speak with the armorer",
+        "response": "The armorer gestures toward the equipment. ‘A good weapon increases the damage you deal. Armor reduces the damage you take "
+                    "on the parts of your body it covers. Quality determines how effective a piece of equipment is; durability is its remaining condition. "
+                    "Equipment wears with use, so keep an eye on its durability and repair it when needed.’",
+    },
+}
+V6_STAGES = (
+    V5_STAGES[0],
+    (replace(V5_STAGES[1][0],
+             objectives=(obj("wood", "Gather 4 Timber in the woods east of Alderwick (20, 22)", "gathering", 4),
+                         obj("village", "Return to Alderwick with the timber", "world"))),),
+    V5_STAGES[2],
+    (V5_STAGES[3][0],
+     replace(QUESTS["letter"], title="The Waykeeper's Guidance",
+             text="Elin nods in satisfaction at seeing your training progress. ‘The training yard will keep you fit, but there's more to it "
+                  "than meets the eye. We have a visitor staying at the inn by the name of Mara Venn. You can identify Mara by the four-pointed "
+                  "star on her cloak. Speak to her if you want to learn of the true magic of this place.’",
+             objectives=(obj("waykeeper", "Speak with Mara Venn at the tavern", "tavern"),),
+             conclusion="You look at your map: the road to Crownreach lies southwest.")),
+    (replace(QUESTS["road"], text="Alderwick has begun to feel familiar, but the questions that brought you here remain. "
+                                 "Mara has marked the road to Crownreach on your map. Follow the route to the city's gates.",
+             conclusion="The city's walls rise all around you, their banners bearing the same star as Mara's pendant. "
+                        "You are no longer quite the stranger who woke beneath the alders, but countless questions still remain."),),
+    (replace(QUESTS["armory"], objectives=(obj("armory", "Speak with the armorer in Crownreach", "armory"),)),
+     replace(QUESTS["magic"],
+             text="You happen upon a waykeeper in the streets of Crownreach. They explain that magic appeared after the Fall, "
+                  "though nobody quite agrees on why. They suggest studying the foundations of the path of the star. True mastery may come with time.",
+             objectives=(obj("study", "Begin studying any spell", "magic"),)),
+     QUESTS["guilds"]),
+    (replace(QUESTS["oath"], text=QUESTS["oath"].text.replace("Mara's letter ends with a story:", "The waykeepers tell a story:")),),
+)
+STAGES_BY_VERSION = {LEGACY_TUTORIAL_ID: STAGES, DIALOGUE_TUTORIAL_ID: V4_STAGES,
+                     GUIDED_ROUTE_TUTORIAL_ID: V5_STAGES, TUTORIAL_ID: V6_STAGES}
 QUEST_STAGE_BY_VERSION = {version: {q.id: i for i, stage in enumerate(stages) for q in stage}
                           for version, stages in STAGES_BY_VERSION.items()}
 
@@ -226,7 +273,11 @@ REWARD_BY_VERSION = {version: sum(q.gold for q in quests.values())
 
 
 def thief_hex(version):
-    return THIEF_HEX if version == TUTORIAL_ID else LEGACY_THIEF_HEX
+    return THIEF_HEX if version in ROUTE_VERSIONS else LEGACY_THIEF_HEX
+
+
+def firewood_hex(version):
+    return FIREWOOD_HEX if version == TUTORIAL_ID else LEGACY_FIREWOOD_HEX
 
 
 def village_position(world):

@@ -360,7 +360,7 @@ export function createWorldViews(ctx) {
         cy.toFixed(1) + '" r="10" fill="transparent" pointer-events="' +
         (active ? 'all' : 'none') + '"/>' +
         symbol + tile.sites.filter(site=>site.kind==="village").map(site=>
-          '<text x="'+(cx+7).toFixed(1)+'" y="'+cy.toFixed(1)+'" dominant-baseline="middle" fill="#2d382d" stroke="#e7debb" stroke-width="2" paint-order="stroke" font-family="Georgia,serif" font-size="10">'+esc(site.name)+'</text>').join("") + '<title>' +
+          '<text x="'+(cx+(site.name==="Alderwick"?-7:7)).toFixed(1)+'" y="'+(cy+(site.name==="Alderwick"?10:0)).toFixed(1)+'" text-anchor="'+(site.name==="Alderwick"?"end":"start")+'" dominant-baseline="middle" fill="#2d382d" stroke="#e7debb" stroke-width="2" paint-order="stroke" font-family="Georgia,serif" font-size="10">'+esc(site.name)+'</text>').join("") + '<title>' +
         esc(tile.sites.map(site=>site.name+(site.tier ? " · Tier "+site.tier : "")).join(", ")) + '</title></g>';
     }).join("");
     const towns = atlas.towns.map(city=>{
@@ -745,7 +745,7 @@ export function createWorldViews(ctx) {
     const state = ctx.getState();
     const mastered = Boolean(node.mastered);
     const trainingBlocked = isBusy() || Boolean(state.world_map?.in_wilderness);
-    // Training is limited by the character's mana and the server's mastery
+    // Training is limited by the character's stamina and the server's mastery
     // rules, never by a separate waiting timer.
     const status = node.unlocked ? (
       mastered ? (node.active ? "Learned · Castable" : "Learned · Attunement required") :
@@ -757,9 +757,9 @@ export function createWorldViews(ctx) {
         'data-ui="field-cast" data-node="' + esc(node.node_id) + '"' +
         disabled(isPersonalBusy() || p.mana < node.mana_cost), "secondary");
     } else if (node.unlocked) {
-      control = button(mastered ? "Mastered" : "Practice · " + node.mana_cost + " mana",
+      control = button(mastered ? "Mastered" : "Practice · " + node.practice_stamina_cost + " stamina",
         'data-ui="practice" data-node="' + esc(node.node_id) + '"' +
-        disabled(!node.can_practice || trainingBlocked || p.mana < node.mana_cost),
+        disabled(!node.can_practice || trainingBlocked || p.stamina < node.practice_stamina_cost),
         mastered ? "ghost" : "secondary");
     } else {
       control = button(node.eligible ?

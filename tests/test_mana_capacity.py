@@ -41,8 +41,8 @@ class ManaGrowthTests(unittest.TestCase):
         w.unlock_magic("mage", "restoration.soothe_wounds")
         actor = w.actors["mage"]
         for i in range(20):
-            if actor.magic.mana < 8:
-                w.advance(80)
+            if actor.stamina < 8:
+                w.advance(40)
             w.execute("mage", "practice_magic",
                       {"node_id": "restoration.soothe_wounds"}, f"train-{i}")
             self.assertEqual(actor.magic.max_mana, earned_mana_capacity(actor))

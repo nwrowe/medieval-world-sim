@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from medieval_world_sim.content.combat_attributes import STARTING_STATS
-from medieval_world_sim.content.tutorial import DIALOGUE_TUTORIAL_ID, TUTORIAL_ID
+from medieval_world_sim.content.tutorial import DIALOGUE_TUTORIAL_ID, GUIDED_ROUTE_TUTORIAL_ID, ROUTE_VERSIONS, TUTORIAL_ID
 from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.session import GameSession
 
@@ -48,7 +48,9 @@ class TutorialV4Tests(unittest.TestCase):
                     game.advance(action("explore_hex", x=x, y=y)["minutes"])
 
                 self.assertEqual(story()["version"], self.version)
-                revised = self.version == TUTORIAL_ID
+                revised = self.version in ROUTE_VERSIONS
+                v6 = self.version == TUTORIAL_ID
+                wood_hex = (20, 22) if v6 else (19, 22)
                 if revised:
                     self.assertEqual(game.snapshot()["world_map"]["towns"], [])
                     self.assertEqual(game.snapshot()["world_map"]["explored_count"], 19)
@@ -113,20 +115,26 @@ class TutorialV4Tests(unittest.TestCase):
                 quest("accept", "firewood")
                 with self.assertRaises(ActionError):
                     action("wilderness_gather", item="timber", quantity=1)
-                travel(19, 22)
+                self.assertEqual(story()["current"]["map_target"], list(wood_hex))
+                if v6:
+                    travel(19, 22)
+                    action("wilderness_gather", item="timber", quantity=1)
+                    self.assertEqual(story()["current"]["objectives"][0]["progress"], 0)
+                    self.assertEqual(story()["current"]["map_target"], list(wood_hex))
+                travel(*wood_hex)
                 for _ in range(3):
                     action("wilderness_gather", item="timber", quantity=1)
                 travel(18, 22)
                 self.assertFalse(story()["current"]["ready"])
                 with self.assertRaises(ActionError):
                     quest("complete", "firewood")
-                travel(19, 22)
+                travel(*wood_hex)
                 action("wilderness_gather", item="timber", quantity=1)
                 self.assertFalse(story()["current"]["ready"])
                 travel(18, 22)
                 self.assertTrue(story()["current"]["ready"])
                 quest("complete", "firewood")
-                self.assertEqual(game.world.actors["hero"].inventory.get("timber", 0), 0)
+                self.assertEqual(game.world.actors["hero"].inventory.get("timber", 0), int(v6))
                 self.assertEqual(player()["gold"], 0)
                 self.assertEqual(story()["current"]["id"], "thief")
                 self.assertEqual(game.world.total_gold, game.world.initial_gold)
@@ -168,16 +176,29 @@ class TutorialV4Tests(unittest.TestCase):
                     travel(18, 22)
                     quest("complete", "thief")
                     self.assertEqual(player()["gold"], 30 if revised else 12)
-                    self.assertEqual(story()["available_count"], 2 if revised else 3)
+                    self.assertEqual(story()["available_count"], 1 if v6 else 2 if revised else 3)
                     if revised:
                         self.assertNotIn("rest", game.world.state.stories["hero"]["quests"])
                         self.assertEqual(story()["current"]["text"], "A small training yard stands between the houses of Alderwick. Get some training in before venturing out farther.")
                         self.assertFalse(game.snapshot()["world_map"]["towns"])
+                        if v6:
+                            with self.assertRaises(ActionError):
+                                quest("accept", "letter")
                         quest("accept", "training")
                         action("train_combat", attribute="strength", stamina=10)
                         quest("complete", "training")
+                        if v6:
+                            self.assertEqual(story()["available_count"], 1)
+                            self.assertIn("Elin nods in satisfaction", story()["current"]["text"])
+                            self.assertEqual(story()["current"]["title"], "The Waykeeper's Guidance")
                         quest("accept", "letter")
+                        if v6:
+                            self.assertEqual(story()["current"]["interaction"]["label"], "Approach Mara Venn")
+                            self.assertIn("a woman you had not noticed", story()["current"]["interaction"]["intro"])
                         quest("interact", "letter")
+                        if v6:
+                            self.assertTrue(story()["current"]["ready"])
+                            self.assertIn("She offers to mark the route", story()["current"]["interaction"]["response"])
                         self.assertFalse(game.snapshot()["world_map"]["towns"])
                         quest("complete", "letter")
                         self.assertEqual(story()["current"]["id"], "road")
@@ -188,6 +209,27 @@ class TutorialV4Tests(unittest.TestCase):
                         self.assertEqual(story()["available_count"], 3)
                         self.assertEqual(story()["hidden_pages"], [])
                         self.assertEqual(player()["gold"], 30)
+                        if v6:
+                            self.assertIn("countless questions still remain", story()["journal"][-1]["conclusion"])
+                            quest("accept", "armory")
+                            quest("interact", "armory")
+                            armory = next(q for q in story()["quests"] if q["id"] == "armory")
+                            self.assertTrue(armory["ready"])
+                            self.assertIn("durability", armory["interaction"]["response"])
+                            quest("complete", "armory")
+                            quest("accept", "magic")
+                            magic = next(q for q in story()["quests"] if q["id"] == "magic")
+                            self.assertEqual([o["key"] for o in magic["objectives"]], ["study"])
+                            action("unlock_magic", node_id="divination.read_omens")
+                            quest("complete", "magic")
+                            self.assertEqual(player()["school_xp"].get("divination", 0), 0)
+                            quest("accept", "guilds")
+                            quest("interact", "guilds")
+                            quest("complete", "guilds")
+                            self.assertNotIn("letter", story()["current"]["text"])
+                            quest("accept", "oath")
+                            quest("complete", "oath")
+                            self.assertEqual(story()["status"], "complete")
                     else:
                         quest("accept", "rest")
                         action("rent_tavern_room")
@@ -233,6 +275,10 @@ class TutorialV4Tests(unittest.TestCase):
 
 
 class TutorialV5Tests(TutorialV4Tests):
+    version = GUIDED_ROUTE_TUTORIAL_ID
+
+
+class TutorialV6Tests(TutorialV4Tests):
     version = TUTORIAL_ID
 
     def test_preview_reset_drops_previously_revealed_route(self):

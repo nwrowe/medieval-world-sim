@@ -49,7 +49,7 @@ class MagicTreeArchitectureTests(unittest.TestCase):
         w = world()
         w.unlock_magic("mage", "warding.minor_shield")
         initial = w.magic_tree("mage", "warding")[0]
-        self.assertTrue(initial.unlocked)   # Open for mana-funded practice.
+        self.assertTrue(initial.unlocked)   # Open for stamina-funded practice.
         self.assertTrue(initial.active)
         self.assertFalse(initial.castable)  # Not learned for casting yet.
         with self.assertRaisesRegex(ActionError, "100/100"):
@@ -111,7 +111,7 @@ class MagicTreeArchitectureTests(unittest.TestCase):
         self.assertEqual(w.total_gold, w.initial_gold)
         w.assert_invariants()
 
-    def test_practice_is_seeded_mana_bounded_and_idempotent(self):
+    def test_practice_is_seeded_stamina_bounded_and_idempotent(self):
         a, b = world(seed=71), world(seed=71)
         node = "divination.read_omens"
         for w in (a, b):
@@ -119,12 +119,13 @@ class MagicTreeArchitectureTests(unittest.TestCase):
         params = {"node_id": node}
         result = a.execute("mage", "practice_magic", params, "first-cast")
         self.assertEqual(result, b.execute("mage", "practice_magic", params, "first-cast"))
-        before = (a.actors["mage"].magic.mana, a.actors["mage"].magic.attempts)
+        before = (a.actors["mage"].stamina, a.actors["mage"].magic.mana, a.actors["mage"].magic.attempts)
         self.assertEqual(a.execute("mage", "practice_magic", params, "first-cast"), result)
-        self.assertEqual(before, (a.actors["mage"].magic.mana,
+        self.assertEqual(before, (a.actors["mage"].stamina, a.actors["mage"].magic.mana,
                                   a.actors["mage"].magic.attempts))
-        self.assertEqual(result.mana_spent, 8)
-        self.assertEqual(a.actors["mage"].magic.mana, 2)
+        self.assertEqual((result.stamina_spent, result.mana_spent), (8, 0))
+        self.assertEqual(a.actors["mage"].stamina, a.actors["mage"].max_stamina - 8)
+        self.assertEqual(a.actors["mage"].magic.mana, 10)
         self.assertEqual(result.roll in range(1, 101), True)
         with self.assertRaises(ActionError):
             a.execute("mage", "practice_magic", {"node_id": "restoration.soothe_wounds"},
@@ -135,7 +136,7 @@ class MagicTreeArchitectureTests(unittest.TestCase):
         a, b = world(), world()
         for w in (a, b):
             w.unlock_magic("mage", "alchemy.purify_reagents")
-            w.practice_magic("mage", "alchemy.purify_reagents")
+            w.actors["mage"].magic.mana = 2
         a.advance(27)
         b.advance(7)
         b.advance(20)

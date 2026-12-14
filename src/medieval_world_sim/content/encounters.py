@@ -1,6 +1,6 @@
 """Encounter identities and regional difficulty, separate from terrain geometry."""
 from dataclasses import dataclass
-from .tutorial import THIEF_SITE_ID, TUTORIAL_ID, thief_hex
+from .tutorial import THIEF_SITE_ID, ROUTE_VERSIONS, thief_hex
 from types import SimpleNamespace
 
 @dataclass(frozen=True)
@@ -57,7 +57,7 @@ def tutorial_thief_site(world, actor_id=None):
     version = story.get("version")
     x, y = thief_hex(version)
     return SimpleNamespace(id=THIEF_SITE_ID, x=x, y=y, kind="bandit_camp",
-                           name="Northern woods" if version == TUTORIAL_ID else "Eastern woods")
+                           name="Northern woods" if version in ROUTE_VERSIONS else "Eastern woods")
 
 def profile(world, site):
     if site.id == THIEF_SITE_ID:

@@ -52,7 +52,7 @@ class StoryPreviewClockTests(unittest.TestCase):
                         ("accept_quest", {"quest_id": "firewood"}),
                     ]:
                         action(name, **params)
-                    outbound = action("explore_hex", x=19, y=22)
+                    outbound = action("explore_hex", x=20, y=22)
                     duration = outbound["result"]["minutes"]
                     self.assertGreater(duration, 1)
                     self.assertEqual(outbound["state"]["map_clock"]["tick_ms"], 1000)
@@ -66,7 +66,7 @@ class StoryPreviewClockTests(unittest.TestCase):
                     clock[0] += duration  # No /api/advance requests.
                     arrived = state()
                     self.assertEqual(arrived["minute"], minute + duration)
-                    self.assertEqual(arrived["world_map"]["position"], [19, 22])
+                    self.assertEqual(arrived["world_map"]["position"], [20, 22])
                     self.assertIsNone(arrived["player"]["destination"])
                     self.assertIsNone(arrived["map_clock"])
                     self.assertEqual(arrived["player"]["story"]["current"]["guide"], "gathering")

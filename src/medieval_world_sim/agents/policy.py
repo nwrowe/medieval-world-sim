@@ -454,8 +454,8 @@ class RuleBasedPolicy:
         for name in v.magic_eligible:
             if explorer:
                 actions.append(self._action(13, "unlock_magic", node_id=name))
-        for name, mana_cost in v.magic_practice:
-            if explorer and v.mana >= mana_cost:
+        for name, stamina_cost in v.magic_practice:
+            if explorer and v.stamina >= stamina_cost:
                 actions.append(self._action(10, "practice_magic", node_id=name))
         if not v.studying and v.gold >= 30:
             for school, index, cost in v.courses:

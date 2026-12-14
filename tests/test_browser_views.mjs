@@ -86,6 +86,15 @@ const crownCenter = previousCityMarker.match(/translate\(([\d.]+) ([\d.]+)\)/);
 assert.ok(Math.abs(Number(crownLabel[1])-Number(crownCenter[1])-10) < 1e-6);
 assert.equal(crownLabel[2],crownCenter[2]);
 state.world_map.towns.pop();
+// Alderwick is the sole village with a southwest-anchored name.
+state.world_map.tiles[0].sites.push({name:"Alderwick",kind:"village"});
+const alderwickMap = views.renderWorld();
+const alderwickLabel = alderwickMap.match(/<text x="([\d.-]+)" y="([\d.-]+)" text-anchor="end"[^>]*>Alderwick<\/text>/);
+assert.ok(alderwickLabel);
+const alderwickCenter = alderwickMap.slice(0,alderwickLabel.index).match(/transform="translate\(([\d.-]+) ([\d.-]+)\)"/g).at(-1).match(/translate\(([\d.-]+) ([\d.-]+)\)/);
+assert.ok(Number(alderwickLabel[1]) < Number(alderwickCenter[1]));
+assert.ok(Number(alderwickLabel[2]) > Number(alderwickCenter[2]));
+state.world_map.tiles[0].sites.pop();
 const map = views.renderWorld();
 assert.match(map, /<h2>Map<\/h2>/);
 assert.match(map, /map-key-city/);
@@ -236,6 +245,20 @@ assert.match(appSource, /<label for="loginUsername">Email Address<\/label>/);
 assert.match(appSource, /title: "Renown"/);
 // Routine practice is reported in the Magic panel; only mastery gets a toast.
 assert.match(appSource, /case "practice": action\("practice_magic", \{ node_id: node \}, null\)/);
+const refreshMagicStart = appSource.indexOf('    if (tab === "magic" && !pending) {');
+const refreshMagicEnd = appSource.indexOf('    if (tab === "training-yard") {', refreshMagicStart);
+assert.ok(refreshMagicStart >= 0 && refreshMagicEnd > refreshMagicStart);
+const practiceControl = {dataset:{node:"restoration.soothe_wounds"},disabled:false};
+const liveMagic = {player:{stamina:7,mana:100},magic_nodes:[{node_id:practiceControl.dataset.node,can_practice:true,practice_stamina_cost:8}]};
+const refreshMagic = new Function("state","root","tab","pending","isBusy",appSource.slice(refreshMagicStart,refreshMagicEnd));
+const practiceRoot = {querySelectorAll:()=>[practiceControl]};
+refreshMagic(liveMagic,practiceRoot,"magic",false,()=>false);
+assert.equal(practiceControl.disabled,true);
+liveMagic.player.stamina=8;
+liveMagic.player.mana=0;
+refreshMagic(liveMagic,practiceRoot,"magic",false,()=>false);
+assert.equal(practiceControl.disabled,false);
+
 assert.match(appSource, /learnedSpellMessage\(result\.result\.learned_spells/);
 assert.doesNotMatch(appSource, /"Practice completed"/);
 assert.match(appSource, /id: "harbor", icon: "⚓", title: "Harbor", onlyCity: "crownreach"/);

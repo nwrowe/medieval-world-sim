@@ -18,22 +18,29 @@ class MagicTrainingPacingTests(TestCase):
         w.unlock_magic("mage", NOVICE)
         return w
 
-    def test_mana_alone_limits_repeat_practice_and_rejection_is_free(self):
+    def test_stamina_limits_repeat_practice_and_rejection_is_free(self):
         w = self.world()
+        actor = w.actors["mage"]
+        actor.stamina = 8
+        actor.magic.mana = 0
         result = w.execute("mage", "practice_magic",
-                           {"node_id": NOVICE}, "mana-session-0")
+                           {"node_id": NOVICE}, "stamina-session-0")
+        self.assertEqual((result.stamina_spent, result.mana_spent), (8, 0))
+        self.assertEqual(w.magic_tree("mage", "restoration")[0].practice_stamina_cost, 8)
         self.assertEqual(result.xp_gained, 1)
         self.assertTrue(w.magic_tree("mage", "restoration")[0].can_practice)
         self.assertEqual(w.magic_tree("mage", "restoration")[0].practice_ready_minute, 0)
-        self.assertEqual(w.actors["mage"].magic.mana, 2)
+        self.assertEqual(actor.magic.mana, 0)
+        self.assertEqual(actor.stamina, 0)
         self.assertEqual(w.actors["mage"].magic.school_xp["restoration"], 1)
-        with self.assertRaisesRegex(ActionError, "Insufficient mana"):
+        with self.assertRaisesRegex(ActionError, "Insufficient stamina"):
             w.execute("mage", "practice_magic",
-                      {"node_id": NOVICE}, "out-of-mana")
-        self.assertEqual(w.actors["mage"].magic.mana, 2)
+                      {"node_id": NOVICE}, "out-of-stamina")
+        self.assertEqual(actor.magic.mana, 0)
+        self.assertEqual(actor.stamina, 0)
         self.assertEqual(w.actors["mage"].magic.school_xp["restoration"], 1)
         self.assertEqual(w.actors["mage"].magic.attempts, 1)
-        w.advance(60)  # Six mana restored on the existing ten-minute tick.
+        w.advance(40)  # Eight stamina restored on the existing five-minute tick.
         w.practice_magic("mage", NOVICE)
         self.assertEqual(w.actors["mage"].magic.school_xp["restoration"], 2)
         w.assert_invariants()
@@ -42,8 +49,8 @@ class MagicTrainingPacingTests(TestCase):
         w = self.world()
         self.assertEqual(PRACTICE_XP_CEILING[1], 80)
         for i in range(80):
-            if w.actors["mage"].magic.mana < 8:
-                w.advance(80)  # Regenerate enough mana for the next session.
+            if w.actors["mage"].stamina < 8:
+                w.advance(40)  # Regenerate enough stamina for the next session.
             result = w.practice_magic("mage", NOVICE)
             self.assertEqual(result.xp_gained, 1)
             self.assertEqual(result.learned_spells, (NOVICE,) if i == 79 else ())
@@ -70,11 +77,11 @@ class MagicTrainingPacingTests(TestCase):
         self.assertFalse(hasattr(w.actors["mage"].magic, "next_practice_minute"))
         w.assert_invariants()
 
-    def test_multiple_practices_can_use_mana_without_cooldown(self):
+    def test_multiple_practices_can_use_stamina_without_cooldown(self):
         w = self.world()
         for _ in range(3):
-            if w.actors["mage"].magic.mana < 8:
-                w.advance(80)
+            if w.actors["mage"].stamina < 8:
+                w.advance(40)
             w.practice_magic("mage", NOVICE)
         self.assertEqual(w.actors["mage"].magic.school_xp["restoration"], 3)
         w.assert_invariants()

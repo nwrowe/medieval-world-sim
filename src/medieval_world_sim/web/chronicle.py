@@ -77,10 +77,11 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
     # Practice is frequent and has a small, self-contained report. Avoid
     # eagerly formatting the entire event catalog for every training entry.
     if event.kind == "magic_practiced":
+        resource = "stamina" if "stamina_spent" in info else "mana"
         text = (
             f"Practiced {str(info.get('node_id', '')).replace('_', ' ').replace('.', ' / ')} "
             f"— {'succeeded' if info.get('success') else 'attempted'} "
-            f"(+{info.get('xp_gained', 0)} XP, -{info.get('mana_spent', 0)} mana)"
+            f"(+{info.get('xp_gained', 0)} XP, -{info.get(resource + '_spent', 0)} {resource})"
         )
         return {"id": event.event_id, "kind": event.kind, "category": "Magic",
                 "minute": event.minute, "text": text, "recorded_at": recorded_at}

@@ -1,7 +1,7 @@
 """Authoritative mana, XP, unlocks and specialization state for six magic schools.
 
 World effects and paid magic contracts deliberately belong to later systems.
-Here, practicing a learned node consumes mana and trains that school only.
+Here, practicing a learned node consumes stamina and trains that school only.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import hmac
 
 from ..content.magic_tree import (
     NODES, ROOT_ID, SCHOOLS, MAX_ACTIVE_SPECIALIZATIONS,
-    ATTUNEMENT_COOLDOWN_MINUTES,
+    ATTUNEMENT_COOLDOWN_MINUTES, TIER_PRACTICE_STAMINA_COST,
     PRACTICE_XP_CEILING, MAX_MANA, STARTING_MANA,
     MANA_PER_LEVEL, MAGIC_XP_PER_MANA, branch_for,
 )
@@ -38,6 +38,7 @@ class MagicNodeStatus:
     can_practice: bool = False
     practice_ready_minute: int = 0
     castable: bool = False
+    practice_stamina_cost: int = 0
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,7 @@ class MagicPracticeResult:
     learned_spells: tuple[str, ...] = ()
     level_xp_gained: int = 0
     levels_gained: int = 0
+    stamina_spent: int = 0
 
 
 def earned_mana_capacity(actor) -> int:
@@ -75,6 +77,7 @@ def grow_mana_capacity(actor) -> int:
 class MagicSystem:
     def __init__(self, world):
         self.world = world
+        self.legacy_mana_practice = False
 
     @staticmethod
     def _node(node_id: str):
@@ -137,7 +140,7 @@ class MagicSystem:
                             node.id in actor.magic.unlocked and self._mastered(actor, node) if node.tier > 0 else False,
                             node.tier > 0 and self._active(actor, node)
                             and not self._mastered(actor, node),
-                            0, self._castable(actor, node))
+                            0, self._castable(actor, node), TIER_PRACTICE_STAMINA_COST.get(node.tier, 0))
             for node in NODES.values() if school is None or node.school == school
         )
 
@@ -182,8 +185,12 @@ class MagicSystem:
             raise ActionError("Magic node is not unlocked or active")
         if self._mastered(actor, node):
             raise ActionError("This school tier is mastered; practice a higher tier")
-        if state.mana < node.mana_cost:
+        mana_cost = node.mana_cost if self.legacy_mana_practice else 0
+        stamina_cost = 0 if self.legacy_mana_practice else TIER_PRACTICE_STAMINA_COST[node.tier]
+        if state.mana < mana_cost:
             raise ActionError("Insufficient mana")
+        if actor.stamina < stamina_cost:
+            raise ActionError("Insufficient stamina")
         # Hash-based roll has NO external RNG state to leak or desynchronize.
         # It varies by attempt even if a character practices twice in one minute.
         payload = f"{self.world.seed}|{actor_id}|{node_id}|{state.attempts}|{self.world.minute}"
@@ -195,7 +202,8 @@ class MagicSystem:
         chance = max(90, min(98, 95 - node.difficulty // 12 + min(3, skill // 150)))
         success = roll <= chance
         state.attempts += 1
-        state.mana -= node.mana_cost
+        state.mana -= mana_cost
+        actor.stamina -= stamina_cost
         # One base school XP, with housing and lineage bonuses up to mastery.
         ceiling = PRACTICE_XP_CEILING[node.tier]
         awarded = min(1, max(0, ceiling - skill))
@@ -216,12 +224,13 @@ class MagicSystem:
         level_gain = max(1, awarded // 2) if awarded > 0 else 0
         levels = self.world.combat._award_level_xp(actor, level_gain)
         self.world._emit("magic_practiced", actor.id, node.id, node.school,
-                         success, roll, chance, node.mana_cost,
-                         awarded, state.school_xp[node.school])
+                         success, roll, chance, mana_cost,
+                         awarded, state.school_xp[node.school],
+                         *(() if self.legacy_mana_practice else ("stamina", stamina_cost)))
         return MagicPracticeResult(actor.id, node.id, success, roll, chance,
-                                   node.mana_cost, awarded,
+                                   mana_cost, awarded,
                                    state.school_xp[node.school], learned,
-                                   level_gain, levels)
+                                   level_gain, levels, stamina_cost)
 
     @staticmethod
     def assert_valid(actor, minute: int) -> None:

@@ -1,6 +1,6 @@
 """Optional, private site encounters and escrowed city bounties."""
 from ..content.encounters import profile, enemy_id, enemy_site, tutorial_thief_site
-from ..content.tutorial import THIEF_SITE_ID, TUTORIAL_ID
+from ..content.tutorial import THIEF_SITE_ID, ROUTE_VERSIONS
 from ..content.combat_attributes import set_attributes
 from ..core.entities import Actor, DuelState
 from ..core.exploration import current_hex
@@ -180,7 +180,7 @@ class EncounterSystem:
         if site_id == THIEF_SITE_ID:
             # Keep the normal level-one maximum (24 HP) for the new story,
             # but preserve the original weakened opponent in earlier journals.
-            if w.state.stories.get(actor_id, {}).get("version") != TUTORIAL_ID:
+            if w.state.stories.get(actor_id, {}).get("version") not in ROUTE_VERSIONS:
                 foe.hp = 8
             set_attributes(foe, dict(strength=1, defense=1, precision=1, agility=1, focus=1, resolve=1))
         foe.progression.combat_allocated = True

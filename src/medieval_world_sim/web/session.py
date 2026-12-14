@@ -31,7 +31,7 @@ from .chronicle import event_category, _friendly_event, TRADE_EVENTS, COMBAT_EVE
 from .projection import world_snapshot
 from .spawn import START_VILLAGE, START_LOCATIONS, spawn_at_village
 from ..content.story import VILLAGE_STORY_ID, STORY_ID
-from ..content.tutorial import TUTORIAL_ID, TUTORIAL_VERSIONS
+from ..content.tutorial import TUTORIAL_ID, TUTORIAL_VERSIONS, ROUTE_VERSIONS
 
 SAVE_VERSION = 5
 PLAYER_ID = "hero"
@@ -95,6 +95,7 @@ class GameSession:
         self._career_rules_after = 0
         self._property_rules_after = 0
         self._combat_entry_stamina_after = 0
+        self._magic_stamina_after = 0
         self.event_times: dict[int, str] = {}
         if self.save_path.exists():
             self._load()
@@ -120,7 +121,7 @@ class GameSession:
                 self.npc_names[npc_id] = names.pop() if names else f"Wayfarer {len(self.npc_names) + 1}"
         world = WorldEngine(actors, seed=self.seed)
         if self.start_city == START_VILLAGE:
-            spawn_at_village(world, hero, reveal_capital_route=self.story_version != TUTORIAL_ID)
+            spawn_at_village(world, hero, reveal_capital_route=self.story_version not in ROUTE_VERSIONS)
         if self.story_enabled:
             world.story_system.enroll(PLAYER_ID, self.story_version or (VILLAGE_STORY_ID if self.start_city == START_VILLAGE else STORY_ID))
         return world
@@ -179,6 +180,7 @@ class GameSession:
             "career_rules_after": self._career_rules_after,
             "property_rules_after": self._property_rules_after,
             "combat_entry_stamina_after": self._combat_entry_stamina_after,
+            "magic_stamina_after": self._magic_stamina_after,
             "records": self.records,
         }
 
@@ -272,6 +274,9 @@ class GameSession:
             self._combat_entry_stamina_after = data.get("combat_entry_stamina_after", len(data["records"]))
             if type(self._combat_entry_stamina_after) is not int or not 0 <= self._combat_entry_stamina_after <= len(data["records"]):
                 raise ValueError("Invalid combat stamina cutover")
+            self._magic_stamina_after = data.get("magic_stamina_after", len(data["records"]))
+            if type(self._magic_stamina_after) is not int or not 0 <= self._magic_stamina_after <= len(data["records"]):
+                raise ValueError("Invalid magic practice cutover")
             self._racing_v2_after = data.get("arena_racing_v2_after",len(data["records"]))
             if type(self._racing_v2_after) is not int or not 0 <= self._racing_v2_after <= len(data["records"]):
                 raise ValueError("Invalid racing rules cutover")
@@ -304,6 +309,7 @@ class GameSession:
                 self.world.track_system.legacy_rules = i < self._racing_v2_after
                 self.world.city_contracts.legacy_rules = i < self._racing_v2_after
                 self.world.combat.legacy_swing_stamina = i < self._combat_entry_stamina_after
+                self.world.magic_system.legacy_mana_practice = i < self._magic_stamina_after
                 self.world.arena_system.legacy_rules = i < self._arena_daily_after
                 self.world.legacy_combat_training = i < training_cutoff
                 self.world.training_exponent = PREVIOUS_TRAINING_EXPONENT if i < curve_cutoff else TRAINING_EXPONENT
@@ -324,6 +330,7 @@ class GameSession:
             self.world.housing_system.legacy_property_rules = False
             self.world.encounters.legacy_rules = False
             self.world.combat.legacy_swing_stamina = False
+            self.world.magic_system.legacy_mana_practice = False
             self.world.track_system.legacy_rules = False
             self.world.track_system.legacy_scheduled_distance = False
             self.world.city_contracts.legacy_rules = False

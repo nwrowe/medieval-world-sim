@@ -152,7 +152,7 @@ def observe(world, actor_id: str, *, include_progression: bool = False) -> NPCVi
                           and actor.magic.mana >= contract['mana'])
         nodes = world.magic_tree(actor_id)
         eligible = tuple(node.node_id for node in nodes if node.eligible)
-        practice = tuple((node.node_id, node.mana_cost) for node in nodes
+        practice = tuple((node.node_id, node.practice_stamina_cost) for node in nodes
                          if node.can_practice)
         curriculum = world.curriculum_system.view(actor_id)
         courses_completed = sum(school['completed'] for school in curriculum['schools'])
