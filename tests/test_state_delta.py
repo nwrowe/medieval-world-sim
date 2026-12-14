@@ -25,8 +25,9 @@ class StateDeltaTests(CapitalStartFixture, TestCase):
         self.game.close()
         self.temp.cleanup()
 
-    def action(self, name, params, rid, prior):
-        response = self.game.action_response(self.a, name, params, rid, prior["projection_base"])
+    def action(self, name, params, rid, prior, *, catch_up=False):
+        response = self.game.action_response(self.a, name, params, rid, prior["projection_base"],
+                                             catch_up=catch_up)
         self.assertIn("patch", response)
         merged = apply(prior, response["patch"])
         merged = {**merged, **{k:response[k] for k in ("activity_revision","projection_base",
@@ -214,6 +215,42 @@ class StateDeltaTests(CapitalStartFixture, TestCase):
         self.assertEqual(merged["minute"], 1)
         self.assertEqual(merged["duel"]["round"], 1)
 
+    def test_opt_in_progression_catches_up_over_clock_and_other_actions(self):
+        prior = self.game.snapshot(self.a, wire=True)
+        for i, (name, params) in enumerate([
+                ("unlock_magic", {"node_id": "restoration.soothe_wounds"}),
+                ("practice_magic", {"node_id": "restoration.soothe_wounds"}),
+                ("train_combat", {"attribute": "precision", "stamina": 5}),
+                ("practice_magic", {"node_id": "restoration.soothe_wounds"})]):
+            self.game.advance(self.b, 1, f"tick-{i}")
+            self.game.action(self.b, "send_chat",
+                {"kind": "global", "target": "", "message": f"other-{i}"}, f"chat-{i}")
+            prior, response = self.action(name, params, f"progress-{i}", prior, catch_up=True)
+            self.assertEqual(prior["minute"], i + 1)
+            self.assertIn("chat", response["patch"]["fields"])
+            self.assertLess(len(json.dumps(response)), len(json.dumps(prior)) / 3)
+
+    def test_progression_not_opted_in_or_unknown_base_remains_full(self):
+        from medieval_world_sim.web.performance import ActionTiming
+        prior = self.game.snapshot(self.a, wire=True)
+        self.game.advance(self.b, 1, "tick")
+        params = {"node_id": "restoration.soothe_wounds"}
+        timing = ActionTiming("unlock_magic", 0)
+        full = self.game.action_response(self.a, "unlock_magic", params, "study",
+                                         prior["projection_base"], timing=timing)
+        self.assertIn("state", full)
+        self.assertEqual(timing.fallback_reason, "stale_base")
+        timing = ActionTiming("practice_magic", 0)
+        full = self.game.action_response(self.a, "practice_magic", params, "practice",
+                                         prior["projection_base"], timing=timing, catch_up=True)
+        self.assertIn("state", full)
+        self.assertEqual(timing.fallback_reason, "stale_base")
+        # Committed retries must not train a second time.
+        retry = self.game.action_response(self.a, "practice_magic", params, "practice",
+                                         full["state"]["projection_base"], catch_up=True)
+        self.assertIn("state", retry)
+        self.assertEqual(retry["state"], full["state"])
+
     def test_base_cache_is_bounded_and_eviction_recovers_full_state(self):
         from medieval_world_sim.web import multiplayer
         with patch.object(multiplayer, "MAX_PROJECTION_BASES", 1):
@@ -243,3 +280,86 @@ class StateDeltaTests(CapitalStartFixture, TestCase):
                                    {**headers, "Origin": f"http://127.0.0.1:{port}"})
             self.assertEqual(status, 200)
             self.assertIn("state", reply)
+
+
+class TutorialStateDeltaTests(TestCase):
+    """Use a real fresh Alderwick account, not the capital-service fixture."""
+    def test_quest_dialogue_acceptance_and_reward_match_complete_state(self):
+        from medieval_world_sim.content.combat_attributes import STARTING_STATS
+        with TemporaryDirectory() as directory:
+            game = MultiplayerGame(Path(directory) / "world.sqlite3",
+                                   require_invites=False, dev_fast_forward=True)
+            try:
+                a = game.register("alice", "secure test password", "Alice")
+                b = game.register("bobby", "secure test password", "Bob")
+                game.action(a, "allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
+                prior = game.snapshot(a, wire=True)
+                serial = 0
+
+                def act(name, *, incremental=False, stale=False, **params):
+                    nonlocal prior, serial
+                    serial += 1
+                    if stale:
+                        game.advance(b, 1, f"tick-{serial}")
+                    reply = game.action_response(a, name, params, f"action-{serial}",
+                                                 prior["projection_base"], catch_up=True)
+                    if incremental:
+                        self.assertIn("patch", reply, name)
+                        prior = apply(prior, reply["patch"])
+                        prior.update({k: reply[k] for k in ("activity_revision", "projection_base",
+                            "next_world_tick_seconds", "map_clock")})
+                        self.assertEqual(prior, {**game.snapshot(a), "projection_base": reply["projection_base"]})
+                        self.assertLess(len(json.dumps(reply)), len(json.dumps(prior)) / 3)
+                    else:
+                        self.assertIn("state", reply, name)
+                        prior = reply["state"]
+                    return reply["result"]
+
+                act("accept_quest", incremental=True, quest_id="shelter")
+                act("quest_dialogue", incremental=True, stale=True, choice="speak")
+                act("quest_dialogue", incremental=True, choice="where")
+                act("quest_dialogue", incremental=True, stale=True, choice="no_coin")
+                act("quest_dialogue", incremental=True, choice="yes")
+                self.assertIsNone(game.snapshot(b)["player"]["story"]["dialogue"])
+                act("complete_quest", quest_id="shelter")
+                act("accept_quest", incremental=True, stale=True, quest_id="firewood")
+                for x, y in ((20, 22), (18, 22)):
+                    act("explore_hex", x=x, y=y)
+                    actor = game.world.actors[a]
+                    game.advance(a, actor.arrival_minute - game.world.minute, f"arrive-{x}")
+                    prior = game.snapshot(a, wire=True)
+                    if x == 20:
+                        for _ in range(4):
+                            act("wilderness_gather", item="timber", quantity=1)
+                act("complete_quest", quest_id="firewood")
+                self.assertEqual(prior["player"]["story"]["current"]["id"], "thief")
+                act("accept_quest", incremental=True, stale=True, quest_id="thief")
+                self.assertEqual(len(prior["gear"]), 1)
+                self.assertFalse(game.snapshot(b)["gear"])
+                act("equip", gear_id=prior["gear"][0]["id"])
+                act("explore_hex", x=18, y=20)
+                actor = game.world.actors[a]
+                game.advance(a, actor.arrival_minute - game.world.minute, "arrive-thief")
+                prior = game.snapshot(a, wire=True)
+                act("start_encounter", incremental=True, site_id="alderwick-thief")
+                for _ in range(15):
+                    if prior["duel"] is None:
+                        break
+                    act("duel_turn", incremental=True, move="dagger", node_id="")
+                self.assertEqual(prior["last_duel"]["outcome"], "won")
+                act("explore_hex", x=18, y=22)
+                actor = game.world.actors[a]
+                game.advance(a, actor.arrival_minute - game.world.minute, "arrive-village")
+                prior = game.snapshot(a, wire=True)
+                act("complete_quest", quest_id="thief")
+                act("accept_quest", incremental=True, quest_id="training")
+                act("train_combat", incremental=True, attribute="strength", stamina=5)
+                act("train_combat", incremental=True, stale=True, attribute="strength", stamina=5)
+                act("complete_quest", quest_id="training")
+                act("accept_quest", incremental=True, quest_id="letter")
+                act("interact_quest", incremental=True, stale=True, quest_id="letter")
+                self.assertTrue(prior["player"]["story"]["current"]["ready"])
+                act("complete_quest", quest_id="letter")
+                self.assertIn("crownreach", [town["id"] for town in prior["world_map"]["towns"]])
+            finally:
+                game.close()

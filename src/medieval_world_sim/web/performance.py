@@ -1,4 +1,4 @@
-"""Bounded, process-local gameplay HTTP timing; never stores player data."""
+"""Bounded, process-local gameplay timing and payload sizes; no player data."""
 from __future__ import annotations
 
 from bisect import bisect_left
@@ -19,6 +19,69 @@ FALLBACK_REASONS = frozenset(("no_base", "base_evicted", "stale_base", "age_chan
                               "intervening_change"))
 
 
+NETWORK_KINDS = frozenset(("state_refresh", "state_response", "other_json",
+                           "sse_initial", "sse_delta", "sse_heartbeat", "sse_retry",
+                           "static_asset", "character_art"))
+# Fixed schema labels only. No user-controlled dictionary keys enter metrics.
+SECTION_NAMES = frozenset("""
+    started name lineage_options minute day days_played net_worth_estimate
+    net_worth_basis gear stored_gear_here equipment_catalog world_items world_map
+    wilderness dev_travel_seconds guilds merits training_hall chat equipped player
+    cities contracts active_contract users multiplayer duel last_duel combat_moves
+    combat_stamina_cost guard_stamina_cost magic_stamina_cost church tavern bounties
+    arena track gatherable quotes economy housing homes facilities vehicles
+    magic_schools magic_nodes events caravan_notices actor_id trades
+    projection_base activity_revision next_world_tick_seconds map_clock
+    revision delta caravans caravan_escort caravan_raid_order caravan_departures
+    employment_offers player_map_marker course_active story player_status
+    presence_updates events_patch result overhead other
+""".split())
+
+
+def encode_payload(value, layout):
+    """Encode the original compact JSON once, measuring selected value bytes.
+
+    For snapshots inspect top-level state sections, for action patches inspect
+    top-level changed field operations, and for SSE inspect event fields.
+    Everything else (including keys, delimiters and envelopes) is overhead.
+    """
+    sections = {}
+
+    def dump(item):
+        return json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+    def record(key, raw):
+        label = key if key in SECTION_NAMES and key != "overhead" else "other"
+        sections[label] = sections.get(label, 0) + len(raw)
+        return raw
+
+    def obj(item, encode_value):
+        return b"{" + b",".join(dump(key) + b":" + encode_value(key, field)
+                                  for key, field in item.items()) + b"}"
+
+    def measured(item):
+        return obj(item, lambda key, field: record(key, dump(field)))
+
+    def envelope(key, field):
+        if key == "state" and isinstance(field, dict):
+            return measured(field)
+        if key == "patch" and isinstance(field, dict):
+            return obj(field, lambda k, v: measured(v) if k == "fields" and isinstance(v, dict)
+                       else dump(v))
+        if key == "result":
+            return record(key, dump(field))
+        return dump(field)
+
+    if isinstance(value, dict) and layout in ("state", "live"):
+        payload = measured(value)
+    elif isinstance(value, dict) and layout == "envelope":
+        payload = obj(value, envelope)
+    else:
+        payload = dump(value)
+    sections["overhead"] = len(payload) - sum(sections.values())
+    return payload, sections
+
+
 @dataclass
 class ActionTiming:
     action: str
@@ -27,6 +90,7 @@ class ActionTiming:
     fallback_reason: str | None = None
     execute_start: float | None = None
     execute_end: float | None = None
+    caught_up: bool = False
 
     def begin(self):
         self.execute_start = perf_counter()
@@ -79,18 +143,38 @@ class _Distribution:
                 "max": round(self.maximum, 3)}
 
 
-class _ActionStats:
+class _PayloadStats:
     def __init__(self):
         self.count = 0
         self.bytes = 0
         self.max_bytes = 0
-        self.reasons = {}
-        self.phases = {}
+        self.sections = {}
 
-    def add(self, timing, size, measurements):
+    def add_payload(self, size, sections=None):
         self.count += 1
         self.bytes += size
         self.max_bytes = max(self.max_bytes, size)
+        for name, count in (sections or {}).items():
+            label = name if name in SECTION_NAMES else "other"
+            self.sections[label] = self.sections.get(label, 0) + count
+
+    def summary(self):
+        return {"count": self.count, "total_bytes": self.bytes,
+                "mean_bytes": round(self.bytes / self.count, 1),
+                "max_bytes": self.max_bytes, "section_bytes": dict(self.sections)}
+
+
+class _ActionStats(_PayloadStats):
+    def __init__(self):
+        super().__init__()
+        self.reasons = {}
+        self.phases = {}
+        self.catch_up_count = 0
+
+    def add(self, timing, size, measurements, sections=None):
+        self.add_payload(size, sections)
+        if timing.mode == "partial" and timing.caught_up:
+            self.catch_up_count += 1
         if timing.fallback_reason in FALLBACK_REASONS and timing.mode == "fallback":
             reason = timing.fallback_reason
             self.reasons[reason] = self.reasons.get(reason, 0) + 1
@@ -101,9 +185,8 @@ class _ActionStats:
                 self.phases[name].add(measurements[name])
 
     def summary(self):
-        return {"count": self.count, "total_bytes": self.bytes,
-                "mean_bytes": round(self.bytes / self.count, 1),
-                "max_bytes": self.max_bytes, "fallback_reasons": dict(self.reasons),
+        return {**super().summary(), "fallback_reasons": dict(self.reasons),
+                "catch_up_count": self.catch_up_count,
                 **{name: phase.summary() for name, phase in self.phases.items()}}
 
 
@@ -117,26 +200,39 @@ class ActionPerformance:
         self._lock = Lock()
         self._start = clock()
         self._stats = {}
+        self._network = {}
 
-    def record(self, timing, status, size, measurements):
+    def record(self, timing, status, size, measurements, sections=None):
+        if self.interval <= 0:
+            return
         action = timing.action if timing.action in self.actions else "unknown"
         mode = timing.mode if status == 200 and timing.mode in MODES else "error"
         with self._lock:
             key = (action, mode)
             if key not in self._stats:
                 self._stats[key] = _ActionStats()
-            self._stats[key].add(timing, size, measurements)
+            self._stats[key].add(timing, size, measurements, sections)
+
+    def record_network(self, kind, size, sections=None):
+        if self.interval <= 0:
+            return
+        kind = kind if kind in NETWORK_KINDS else "other_json"
+        with self._lock:
+            if kind not in self._network:
+                self._network[kind] = _PayloadStats()
+            self._network[kind].add_payload(size, sections)
 
     @staticmethod
-    def _summarize(stats, elapsed):
+    def _summarize(stats, network, elapsed):
         actions = {}
         for (action, mode), item in sorted(stats.items()):
             actions.setdefault(action, {})[mode] = item.summary()
-        return {"window_seconds": round(elapsed, 3), "actions": actions}
+        return {"window_seconds": round(elapsed, 3), "actions": actions,
+                "network": {kind: item.summary() for kind, item in sorted(network.items())}}
 
     def snapshot(self):
         with self._lock:
-            return self._summarize(self._stats, self.clock() - self._start)
+            return self._summarize(self._stats, self._network, self.clock() - self._start)
 
     def report_due(self, *, force=False):
         if self.reporter is None or self.interval <= 0:
@@ -148,13 +244,13 @@ class ActionPerformance:
             now = self.clock()
             if not force and now - self._start < self.interval:
                 return
-            stats, elapsed = self._stats, now - self._start
-            self._stats, self._start = {}, now
+            stats, network, elapsed = self._stats, self._network, now - self._start
+            self._stats, self._network, self._start = {}, {}, now
         # Format and emit outside the metrics lock, on the HTTP server loop,
         # not on the request thread or while holding the world lock.
-        if stats:
+        if stats or network:
             try:
-                self.reporter(self._summarize(stats, elapsed))
+                self.reporter(self._summarize(stats, network, elapsed))
             except Exception:
                 # Unavailable log output must not stop the HTTP server.
                 logging.getLogger(__name__).warning("Unable to emit action performance report")
@@ -168,3 +264,7 @@ def emit_report(report):
             row = {"window_seconds": report["window_seconds"], "action": action,
                    "mode": mode, **stats}
             print("OATHMERE_PERF " + json.dumps(row, separators=(",", ":")), flush=True)
+
+    for kind, stats in report.get("network", {}).items():
+        row = {"window_seconds": report["window_seconds"], "kind": kind, **stats}
+        print("OATHMERE_NET " + json.dumps(row, separators=(",", ":")), flush=True)

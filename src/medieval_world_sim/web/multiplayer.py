@@ -52,10 +52,12 @@ MAX_GLOBAL_COMMANDS_PER_DAY = 4000
 MULTI_ACTIONS = MULTIPLAYER_ACTIONS
 # Only explicitly supported commands opt into patches. Combat uses the same
 # authoritative full projection composer, with narrow reuse for ongoing duels.
+# Quest acceptance can mint equipment, so use the complete projection for quests.
 PROJECTION_GROUPS = {
     "unlock_magic": "progression", "practice_magic": "progression",
     "attune_magic": "progression", "train_combat": "progression",
     "send_chat": "chat", "create_chat_room": "chat",
+    "quest_dialogue": "quest", "accept_quest": "quest", "interact_quest": "quest",
     **dict.fromkeys(("start_duel", "engage_duel", "duel_turn", "flee_duel",
                      "start_encounter", "start_gauntlet", "continue_gauntlet",
                      "claim_gauntlet", "raid_caravan", "caravan_raid_turn",
@@ -696,9 +698,7 @@ class MultiplayerGame:
                > MAX_PROJECTION_TILES):
             self._projection_bases.popitem(last=False)
 
-    def _action_projection(self, actor_id, group, *, ongoing_duel_base=None):
-        if group == "combat":
-            return self._wire_projection(actor_id, ongoing_duel_base=ongoing_duel_base)
+    def _action_projection(self, actor_id, group):
         if group == "chat":
             return {"chat": social.chat_projection(self, actor_id)}
         w = self.world
@@ -720,8 +720,9 @@ class MultiplayerGame:
         Hold the existing world lock across base validation, command commit,
         and projection. A clock tick, presence change, concurrent command,
         restart, unsupported action, or retry invalidates the narrow path.
-        Combat clients holding an independent HTTP baseline may catch up
-        after earlier clock ticks using a complete projected diff instead.
+        Capable combat, progression and quest clients holding an independent
+        HTTP baseline may catch up after earlier revisions using a complete
+        projected diff instead. Narrow projections require a current base.
         """
         group = PROJECTION_GROUPS.get(name) if isinstance(name, str) else None
         with self._lock:
@@ -731,7 +732,7 @@ class MultiplayerGame:
             reason = None
             # Only an explicitly capable client can patch against an older
             # HTTP projection that has not been mutated by intermediate SSE.
-            known_older_combat_base = (catch_up and group == "combat" and
+            known_older_base = (catch_up and group in ("combat", "progression", "quest") and
                 cached is not None and base_revision == cached[0] and
                 base_revision != self._projection_base(actor_id))
             if group is None:
@@ -741,7 +742,7 @@ class MultiplayerGame:
             elif actor_id not in self.names or cached is None:
                 reason = "base_evicted"
             elif base_revision != cached[0] or (base_revision != self._projection_base(actor_id)
-                                               and not known_older_combat_base):
+                                               and not known_older_base):
                 reason = "stale_base"
             elif cached[1]["player"]["age_days"] != self._age_days(actor_id):
                 reason = "age_changed"
@@ -757,7 +758,10 @@ class MultiplayerGame:
             revision, journal_count, minute = self._revision, self._journal_count, self.world.minute
             base = cached[1]
             fields = PROGRESSION_FIELDS if group == "progression" else ("chat",)
-            before = base if group == "combat" else {key: base[key] for key in fields}
+            # A known older base may have missed arbitrary changes (not just
+            # the fields touched by this action), so catch up the entire view.
+            complete_projection = known_older_base or group in ("combat", "quest")
+            before = base if complete_projection else {key: base[key] for key in fields}
             if timing is not None:
                 timing.mode = "partial"
                 timing.begin()
@@ -775,18 +779,20 @@ class MultiplayerGame:
             # Reuse only stable map/market sections for a nonterminal ordinary
             # duel turn. Starts, final rounds, caravans and war actions use the
             # complete authoritative projection, still emitting only a patch.
-            ongoing = (group == "combat" and not known_older_combat_base and name == "duel_turn"
+            ongoing = (group == "combat" and not known_older_base and name == "duel_turn"
                        and result.get("outcome") == "ongoing"
                        and base.get("duel") and not base["duel"].get("caravan")
                        and base["duel"].get("role") == "attacker"
                        and base["world_map"]["steps"] == [])
-            after = self._action_projection(actor_id, group,
-                                            ongoing_duel_base=base if ongoing else None)
+            after = (self._wire_projection(actor_id, ongoing_duel_base=base if ongoing else None)
+                     if complete_projection else self._action_projection(actor_id, group))
             if self._revision != revision + 1:
                 if timing is not None:
                     timing.fallback("intervening_change")
                 return {"result": result, "state": self.snapshot(actor_id, wire=True)}
             token = self._projection_base(actor_id)
+            if timing is not None:
+                timing.caught_up = known_older_base
             # Merge changes into one shared baseline, so subsequent combat,
             # progression and chat patches all compare against the same view.
             self._remember_projection(actor_id, token, {**base, **after}, changed=after)

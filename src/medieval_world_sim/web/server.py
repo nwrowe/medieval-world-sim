@@ -35,7 +35,7 @@ from .multiplayer import MultiplayerGame, AuthError, SESSION_SECONDS
 from .rate_limit import RateLimiter
 from .email_auth import EmailAuth
 from .live_delta import activity_delta
-from .performance import ActionPerformance, ActionTiming, emit_report
+from .performance import ActionPerformance, ActionTiming, emit_report, encode_payload
 from .character_art import PREFIX as ART_PREFIX, resolve_art
 
 ASSETS = {
@@ -157,7 +157,7 @@ class GameHandler(BaseHTTPRequestHandler):
 
     def _write(self, code: int, payload: bytes, content_type: str,
                extra_headers: dict[str, str] | None = None,
-               cache_control: str = "no-store"):
+               cache_control: str = "no-store", network_kind: str | None = None):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
@@ -181,26 +181,44 @@ class GameHandler(BaseHTTPRequestHandler):
         try:
             self.end_headers()
             self.wfile.write(payload)
+            if network_kind is not None:
+                self.server.performance.record_network(network_kind, len(payload))
+            return True
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             # A browser refresh/tab close can cancel a response after the
             # operation has committed. Never attempt a second HTTP response.
             self.close_connection = True
+            return False
 
     def _json(self, code: int, value, extra_headers=None):
         timing = getattr(self, "_action_timing", None)
         encode_start = perf_counter() if timing is not None else None
-        payload = json.dumps(value, ensure_ascii=False,
-                             separators=(",", ":")).encode("utf-8")
+        measured = self.server.performance.interval > 0
+        kind = "other_json"
+        if code == 200:
+            if urlsplit(self.path).path == "/api/state":
+                kind = "state_refresh"
+            elif isinstance(value, dict) and isinstance(value.get("state"), dict):
+                kind = "state_response"
+        sections = None
+        if measured and (timing is not None or kind != "other_json"):
+            layout = "state" if kind == "state_refresh" else "envelope"
+            payload, sections = encode_payload(value, layout)
+        else:
+            payload = json.dumps(value, ensure_ascii=False,
+                                 separators=(",", ":")).encode("utf-8")
         encode_end = perf_counter() if timing is not None else None
         try:
-            self._write(code, payload, "application/json; charset=utf-8",
-                        extra_headers=extra_headers)
+            written = self._write(code, payload, "application/json; charset=utf-8",
+                                  extra_headers=extra_headers)
+            if measured and timing is None and written:
+                self.server.performance.record_network(kind, len(payload), sections)
         finally:
             if timing is not None:
                 self._action_timing = None
                 self.server.performance.record(
                     timing, code, len(payload),
-                    timing.measurements(encode_start, encode_end, perf_counter()))
+                    timing.measurements(encode_start, encode_end, perf_counter()), sections)
 
     def _measure_action(self, name):
         if self.server.performance.interval <= 0:
@@ -320,8 +338,7 @@ class GameHandler(BaseHTTPRequestHandler):
                              "default-src 'none'; frame-ancestors 'none'")
             self.send_header("Connection", "close")
             self.end_headers()
-            self.wfile.write(b"retry: 2500\n\n")
-            self.wfile.flush()
+            self._write_event(b"retry: 2500\n\n", "sse_retry")
             previous = -1
             previous_payload = None
             while True:
@@ -330,22 +347,33 @@ class GameHandler(BaseHTTPRequestHandler):
                 if fresh is None or fresh.actor_id != identity.actor_id:
                     break
                 if revision == previous:
-                    self.wfile.write(b": heartbeat\n\n")
+                    self._write_event(b": heartbeat\n\n", "sse_heartbeat")
                 else:
                     payload = game.social_snapshot(identity.actor_id)
                     update = activity_delta(previous_payload, payload,
                                             compact_events=urlsplit(self.path).query == "compact=1")
-                    output = json.dumps(update, separators=(",", ":"), ensure_ascii=False)
-                    event_kind = "activity-delta" if previous_payload is not None else "activity"
-                    self.wfile.write(("event: " + event_kind + "\ndata: " + output +
-                                      "\n\n").encode("utf-8"))
+                    if self.server.performance.interval > 0:
+                        output, sections = encode_payload(update, "live")
+                    else:
+                        output = json.dumps(update, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                        sections = None
+                    initial = previous_payload is None
+                    event_kind = b"activity" if initial else b"activity-delta"
+                    frame = b"event: " + event_kind + b"\ndata: " + output + b"\n\n"
+                    if sections is not None:
+                        sections["overhead"] += len(frame) - len(output)
+                    self._write_event(frame, "sse_initial" if initial else "sse_delta", sections)
                     previous_payload = payload
                     previous = payload["revision"]
-                self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         finally:
             game.release_event_slot()
+
+    def _write_event(self, frame, kind, sections=None):
+        self.wfile.write(frame)
+        self.wfile.flush()
+        self.server.performance.record_network(kind, len(frame), sections)
 
     def _multi_get(self, route: str):
         if not self._multi_host_valid():
@@ -381,7 +409,7 @@ class GameHandler(BaseHTTPRequestHandler):
             except FileNotFoundError:
                 self._json(404, {"error": "Asset not installed"})
                 return
-            self._write(200, payload, mime)
+            self._write(200, payload, mime, network_kind="static_asset")
         else:
             self._json(404, {"error": "Not found"})
 
@@ -392,7 +420,8 @@ class GameHandler(BaseHTTPRequestHandler):
             return
         payload, mime = result
         self._write(200, payload, mime,
-                    cache_control="public, max-age=31536000, immutable")
+                    cache_control="public, max-age=31536000, immutable",
+                    network_kind="character_art")
 
     def _rate_permit(self, route: str, method: str) -> bool:
         """Bound anonymous authentication work and session-verified actions.
@@ -546,7 +575,7 @@ class GameHandler(BaseHTTPRequestHandler):
             except FileNotFoundError:
                 self._json(404, {"error": "Asset not installed"})
                 return
-            self._write(200, payload, mime)
+            self._write(200, payload, mime, network_kind="static_asset")
         else:
             self._json(404, {"error": "Not found"})
 
@@ -637,7 +666,7 @@ def main(argv=None):
     parser.add_argument("--email-auth", action="store_true",
                         help="Enable verified email signup/recovery with configured SMTP (localhost)")
     parser.add_argument("--perf-log-seconds", type=int, default=60,
-                        help="Action timing summaries to server logs (default 60; 0 disables)")
+                        help="Action timing and response traffic summaries (default 60; 0 disables)")
     args = parser.parse_args(argv)
     if args.perf_log_seconds < 0:
         parser.error("--perf-log-seconds must be non-negative")
