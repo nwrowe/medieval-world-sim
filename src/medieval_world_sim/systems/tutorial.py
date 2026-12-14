@@ -255,7 +255,7 @@ class Tutorial:
                 "active_count": sum(q["status"] == "accepted" for q in current),
                 "current": current[0] if current else None, "quests": current,
                 **({"dialogue": dialogue} if revised else {}),
-                **({"opening_scenes": OPENING_SCENES}
+                **({"opening_scenes": list(OPENING_SCENES)}
                    if revised and story["quests"]["shelter"]["status"] == "available" else {}),
                 "hidden_pages": (["training-yard"] if index < 3 else []) +
                                 (["magic", "guilds"] if index < 5 else []),
