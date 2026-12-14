@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from medieval_world_sim.content.combat_attributes import STARTING_STATS
-from medieval_world_sim.content.tutorial import DIALOGUE_TUTORIAL_ID, GUIDED_ROUTE_TUTORIAL_ID, ROUTE_VERSIONS, TUTORIAL_ID
+from medieval_world_sim.content.tutorial import DIALOGUE_TUTORIAL_ID, GUIDED_ROUTE_TUTORIAL_ID, ROUTE_VERSIONS, TUTORIAL_ID, TUTORIAL_TEXT
 from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.session import GameSession
 
@@ -57,11 +57,18 @@ class TutorialV4Tests(unittest.TestCase):
                     with self.assertRaises(ActionError):
                         action("travel", destination="crownreach")
                 self.assertEqual(len(story()["opening_scenes"]), 3)
-                self.assertEqual(story()["current"]["title"], "A Stranger at Dusk")
-                self.assertEqual(story()["current"]["objectives"][0]["label"], "Speak with the tavern innkeeper")
-                self.assertTrue(story()["opening_scenes"][0].startswith("You awaken to the smell of cookfires"))
-                self.assertTrue(story()["opening_scenes"][1].startswith("You approach the small village"))
-                self.assertIn("only stone building in the village", story()["opening_scenes"][2])
+                copy = TUTORIAL_TEXT["quests"]
+                lines = TUTORIAL_TEXT["elin_dialogue"]
+                if v6:
+                    self.assertEqual(story()["opening_scenes"], TUTORIAL_TEXT["opening_scenes"])
+                    self.assertEqual(story()["current"]["title"], copy["shelter"]["title"])
+                    self.assertEqual(story()["current"]["objectives"][0]["label"], copy["shelter"]["objectives"]["innkeeper"])
+                else:
+                    self.assertEqual(story()["current"]["title"], "A Stranger at Dusk")
+                    self.assertEqual(story()["current"]["objectives"][0]["label"], "Speak with the tavern innkeeper")
+                    self.assertTrue(story()["opening_scenes"][0].startswith("You awaken to the smell of cookfires"))
+                    self.assertTrue(story()["opening_scenes"][1].startswith("You approach the small village"))
+                    self.assertIn("only stone building in the village", story()["opening_scenes"][2])
                 self.assertEqual(player()["gold"], 0)
                 self.assertEqual(player()["hp"], player()["max_hp"] // 2)
                 self.assertEqual(player()["stamina"], player()["max_stamina"] // 2)
@@ -71,7 +78,10 @@ class TutorialV4Tests(unittest.TestCase):
                     dialogue("speak")
                 quest("accept", "shelter")
                 self.assertEqual(story()["dialogue"]["node"], "unopened")
-                if revised:
+                if v6:
+                    self.assertEqual(story()["dialogue"]["text"], lines["unopened"]["text"])
+                    self.assertEqual(story()["dialogue"]["options"][0]["label"], lines["unopened"]["choices"]["speak"])
+                elif revised:
                     self.assertEqual(story()["dialogue"]["text"], "You step towards the inn and open the door.")
                     self.assertEqual(story()["dialogue"]["options"][0]["label"], "Step into the tavern")
                 self.assertEqual(story()["current"]["guide"], "tavern")
@@ -83,13 +93,18 @@ class TutorialV4Tests(unittest.TestCase):
                 self.assertEqual([o["id"] for o in story()["dialogue"]["options"]], ["no_coin", "where"])
                 if ask_where:
                     dialogue("where")
-                    self.assertIn("Aurelian Empire", story()["dialogue"]["text"])
+                    if v6:
+                        self.assertEqual(story()["dialogue"]["text"], lines["where"]["text"])
+                    else:
+                        self.assertIn("Aurelian Empire", story()["dialogue"]["text"])
                     # Reload mid-conversation: do not lose the branch.
                     game = GameSession(path)
                     self.assertEqual(story()["dialogue"]["node"], "where")
                 dialogue("no_coin")
                 self.assertEqual(story()["dialogue"]["node"], "work_after_where" if ask_where else "work")
-                if revised:
+                if v6:
+                    self.assertEqual(story()["dialogue"]["text"], lines[story()["dialogue"]["node"]]["text"])
+                elif revised:
                     self.assertIn("She stops, eyeing you suspiciously.", story()["dialogue"]["text"])
                 dialogue("yes")
                 self.assertEqual(story()["dialogue"]["node"], "welcome")
@@ -106,10 +121,13 @@ class TutorialV4Tests(unittest.TestCase):
                 self.assertEqual(player()["gold"], 0)
                 self.assertEqual(story()["current"]["guide"], "tavern")
                 self.assertEqual(story()["current"]["objectives"][0]["target"], 4)
-                self.assertIn("four bundles of dry timber", story()["current"]["text"])
-                if revised:
-                    self.assertIn("dwindling woodpile", story()["current"]["text"])
-                    self.assertIn("room and board is paid", story()["current"]["text"])
+                if v6:
+                    self.assertEqual(story()["current"]["text"], copy["firewood"]["description"])
+                else:
+                    self.assertIn("four bundles of dry timber", story()["current"]["text"])
+                    if revised:
+                        self.assertIn("dwindling woodpile", story()["current"]["text"])
+                        self.assertIn("room and board is paid", story()["current"]["text"])
                 with self.assertRaises(ActionError):
                     quest("complete", "shelter")
                 quest("accept", "firewood")
@@ -143,13 +161,16 @@ class TutorialV4Tests(unittest.TestCase):
                 self.assertEqual(restored.world.total_gold, game.world.total_gold)
                 if ask_where:
                     if revised:
-                        self.assertIn("north of Alderwick (18, 20)", story()["current"]["text"])
+                        if v6:
+                            self.assertEqual(story()["current"]["text"], copy["thief"]["description"])
+                        else:
+                            self.assertIn("north of Alderwick (18, 20)", story()["current"]["text"])
                         self.assertEqual(story()["current"]["gold"], 30)
                     receipt = quest("accept", "thief")
                     actor = game.world.actors["hero"]
                     self.assertEqual(len(actor.gear_ids), 1)
                     if revised:
-                        self.assertEqual(receipt["reward_message"], "You received a rusty dagger.")
+                        self.assertEqual(receipt["reward_message"], copy["thief"]["reward_message"] if v6 else "You received a rusty dagger.")
                     with self.assertRaises(ActionError):
                         quest("accept", "thief")
                     action("equip", gear_id=actor.gear_ids[0])
@@ -179,7 +200,7 @@ class TutorialV4Tests(unittest.TestCase):
                     self.assertEqual(story()["available_count"], 1 if v6 else 2 if revised else 3)
                     if revised:
                         self.assertNotIn("rest", game.world.state.stories["hero"]["quests"])
-                        self.assertEqual(story()["current"]["text"], "A small training yard stands between the houses of Alderwick. Get some training in before venturing out farther.")
+                        self.assertEqual(story()["current"]["text"], copy["training"]["description"] if v6 else "A small training yard stands between the houses of Alderwick. Get some training in before venturing out farther.")
                         self.assertFalse(game.snapshot()["world_map"]["towns"])
                         if v6:
                             with self.assertRaises(ActionError):
@@ -189,16 +210,15 @@ class TutorialV4Tests(unittest.TestCase):
                         quest("complete", "training")
                         if v6:
                             self.assertEqual(story()["available_count"], 1)
-                            self.assertIn("Elin nods in satisfaction", story()["current"]["text"])
-                            self.assertEqual(story()["current"]["title"], "The Waykeeper's Guidance")
+                            self.assertEqual(story()["current"]["text"], copy["letter"]["description"])
+                            self.assertEqual(story()["current"]["title"], copy["letter"]["title"])
                         quest("accept", "letter")
                         if v6:
-                            self.assertEqual(story()["current"]["interaction"]["label"], "Approach Mara Venn")
-                            self.assertIn("a woman you had not noticed", story()["current"]["interaction"]["intro"])
+                            self.assertEqual(story()["current"]["interaction"], copy["letter"]["interaction"])
                         quest("interact", "letter")
                         if v6:
                             self.assertTrue(story()["current"]["ready"])
-                            self.assertIn("She offers to mark the route", story()["current"]["interaction"]["response"])
+                            self.assertEqual(story()["current"]["interaction"]["response"], copy["letter"]["interaction"]["response"])
                         self.assertFalse(game.snapshot()["world_map"]["towns"])
                         quest("complete", "letter")
                         self.assertEqual(story()["current"]["id"], "road")
@@ -210,12 +230,12 @@ class TutorialV4Tests(unittest.TestCase):
                         self.assertEqual(story()["hidden_pages"], [])
                         self.assertEqual(player()["gold"], 30)
                         if v6:
-                            self.assertIn("countless questions still remain", story()["journal"][-1]["conclusion"])
+                            self.assertEqual(story()["journal"][-1]["conclusion"], copy["road"]["conclusion"])
                             quest("accept", "armory")
                             quest("interact", "armory")
                             armory = next(q for q in story()["quests"] if q["id"] == "armory")
                             self.assertTrue(armory["ready"])
-                            self.assertIn("durability", armory["interaction"]["response"])
+                            self.assertEqual(armory["interaction"], copy["armory"]["interaction"])
                             quest("complete", "armory")
                             quest("accept", "magic")
                             magic = next(q for q in story()["quests"] if q["id"] == "magic")
@@ -226,7 +246,7 @@ class TutorialV4Tests(unittest.TestCase):
                             quest("accept", "guilds")
                             quest("interact", "guilds")
                             quest("complete", "guilds")
-                            self.assertNotIn("letter", story()["current"]["text"])
+                            self.assertEqual(story()["current"]["text"], copy["oath"]["description"])
                             quest("accept", "oath")
                             quest("complete", "oath")
                             self.assertEqual(story()["status"], "complete")

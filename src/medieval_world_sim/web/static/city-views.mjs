@@ -658,14 +658,14 @@ export function createCityViews(ctx) {
           (q.gold ? '<p class="small">Reward: ' + q.gold + ' gold</p>' : '') +
           (!accepted ? button("Accept quest", 'data-ui="quest-accept" data-quest="' + esc(q.id) + '"' +
             disabled(!q.can_accept || isBusy()), "gold") :
-            (q.can_fight ? button("Confront Elin’s Cutpurse", 'data-ui="quest-fight"' + disabled(isBusy()), "gold") : '') +
+            (q.can_fight ? button(q.encounter?.button || "Confront Elin’s Cutpurse", 'data-ui="quest-fight"' + disabled(isBusy()), "gold") : '') +
             (q.ready && !(["fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(story.version) && q.id === "shelter") ? '<p>' + esc(q.interaction?.response || q.conclusion) + '</p>' : '') +
             button("Complete quest", 'data-ui="quest-complete" data-quest="' + esc(q.id) + '"' +
               disabled(!q.ready || isBusy()), "gold")) + '</section>';
       }).join('');
       return heading("", "Quests", "") + '<div class="stack" data-story-journal>' +
-        '<div class="section-kicker">' + (["fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(story.version) && story.chapter < 4 ? "" : "The Fallen Star · ") + (story.status === "complete" ? "Complete" : "Chapter " + story.chapter + " of " + story.total) + '</div>' +
-        (cards || '<section class="story-panel"><h3>An Oath of Your Own</h3><p>Your journey is yours to choose. Every legacy begins with an oath.</p></section>') +
+        '<div class="section-kicker">' + (["fallen_star_v4", "fallen_star_v5", "fallen_star_v6"].includes(story.version) && story.chapter < 4 ? "" : esc(story.title || "The Fallen Star") + " · ") + (story.status === "complete" ? "Complete" : "Chapter " + story.chapter + " of " + story.total) + '</div>' +
+        (cards || '<section class="story-panel"><h3>' + esc(story.ending?.title || "An Oath of Your Own") + '</h3><p>' + esc(story.ending?.text || "Your journey is yours to choose. Every legacy begins with an oath.") + '</p></section>') +
         ((story.journal || []).length ? panel("Story journal", "", story.journal.map(q =>
           '<div class="mini-card"><strong>' + esc(q.title) + '</strong><p>' + esc(q.conclusion) + '</p></div>').join('')) : '') + '</div>';
     }

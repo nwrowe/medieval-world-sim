@@ -742,6 +742,16 @@ state.player.story = {version:"fallen_star_v4",status:"active",chapter:1,total:7
 const newQuestPage = city.renderCityHall();
 assert.match(newQuestPage,/data-ui="quest-complete" data-quest="shelter" disabled/);
 assert.doesNotMatch(newQuestPage,/data-tab="tavern"|The Fallen Star/);
+state.player.story = {version:"fallen_star_v6",status:"active",chapter:4,total:7,title:"An edited story",
+ quests:[{id:"thief",title:"An edited quest",text:"Find the thief.",status:"accepted",can_fight:true,
+ encounter:{intro:"A revised confrontation.",button:"Face the thief"},ready:false,objectives:[]}],journal:[]};
+assert.match(city.renderCityHall(),/An edited story · Chapter 4 of 7/);
+assert.match(city.renderCityHall(),/Face the thief/);
+state.player.story = {version:"fallen_star_v6",status:"complete",chapter:8,total:7,title:"An edited story",
+ quests:[],ending:{title:"A new ending",text:"Your tale continues."},journal:[]};
+assert.match(city.renderCityHall(),/A new ending/);
+assert.match(city.renderCityHall(),/Your tale continues/);
+
 state = beforeStoryState;
 const oldPropertyState = state;
 state = {...state,

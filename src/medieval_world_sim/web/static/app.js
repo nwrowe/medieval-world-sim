@@ -1453,7 +1453,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function storyHomePrompt() {
     const story = state.player.story;
     if (story?.status !== "active") return "";
-    return '<section class="story-panel" data-story-home><div class="section-kicker">The Fallen Star · Chapter ' +
+    return '<section class="story-panel" data-story-home><div class="section-kicker">' + esc(story.title || "The Fallen Star") + ' · Chapter ' +
       (story.chapter || story.completed + 1) + ' of ' + story.total + '</div><h3>' + esc(story.current.title) + '</h3>' +
       '<p>Follow your story, or explore Oathmere at your own pace.</p>' +
       button("View quest", 'data-tab="cityhall"', "secondary") + '</section>';
@@ -1490,7 +1490,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const labels = {shelter:"Speak with Elin", letter:"Speak with Mara", armory:"Speak with the armorer", guilds:"Learn about guilds"};
     const prompts = quests.filter(q => q.can_interact && q.interact_page === page && !(revised && q.id === "shelter")).map(q =>
       '<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' + esc(q.interaction?.intro || q.text) + '</p>' +
-      button(q.interaction?.label || labels[q.id], 'data-ui="quest-interact" data-quest="' + esc(q.id) + '"' + disabled(isBusy()), "gold") + '</section>');
+      button(q.interaction?.label || q.interaction_button || labels[q.id], 'data-ui="quest-interact" data-quest="' + esc(q.id) + '"' + disabled(isBusy()), "gold") + '</section>');
     if (page === "tavern") {
       if (revised && story.dialogue) {
         const d = story.dialogue;
@@ -1511,7 +1511,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
     }
     if (page === "tavern" && story?.version === "fallen_star_v6" && story.chapter === 5) {
-      const guidance = story.journal?.find(q => q.title === "The Waykeeper's Guidance");
+      const guidance = story.journal?.find(q => q.id === "letter");
       if (guidance) prompts.push('<section class="story-panel tutorial-context" data-tutorial-context><p>' + esc(guidance.conclusion) + '</p></section>');
     }
     if (page === "armory") {
@@ -1524,8 +1524,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       for (const q of quests.filter(q => q.status === "accepted" && (q.guide === "world" || q.can_fight))) {
         const hint = q.map_target ? "Follow the highlighted hex (" + q.map_target.join(", ") + ")." : "Follow your quest objectives.";
         prompts.push('<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' +
-          esc(q.can_fight ? "You spot the cutpurse near the trees and raise your dagger." : hint) + '</p>' +
-          (q.can_fight ? button("Confront Elin’s Cutpurse", 'data-ui="quest-fight"' + disabled(isBusy()), "gold") : '') + '</section>');
+          esc(q.can_fight ? (q.encounter?.intro || "You spot the cutpurse near the trees and raise your dagger.") : hint) + '</p>' +
+          (q.can_fight ? button(q.encounter?.button || "Confront Elin’s Cutpurse", 'data-ui="quest-fight"' + disabled(isBusy()), "gold") : '') + '</section>');
       }
     }
     return prompts.join("");

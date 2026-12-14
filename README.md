@@ -318,11 +318,27 @@ again. Every reset creates a fresh disposable local save. This mode does not
 read/write your normal save or multiplayer database and cannot bind to LAN
 addresses.
 
+#### Edit tutorial writing
+
+All current tutorial prose lives in [tutorial_text.json](src/medieval_world_sim/content/tutorial_text.json).
+Edit the quoted text values directly in your editor or on GitHub. Titles, descriptions,
+opening scenes, conversation lines, choice labels, objective labels, completion text,
+and the cutpurse scene are editable. No Python changes are needed for wording changes.
+
+From the repository root, validate the file before restarting the server:
+
+```powershell
+python tools/check_tutorial_text.py
+```
+
+See [Editing the tutorial](docs/TUTORIAL_WRITING.md) for the field guide,
+examples, playtest workflow, and Git upload instructions.
+
 New characters in normal play start in Alderwick and are enrolled automatically.
 Meet Elin at the tavern, rest overnight, gather four timber outside the village
 to repay your room and meal, confront a cutpurse to earn your first coins, and
 train before traveling to Crownreach. New characters know only their local
-surroundings until Mara marks the route after her letter quest. Each quest is explicitly accepted and completed; the sidebar distinguishes available
+surroundings until Mara marks the route after her guidance quest. Each quest is explicitly accepted and completed; the sidebar distinguishes available
 quests from accepted ones, and the Chronicle records the instructions. Established
 characters can optionally begin the story from Quests. The journal tracks
 objectives from ordinary game events without rescanning history and records

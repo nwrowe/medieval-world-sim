@@ -1,6 +1,7 @@
 """The innkeeper-led Fallen Star tutorial, versioned independently of old saves."""
 from dataclasses import dataclass, replace
 from .story import Objective
+from .tutorial_text import load_tutorial_text, apply_quest_text, apply_dialogue_text
 
 LEGACY_TUTORIAL_ID = "fallen_star_v3"
 DIALOGUE_TUTORIAL_ID = "fallen_star_v4"
@@ -190,7 +191,6 @@ V5_DIALOGUE = {
     "work": (V5_WORK, DIALOGUE["work"][1]),
     "work_after_where": (V5_WORK, DIALOGUE["work_after_where"][1]),
 }
-DIALOGUE_BY_VERSION = {DIALOGUE_TUTORIAL_ID: DIALOGUE, GUIDED_ROUTE_TUTORIAL_ID: V5_DIALOGUE, TUTORIAL_ID: V5_DIALOGUE}
 V5_MORNING = (
     "Refreshed from a night's rest, you make your way down from your room towards the common area. "
     "The innkeeper greets you and points to the dwindling woodpile beside the hearth. "
@@ -218,49 +218,24 @@ V5_STAGES = (
      QUESTS["letter"]),
     *V4_STAGES[4:],
 )
-# V6 keeps old quest IDs but introduces the next sequence of tutorial scenes.
-V6_INTERACTIONS = {
-    "letter": {
-        "intro": "As you enter the common area, a woman you had not noticed previously sits at a table in the corner, alone. "
-                 "A four-pointed star adorns a cloak that is pulled up over her head, hiding her face in shadow.",
-        "label": "Approach Mara Venn",
-        "response": "Mara pulls down her hood, revealing a surprisingly kind, youthful face. ‘The old stories say a star once fell upon this land, "
-                    "and strange powers appeared in its wake. The waykeepers follow the path of the star, and guide those that are new to its teachings. "
-                    "If you want answers, the waykeepers in Crownreach can help you.’ She offers to mark the route on your map.",
-    },
-    "armory": {
-        "intro": "The armorer looks up from a workbench, where a blade and several pieces of armor lie waiting to be finished.",
-        "label": "Speak with the armorer",
-        "response": "The armorer gestures toward the equipment. ‘A good weapon increases the damage you deal. Armor reduces the damage you take "
-                    "on the parts of your body it covers. Quality determines how effective a piece of equipment is; durability is its remaining condition. "
-                    "Equipment wears with use, so keep an eye on its durability and repair it when needed.’",
-    },
-}
-V6_STAGES = (
-    V5_STAGES[0],
-    (replace(V5_STAGES[1][0],
-             objectives=(obj("wood", "Gather 4 Timber in the woods east of Alderwick (20, 22)", "gathering", 4),
-                         obj("village", "Return to Alderwick with the timber", "world"))),),
-    V5_STAGES[2],
-    (V5_STAGES[3][0],
-     replace(QUESTS["letter"], title="The Waykeeper's Guidance",
-             text="Elin nods in satisfaction at seeing your training progress. ‘The training yard will keep you fit, but there's more to it "
-                  "than meets the eye. We have a visitor staying at the inn by the name of Mara Venn. You can identify Mara by the four-pointed "
-                  "star on her cloak. Speak to her if you want to learn of the true magic of this place.’",
-             objectives=(obj("waykeeper", "Speak with Mara Venn at the tavern", "tavern"),),
-             conclusion="You look at your map: the road to Crownreach lies southwest.")),
-    (replace(QUESTS["road"], text="Alderwick has begun to feel familiar, but the questions that brought you here remain. "
-                                 "Mara has marked the road to Crownreach on your map. Follow the route to the city's gates.",
-             conclusion="The city's walls rise all around you, their banners bearing the same star as Mara's pendant. "
-                        "You are no longer quite the stranger who woke beneath the alders, but countless questions still remain."),),
-    (replace(QUESTS["armory"], objectives=(obj("armory", "Speak with the armorer in Crownreach", "armory"),)),
-     replace(QUESTS["magic"],
-             text="You happen upon a waykeeper in the streets of Crownreach. They explain that magic appeared after the Fall, "
-                  "though nobody quite agrees on why. They suggest studying the foundations of the path of the star. True mastery may come with time.",
-             objectives=(obj("study", "Begin studying any spell", "magic"),)),
-     QUESTS["guilds"]),
-    (replace(QUESTS["oath"], text=QUESTS["oath"].text.replace("Mara's letter ends with a story:", "The waykeepers tell a story:")),),
+# Current tutorial rules stay here; only prose is editable in tutorial_text.json.
+# V6 retains the V5 structure except the magic objective no longer requires practice.
+V6_RULES = (
+    *V5_STAGES[:5],
+    tuple(replace(q, objectives=tuple(o for o in q.objectives if o.key != "practice"))
+          if q.id == "magic" else q for q in V5_STAGES[5]),
+    V5_STAGES[6],
 )
+TUTORIAL_TEXT = load_tutorial_text(V6_RULES, V5_DIALOGUE)
+V6_STAGES = apply_quest_text(V6_RULES, TUTORIAL_TEXT)
+V6_INTERACTIONS = {qid: copy["interaction"] for qid, copy in TUTORIAL_TEXT["quests"].items()
+                   if "interaction" in copy}
+OPENING_SCENES_BY_VERSION = {DIALOGUE_TUTORIAL_ID: OPENING_SCENES,
+                             GUIDED_ROUTE_TUTORIAL_ID: OPENING_SCENES,
+                             TUTORIAL_ID: tuple(TUTORIAL_TEXT["opening_scenes"])}
+DIALOGUE_BY_VERSION = {DIALOGUE_TUTORIAL_ID: DIALOGUE,
+                       GUIDED_ROUTE_TUTORIAL_ID: V5_DIALOGUE,
+                       TUTORIAL_ID: apply_dialogue_text(V5_DIALOGUE, TUTORIAL_TEXT)}
 STAGES_BY_VERSION = {LEGACY_TUTORIAL_ID: STAGES, DIALOGUE_TUTORIAL_ID: V4_STAGES,
                      GUIDED_ROUTE_TUTORIAL_ID: V5_STAGES, TUTORIAL_ID: V6_STAGES}
 QUEST_STAGE_BY_VERSION = {version: {q.id: i for i, stage in enumerate(stages) for q in stage}

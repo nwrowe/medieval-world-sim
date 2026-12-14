@@ -1,9 +1,9 @@
 """Explicit accept/complete quests, a bounded event-driven tutorial and reserved rewards."""
 from ..content.tutorial import (TUTORIAL_ID, TUTORIAL_VERSIONS, STAGES_BY_VERSION,
                                 QUESTS_BY_VERSION, QUEST_STAGE_BY_VERSION, REWARD_BY_VERSION,
-                                OPENING_SCENES, DIALOGUE_BY_VERSION, DIALOGUE_VERSIONS, village_position,
+                                OPENING_SCENES_BY_VERSION, DIALOGUE_BY_VERSION, DIALOGUE_VERSIONS, village_position,
                                 FIREWOOD_HEX, firewood_hex, thief_hex, THIEF_SITE_ID, at_alderwick,
-                                ROUTE_VERSIONS, V6_INTERACTIONS)
+                                ROUTE_VERSIONS, V6_INTERACTIONS, TUTORIAL_TEXT)
 from ..errors import ActionError
 
 
@@ -76,8 +76,11 @@ class Tutorial:
             self.world._mint_gear(actor, "dagger", 10, "alderwick_quest")
         self.world._emit("quest_accepted", actor_id, q.id, q.title,
                          q.text, tuple(o.label for o in q.objectives))
-        return {"quest_id": q.id, **({"reward_message": "You received a rusty dagger."}
-                                     if q.id == "thief" and story["version"] in ROUTE_VERSIONS else {})}
+        if q.id == "thief" and story["version"] in ROUTE_VERSIONS:
+            message = (TUTORIAL_TEXT["quests"]["thief"]["reward_message"]
+                       if story["version"] == TUTORIAL_ID else "You received a rusty dagger.")
+            return {"quest_id": q.id, "reward_message": message}
+        return {"quest_id": q.id}
 
     def interact(self, actor_id, quest_id):
         story, q, entry = self._quest(actor_id, quest_id, "accepted")
@@ -246,12 +249,15 @@ class Tutorial:
                         map_target = list(thief_hex(version))
                     elif q.location == "village":
                         map_target = list(village_position(self.world))
+                copy = TUTORIAL_TEXT["quests"][q.id] if version == TUTORIAL_ID else {}
                 current.append({"id": q.id, "title": q.title, "text": q.text, "status": entry["status"],
                                 "conclusion": q.conclusion, "objectives": objectives, "ready": ready,
                                 "guide": guide, "map_target": map_target, "gold": q.gold,
                                 "can_accept": local or (q.id == "road" and at_alderwick(self.world, actor)),
                                 "interact_page": {"shelter":"tavern","letter":"tavern","armory":"armory","guilds":"guilds"}.get(q.id),
                                 **({"interaction": V6_INTERACTIONS[q.id].copy()} if version == TUTORIAL_ID and q.id in V6_INTERACTIONS else {}),
+                                **({"encounter": copy["encounter"].copy()} if "encounter" in copy else {}),
+                                **({"interaction_button": copy["interaction_button"]} if "interaction_button" in copy else {}),
                                 "can_interact": entry["status"] == "accepted" and local and
                                     any(o["key"] in ("innkeeper","waykeeper","armory","guild") and not o["progress"] for o in objectives),
                                 "can_fight": q.id == "thief" and self.thief_available(actor_id) and
@@ -264,17 +270,20 @@ class Tutorial:
             line, options = DIALOGUE_BY_VERSION[version][node]
             dialogue = {"node": node, "text": line, "options": [{"id": value, "label": label} for value, label, _ in options]}
         return {"version": story["version"], "status": "active" if current else "complete",
-                "title": "The Fallen Star", "chapter": index + 1, "total": len(stages),
+                "title": TUTORIAL_TEXT["story_title"] if version == TUTORIAL_ID else "The Fallen Star",
+                "chapter": index + 1, "total": len(stages),
                 "completed": sum(e["status"] == "completed" for e in story["quests"].values()),
                 "available_count": sum(q["status"] == "available" for q in current),
                 "active_count": sum(q["status"] == "accepted" for q in current),
                 "current": current[0] if current else None, "quests": current,
                 **({"dialogue": dialogue} if revised else {}),
-                **({"opening_scenes": list(OPENING_SCENES)}
+                **({"opening_scenes": list(OPENING_SCENES_BY_VERSION[version])}
                    if revised and story["quests"]["shelter"]["status"] == "available" else {}),
                 "hidden_pages": (["training-yard"] if index < 3 else []) +
                                 (["magic", "guilds"] if index < 5 else []),
-                "journal": [{"title": q.title, "conclusion": q.conclusion}
+                **({"ending": {"title": quests["oath"].title, "text": TUTORIAL_TEXT["quests"]["oath"]["ending"]}}
+                   if version == TUTORIAL_ID and not current else {}),
+                "journal": [{"id": q.id, "title": q.title, "conclusion": q.conclusion}
                             for q in quests.values() if story["quests"][q.id]["status"] == "completed"]}
 
     def assert_valid(self, story):

@@ -21,5 +21,6 @@ select = ["E9", "F63", "F7", "F82"]
 where = ["src"]
 
 [tool.setuptools.package-data]
+"medieval_world_sim.content" = ["tutorial_text.json"]
 "medieval_world_sim.worldgen" = ["seed7-overrides.json"]
 "medieval_world_sim.web" = ["static/*.html", "static/*.css", "static/*.js", "static/*.mjs", "static/*.svg", "static/*.webp", "static/character-renderer/*.mjs"]
