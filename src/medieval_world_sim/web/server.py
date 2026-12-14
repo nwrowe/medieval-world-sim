@@ -193,9 +193,10 @@ class GameHandler(BaseHTTPRequestHandler):
     def _json(self, code: int, value, extra_headers=None):
         timing = getattr(self, "_action_timing", None)
         encode_start = perf_counter() if timing is not None else None
-        measured = self.server.performance.interval > 0
+        metrics = getattr(self.server, "performance", None)
+        measured = metrics is not None and metrics.interval > 0
         kind = "other_json"
-        if code == 200:
+        if measured and code == 200:
             if urlsplit(self.path).path == "/api/state":
                 kind = "state_refresh"
             elif isinstance(value, dict) and isinstance(value.get("state"), dict):
@@ -212,7 +213,7 @@ class GameHandler(BaseHTTPRequestHandler):
             written = self._write(code, payload, "application/json; charset=utf-8",
                                   extra_headers=extra_headers)
             if measured and timing is None and written:
-                self.server.performance.record_network(kind, len(payload), sections)
+                metrics.record_network(kind, len(payload), sections)
         finally:
             if timing is not None:
                 self._action_timing = None
