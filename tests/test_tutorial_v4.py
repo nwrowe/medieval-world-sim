@@ -40,6 +40,11 @@ class TutorialV4Tests(unittest.TestCase):
 
                 self.assertEqual(story()["version"], TUTORIAL_ID)
                 self.assertEqual(len(story()["opening_scenes"]), 3)
+                self.assertEqual(story()["current"]["title"], "A Stranger at Dusk")
+                self.assertEqual(story()["current"]["objectives"][0]["label"], "Speak with the tavern innkeeper")
+                self.assertTrue(story()["opening_scenes"][0].startswith("You awaken to the smell of cookfires"))
+                self.assertTrue(story()["opening_scenes"][1].startswith("You approach the small village"))
+                self.assertIn("only stone building in the village", story()["opening_scenes"][2])
                 self.assertEqual(player()["gold"], 0)
                 self.assertEqual(player()["hp"], player()["max_hp"] // 2)
                 self.assertEqual(player()["stamina"], player()["max_stamina"] // 2)

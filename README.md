@@ -310,8 +310,9 @@ python -m medieval_world_sim.web --story-preview --port 8767
 
 Open http://127.0.0.1:8767. The temporary Wayfarer starts in Alderwick with standard combat
 attributes, zero starting gold, and the first chapter of **The Fallen
-Star**. Complete objectives using the real game pages; use the ordinary
-single-player time controls to finish journeys. On **Quests**, choose
+Star**. Complete objectives using the real game pages. Journeys advance automatically
+at one simulated minute per real second; use **Advance time** to skip longer
+journeys while playtesting. The idle preview clock remains manual. On **Quests**, choose
 **Restart as Human** or **Restart as Elf** to start over without registering
 again. Every reset creates a fresh disposable local save. This mode does not
 read/write your normal save or multiplayer database and cannot bind to LAN

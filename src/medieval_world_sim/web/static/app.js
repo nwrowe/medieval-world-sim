@@ -412,13 +412,13 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       const seconds = Number(item.dataset.timerEnd) > 0 ?
         (Number(item.dataset.timerEnd) - Date.now()) / 1000 :
         Number(item.dataset.timerFixed);
-      const waitingForServer = ["hospital", "caravan-contract"].includes(item.dataset.activityKey);
+      const waitingForServer = ["travel", "hospital", "caravan-contract"].includes(item.dataset.activityKey);
       const displaySeconds = waitingForServer ? Math.max(1, seconds) : seconds;
       const remaining = fullCountdown(displaySeconds);
       item.dataset.hoverText = item.dataset.timerLabel + remaining;
       const readout = item.querySelector("[data-timer-display]");
       if (readout) readout.textContent = remaining;
-      if (readout && ["university", "hospital", "caravan-contract"].includes(item.dataset.activityKey))
+      if (readout && ["travel", "university", "hospital", "caravan-contract"].includes(item.dataset.activityKey))
         readout.textContent = compactWallTime(displaySeconds);
       if (item.hasAttribute("data-university-countdown")) {
         item.textContent = remaining + " remaining";
@@ -675,7 +675,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       emailAuth = Boolean(health.email_auth);
       lineageCatalog = Array.isArray(health.lineages) ? health.lineages : [];
       manualWorldAdvance = !multiMode || Boolean(health.dev_fast_forward);
-      secureWorldClock = multiMode && (health.automatic_clock ?? !manualWorldAdvance);
+      secureWorldClock = storyPreview || (multiMode && (health.automatic_clock ?? !manualWorldAdvance));
       if (multiMode) {
         if (emailAuth && emailLink) {
           authNeeded = true; offline = false; state = null; actionBaselines.clear();
@@ -770,8 +770,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   async function send(path, body, success = "Action complete") {
     if (pending || combatPresentation) return;
     pending = true;
-    const overnight = body?.action === "complete_quest" && body.params?.quest_id === "shelter" &&
-      state?.player?.story?.version === "fallen_star_v4";
+    const overnight = body?.action === "rent_tavern_room" ||
+      (body?.action === "complete_quest" && body.params?.quest_id === "shelter" &&
+       state?.player?.story?.version === "fallen_star_v4");
     if (overnight) tutorialNight = true;
     const combatAction = path === "/api/action" && ["engage_duel","duel_turn","caravan_raid_turn","flee_duel"].includes(body?.action);
     const priorCombat = combatAction ? {...state, player:{...state.player}, duel:state.duel, users:state.users} : null;
@@ -880,7 +881,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       tutorialNight = false;
       pending = false;
       render();
-      if (overnight && state?.player?.story?.current?.id === "firewood") {
+      if (overnight) {
         const dawn = document.createElement("div");
         dawn.className = "quest-dawn-fade";
         dawn.setAttribute("aria-hidden", "true");
@@ -1303,7 +1304,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<button class="cooldown-chip activity-clickable" type="button" data-activity-key="travel" data-ui="activity-travel" ' +
       timerAttrs("Traveling to " + (p.hex_target ? "hex (" + p.hex_target.join(",") + ")" : pretty(p.destination)) + " · ", tripMinutes * 60) + ' ' +
       'aria-label="' + esc("Traveling to " + (p.hex_target ? "hex " + p.hex_target.join(", ") : pretty(p.destination))) + '">' +
-      '<span aria-hidden="true">♞</span><strong>' + esc(state.dev_travel_seconds ? tripMinutes + "s" : simDuration(tripMinutes)) +
+      '<span aria-hidden="true">♞</span><strong' + (secureWorldClock ? ' data-timer-display' : '') + '>' +
+      esc(secureWorldClock ? compactWallTime(timerSeconds(tripMinutes * 60)) :
+        state.dev_travel_seconds ? tripMinutes + "s" : simDuration(tripMinutes)) +
       '</strong></button>' : "";
     const hall = state.training_hall || {};
     const current = hall.active;
@@ -1460,8 +1463,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         openingSceneActor = state.actor_id; openingScene = 0;
       }
       const last = openingScene === story.opening_scenes.length - 1;
-      return '<div class="quest-opening-overlay"><section class="story-panel quest-opening quest-narrative" role="dialog" aria-modal="true" aria-label="A Door Still Open">' +
-        '<h2>A Door Still Open</h2><p>' + esc(story.opening_scenes[openingScene]) + '</p>' +
+      return '<div class="quest-opening-overlay"><section class="story-panel quest-opening quest-narrative" role="dialog" aria-modal="true" aria-label="' + esc(openingScene === 0 ? q.title : "Opening scene " + (openingScene + 1)) + '">' +
+        (openingScene === 0 ? '<div class="section-kicker">Chapter 1</div><h2>' + esc(q.title) + '</h2>' : '') +
+        '<p>' + esc(story.opening_scenes[openingScene]) + '</p>' +
         (last ? '<p><strong>Your first step:</strong> ' + esc(q.objectives[0].label) + '</p>' : '') +
         '<div class="quest-opening-actions">' + (last ?
           button("Accept quest", 'data-ui="quest-accept" data-quest="shelter"' + disabled(isBusy() || !q.can_accept), "gold") :
@@ -1752,6 +1756,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       getState: () => state,
       getPending: () => pending,
       getSecureWorldClock: () => secureWorldClock,
+      getStoryPreview: () => storyPreview,
       getSchool: () => school,
       setSchool: value => { school = value; },
       getLatestPractice: () => latestPractice,
@@ -1810,7 +1815,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const accountNote = multiMode ?
       "Your password and account data remain in the local Oathmere server." :
       "This world is using the local single-player preview.";
-    const clockMode = state.dev_travel_seconds ?
+    const clockMode = storyPreview ?
+      "Story preview · travel advances one world minute per real second" : state.dev_travel_seconds ?
       "Accelerated testing · one world minute per real second" :
       "Normal world clock";
     return heading("", "Settings", "") +
@@ -3787,7 +3793,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   async function refreshTravelMap() {
     if (!state || !state.started ||
         (!state.player.destination && !mapTravelSettlePending) ||
-        (tab !== "world" && !mapTravelSettlePending) || pending || mapPollBusy || offline || authNeeded || mapDrag.isEngaged() || caravanClickHeld)
+        (!storyPreview && tab !== "world" && !mapTravelSettlePending) || pending || mapPollBusy || offline || authNeeded || mapDrag.isEngaged() || caravanClickHeld)
       return;
     const now = Date.now();
     const cadence = state.dev_travel_seconds ? 950 : 2500;
@@ -3799,7 +3805,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     try {
       const latest = await request("/api/state");
       if (!state || pending || mapDrag.isEngaged() || caravanClickHeld || mutation !== mapMutation || state.actor_id !== actorId ||
-          latest.actor_id !== actorId || (tab !== "world" && !mapTravelSettlePending) || !latest.started)
+          latest.actor_id !== actorId || (!storyPreview && tab !== "world" && !mapTravelSettlePending) || !latest.started)
         return;
       const priorAtlas = state.world_map;
       const newer = (latest.activity_revision || 0) >= (state.activity_revision || 0);

@@ -584,8 +584,8 @@ export function createWorldViews(ctx) {
       button("Stop travel", 'data-ui="travel-stop"' + disabled(pending), "secondary") +
       // The deliberately manual-only development / solo journal mode still
       // needs a way to advance time. Live realm and accelerated trips do not.
-      (!ctx.getSecureWorldClock() ? button("Advance time", 'data-ui="advance" data-minutes="' +
-        remaining + '"' + disabled(pending), "secondary") : "") + '</div></section>' :
+      ((!ctx.getSecureWorldClock() || ctx.getStoryPreview?.()) ? button("Advance time", 'data-ui="advance" data-minutes="' +
+        Math.min(1440, remaining) + '"' + disabled(pending), "secondary") : "") + '</div></section>' :
       defeated ? '<section class="journey"><div class="journey-summary"><h3>Incapacitated</h3></div></section>' :
       route?.paused ? '<section class="journey"><div class="journey-summary">' +
         '<div class="journey-status"><span>Journey paused</span> <h3>' + esc(route.label) + '</h3></div>' +

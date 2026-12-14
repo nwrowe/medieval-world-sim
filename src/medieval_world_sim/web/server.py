@@ -30,6 +30,7 @@ from ..core.commands import MULTIPLAYER_ACTIONS, SINGLE_PLAYER_ACTIONS
 from ..errors import ActionError
 from ..content.lineages import LINEAGES, PLAYABLE_LINEAGES
 from .session import GameSession, SaveError
+from .story_preview import StoryPreviewSession
 from .multiplayer import MultiplayerGame, AuthError, SESSION_SECONDS
 from .rate_limit import RateLimiter
 from .email_auth import EmailAuth
@@ -129,7 +130,7 @@ class GameHTTPServer(ThreadingHTTPServer):
             raise ActionError("Choose human or elf")
         # Never touch a real save or shared realm. Each reset gets its own
         # private temporary file; in-flight old requests cannot write to it.
-        game = GameSession(Path(self._story_directory.name) / (secrets.token_hex(12) + ".json"))
+        game = StoryPreviewSession(Path(self._story_directory.name) / (secrets.token_hex(12) + ".json"))
         game.create("Wayfarer", lineage)
         from ..content.combat_attributes import STARTING_STATS
         game.action("allocate_combat_stats", {"stats": STARTING_STATS}, "preview-default-attributes")
@@ -531,6 +532,7 @@ class GameHandler(BaseHTTPRequestHandler):
         if route == "/api/health":
             self._json(200, {"ok": True, "mode": "single-player",
                              "story_preview": self.server.story_preview,
+                             "automatic_clock": self.server.story_preview,
                              "lineages": LINEAGE_CATALOG})
         elif route == "/api/state":
             if self._authorized():

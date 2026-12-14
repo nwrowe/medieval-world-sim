@@ -10,7 +10,7 @@ const helpers = new Function("state", "esc", "button", "disabled", "isBusy", `
   ${app.slice(start, end)}
   return { openingQuestOverlay, tutorialPagePrompt, next: () => openingScene++ };
 `);
-const quest = {id:"shelter", status:"available", can_accept:true, objectives:[{label:"Speak with the innkeeper at the tavern"}]};
+const quest = {id:"shelter", title:"A Stranger at Dusk", status:"available", can_accept:true, objectives:[{label:"Speak with the tavern innkeeper"}]};
 const story = {version:"fallen_star_v4", opening_scenes:["First scene", "Second scene", "Third scene"], quests:[quest]};
 const state = {actor_id:"hero", player:{story}};
 const esc = value => String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;");
@@ -19,6 +19,12 @@ const {openingQuestOverlay:opening, tutorialPagePrompt:prompt, next} = helpers(s
 for (const text of ["First scene","Second scene"]) {
   const html = opening();
   assert.ok(html.includes(text));
+  if (text === "First scene") {
+    assert.match(html,/Chapter 1/);
+    assert.match(html,/<h2>A Stranger at Dusk<\/h2>/);
+  } else {
+    assert.doesNotMatch(html,/Chapter 1|A Stranger at Dusk/);
+  }
   assert.match(html,/data-ui="quest-opening-continue"/);
   assert.doesNotMatch(html,/Accept quest|The Fallen Star|Your first step|Later/);
   assert.equal((html.match(/<button/g)||[]).length, 1);
@@ -26,6 +32,8 @@ for (const text of ["First scene","Second scene"]) {
 }
 assert.match(opening(),/Third scene/);
 assert.match(opening(),/Your first step/);
+assert.match(opening(),/Speak with the tavern innkeeper/);
+assert.doesNotMatch(opening(),/Chapter 1|A Stranger at Dusk/);
 assert.match(opening(),/data-ui="quest-accept" data-quest="shelter"/);
 assert.doesNotMatch(opening(),/quest-opening-continue|The Fallen Star/);
 quest.status = "accepted";
@@ -43,4 +51,9 @@ story.quests = [{id:"firewood", status:"available", can_accept:true, text:"Gathe
 assert.match(prompt("tavern"),/quest-morning/);
 assert.match(prompt("tavern"),/data-ui="quest-accept" data-quest="firewood"/);
 assert.match(app,/case "quest-dialogue":\s*action\("quest_dialogue"/);
+assert.match(app,/const overnight = body\?\.action === "rent_tavern_room"/);
+assert.match(app,/if \(overnight\) tutorialNight = true/);
+assert.match(app,/dawn\.className = "quest-dawn-fade"/);
+assert.match(app,/secureWorldClock = storyPreview \|\|/);
+assert.match(app,/data-activity-key="travel"[\s\S]{0,600}<strong' \+ \(secureWorldClock \? ' data-timer-display'/);
 console.log("Three-scene opening, dialogue options, and morning quest markup passed");

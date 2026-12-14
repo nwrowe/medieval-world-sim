@@ -108,19 +108,17 @@ QUEST_STAGE = {q.id: i for i, stage in enumerate(STAGES) for q in stage}
 # Keep the original v3 definitions intact: journal replay uses the exact rules
 # under which a character was created.
 OPENING_SCENES = (
-    "You awaken to your stomach aching in hunger at the smell of cookfires that hangs in the air. "
-    "Cold earth presses from beneath you, and tall grasses sway all around. You stand unsteadily, "
-    "brushing off stray leaves and twigs that stick to you. Your clothes are damp, and your pockets "
-    "are empty. Looking around you see a stand of alders, and smoke curls from a handful of thatched "
-    "roofs in the distance. Unsure of what else to do, you pick your way towards the houses.",
-    "You approach a small village as twilight fades to dusk. There is just enough light to read a "
-    "wooden sign that swings in the breeze at the entrance: Alderwick. You play the word in your mind, "
-    "testing it. Do you know this place? Uncertain, you continue towards the center of town and "
-    "the source of the sweet smells of cooking meats and breads.",
-    "The dirt path is empty of people as you approach the tallest building in the village, the "
-    "only one visible built of stone. A board over the doorway shows an image of a jumping fish. "
-    "Voices and laughter can be heard from within. You have no coin, but you could really use a warm "
-    "meal and some information on where you are.",
+    "You awaken to the smell of cookfires, your stomach aching in hunger. Cold earth presses in on you. "
+    "You stand unsteadily, brushing off stray leaves and twigs. Your clothes are damp, and your pockets "
+    "are empty. Looking around, you see a stand of alder trees, and smoke curls from a handful of "
+    "thatched roofs in the distance. Unsure of what to do, you make your way towards the homes.",
+    "You approach the small village as twilight fades to dusk. There is just enough light to read a "
+    "wooden sign that swings at the entrance: Alderwick. You play the word in your mind, testing it. "
+    "Do you know this place? Uncertain, you continue toward the center of town and the smell of "
+    "cooking meats and breads.",
+    "The dirt path is empty of people as you approach the only stone building in the village. "
+    "A board over the doorway shows an image of a jumping fish. Voices and laughter are heard "
+    "from within. You have no coin, but you could use a warm meal and some information on where you are.",
 )
 DIALOGUE = {
     "unopened": ("A woman moves between the tables, watching you closely.", (("speak", "Speak with Elin", "greeting"),)),
@@ -162,7 +160,8 @@ MORNING_SCENE = (
     "and your room and food is paid.’"
 )
 V4_STAGES = (
-    (replace(QUESTS["shelter"], text=" ".join(OPENING_SCENES),
+    (replace(QUESTS["shelter"], title="A Stranger at Dusk", text=" ".join(OPENING_SCENES),
+             objectives=(obj("innkeeper", "Speak with the tavern innkeeper", "tavern"),),
              conclusion="Elin offers you a meal and a room for the night in exchange for tomorrow's work. "
                         "You awaken rested, with your health and stamina restored."),),
     (replace(QUESTS["firewood"], text=MORNING_SCENE,
