@@ -55,7 +55,7 @@ class StoryTests(unittest.TestCase):
             self.assertFalse(view()["current"]["ready"])
             # A wilderness hike does not count as arrival in the city.
             step = next(s for s in map_projection(game.world, game.world.actors["hero"])["steps"]
-                        if s["label"].startswith("Hex"))
+                        if s["label"] == f"({s['x']}, {s['y']})")
             trip = action("explore_hex", {"x": step["x"], "y": step["y"]}, "journey")
             game.advance(trip["minutes"])
             self.assertFalse(view()["current"]["ready"])
