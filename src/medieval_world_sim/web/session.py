@@ -120,7 +120,7 @@ class GameSession:
                 self.npc_names[npc_id] = names.pop() if names else f"Wayfarer {len(self.npc_names) + 1}"
         world = WorldEngine(actors, seed=self.seed)
         if self.start_city == START_VILLAGE:
-            spawn_at_village(world, hero)
+            spawn_at_village(world, hero, reveal_capital_route=self.story_version != TUTORIAL_ID)
         if self.story_enabled:
             world.story_system.enroll(PLAYER_ID, self.story_version or (VILLAGE_STORY_ID if self.start_city == START_VILLAGE else STORY_ID))
         return world

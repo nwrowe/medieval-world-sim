@@ -645,7 +645,7 @@ export function createCityViews(ctx) {
     const routes = {"training-yard":"Training Yard",equipment:"Equipment",magic:"Magic",world:"World Map"};
     const navigate = (page,label) => button(label, 'data-tab="' + esc(page) + '"', "secondary");
     let content = '';
-    if (["fallen_star_v3", "fallen_star_v4"].includes(story?.version)) {
+    if (["fallen_star_v3", "fallen_star_v4", "fallen_star_v5"].includes(story?.version)) {
       const cards = (story.quests || []).map(q => {
         const accepted = q.status === "accepted";
         return '<section class="story-panel quest-card"><div class="section-kicker">' +
@@ -659,12 +659,12 @@ export function createCityViews(ctx) {
           (!accepted ? button("Accept quest", 'data-ui="quest-accept" data-quest="' + esc(q.id) + '"' +
             disabled(!q.can_accept || isBusy()), "gold") :
             (q.can_fight ? button("Confront Elin’s Cutpurse", 'data-ui="quest-fight"' + disabled(isBusy()), "gold") : '') +
-            (q.ready && !(story.version === "fallen_star_v4" && q.id === "shelter") ? '<p>' + esc(q.conclusion) + '</p>' : '') +
+            (q.ready && !(["fallen_star_v4", "fallen_star_v5"].includes(story.version) && q.id === "shelter") ? '<p>' + esc(q.conclusion) + '</p>' : '') +
             button("Complete quest", 'data-ui="quest-complete" data-quest="' + esc(q.id) + '"' +
               disabled(!q.ready || isBusy()), "gold")) + '</section>';
       }).join('');
       return heading("", "Quests", "") + '<div class="stack" data-story-journal>' +
-        '<div class="section-kicker">' + (story.version === "fallen_star_v4" && story.chapter < 4 ? "" : "The Fallen Star · ") + (story.status === "complete" ? "Complete" : "Chapter " + story.chapter + " of " + story.total) + '</div>' +
+        '<div class="section-kicker">' + (["fallen_star_v4", "fallen_star_v5"].includes(story.version) && story.chapter < 4 ? "" : "The Fallen Star · ") + (story.status === "complete" ? "Complete" : "Chapter " + story.chapter + " of " + story.total) + '</div>' +
         (cards || '<section class="story-panel"><h3>An Oath of Your Own</h3><p>Your journey is yours to choose. Every legacy begins with an oath.</p></section>') +
         ((story.journal || []).length ? panel("Story journal", "", story.journal.map(q =>
           '<div class="mini-card"><strong>' + esc(q.title) + '</strong><p>' + esc(q.conclusion) + '</p></div>').join('')) : '') + '</div>';

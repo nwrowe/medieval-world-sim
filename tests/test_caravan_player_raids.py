@@ -625,7 +625,10 @@ class PlayerRaidTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             db=Path(tmp)/"old-timed.sqlite"
             game=MultiplayerGame(db,require_invites=False,dev_fast_forward=True)
-            aid=game.register("raider","secure passphrase 123","Raid Test")
+            # Historical replay fixture must use the historical start map,
+            # not the current tutorial's restricted starting exploration.
+            with patch("medieval_world_sim.web.accounts.NEW_VILLAGE_STORY_ID", "fallen_star_v4"):
+                aid=game.register("raider","secure passphrase 123","Raid Test")
             game.world.caravans.use_legacy_battle_rules(True)
             game.world.caravans.legacy_group_rounds = True
             for i in range(12):

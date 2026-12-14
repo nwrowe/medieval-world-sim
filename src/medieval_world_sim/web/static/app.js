@@ -772,7 +772,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     pending = true;
     const overnight = body?.action === "rent_tavern_room" ||
       (body?.action === "complete_quest" && body.params?.quest_id === "shelter" &&
-       state?.player?.story?.version === "fallen_star_v4");
+       ["fallen_star_v4", "fallen_star_v5"].includes(state?.player?.story?.version));
     if (overnight) tutorialNight = true;
     const combatAction = path === "/api/action" && ["engage_duel","duel_turn","caravan_raid_turn","flee_duel"].includes(body?.action);
     const priorCombat = combatAction ? {...state, player:{...state.player}, duel:state.duel, users:state.users} : null;
@@ -871,6 +871,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       if (body && ["start_race","race_horse","arena_race"].includes(body.action)) { tab = "track"; arenaSection = "racing"; raceSection = "race"; raceReplay = null; finishedRaceView=null; }
       if (body && body.action === "claim_gauntlet") { tab = "track"; arenaSection = "gauntlet"; }
       if (body && ["start_gauntlet","continue_gauntlet"].includes(body.action)) arenaSection = "gauntlet";
+      if (body?.action === "accept_quest" && result.result?.reward_message) {
+        confirmationIntent = {title:"Quest item received", description:result.result.reward_message,
+          button:"Acknowledge", acknowledgeOnly:true};
+      }
       if (typeof success === "function") notify(success(result.result));
       else if (success !== null) notify(body && body.action === "cast_spell" && result.result ?
         result.result.message : success);
@@ -1017,7 +1021,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         disabled(isBusy() || p.stamina<5) + '>Train</button></form>').join(""));
   }
   function introductionPage() {
-    if (state.player.story?.version === "fallen_star_v4")
+    if (["fallen_star_v4", "fallen_star_v5"].includes(state.player.story?.version))
       return '<div class="entry"><div class="entry-card"><h1>Your story begins</h1>' +
         button("Continue", 'data-ui="enter-oathmere"', "full gold") + '</div></div>';
     return '<div class="entry"><div class="entry-card">' +
@@ -1482,7 +1486,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   function tutorialPagePrompt(page) {
     const story = state?.player?.story;
     const quests = story?.quests || [];
-    const revised = story?.version === "fallen_star_v4";
+    const revised = ["fallen_star_v4", "fallen_star_v5"].includes(story?.version);
     const labels = {shelter:"Speak with Elin", letter:"Speak with Mara", armory:"Speak with the armorer", guilds:"Learn about guilds"};
     const prompts = quests.filter(q => q.can_interact && q.interact_page === page && !(revised && q.id === "shelter")).map(q =>
       '<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' + esc(q.text) + '</p>' +
@@ -1510,7 +1514,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       for (const q of quests.filter(q => q.status === "accepted" && (q.guide === "world" || q.can_fight))) {
         const hint = q.map_target ? "Follow the highlighted hex (" + q.map_target.join(", ") + ")." : "Follow your quest objectives.";
         prompts.push('<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' +
-          esc(q.can_fight ? "You spot the cutpurse near the trees. Keep your dagger ready." : hint) + '</p>' +
+          esc(q.can_fight ? "You spot the cutpurse near the trees and raise your dagger." : hint) + '</p>' +
           (q.can_fight ? button("Confront Elin’s Cutpurse", 'data-ui="quest-fight"' + disabled(isBusy()), "gold") : '') + '</section>');
       }
     }
@@ -2528,7 +2532,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '<h2 id="game-confirm-title">' + esc(choice.title) + '</h2>' +
       (choice.description ? '<p id="game-confirm-description">' + esc(choice.description) + '</p>' : '') +
       '<div class="travel-confirm-actions">' +
-      button("Cancel", 'data-ui="game-confirm-cancel"', "secondary") +
+      (choice.acknowledgeOnly ? "" : button("Cancel", 'data-ui="game-confirm-cancel"', "secondary")) +
       button(choice.button, 'data-ui="game-confirm-accept"', "gold") +
       '</div></section></div>';
   }
@@ -2882,8 +2886,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && confirmationIntent) {
       event.preventDefault();
-      confirmationIntent = null;
-      render();
+      if (!confirmationIntent.acknowledgeOnly) { confirmationIntent = null; render(); }
       return;
     }
     if (event.key === "Escape" && (travelIntent || hexIntent)) {
@@ -2959,7 +2962,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       case "game-confirm-accept": {
         const choice = confirmationIntent;
         confirmationIntent = null;
-        if (choice) action(choice.command, choice.params, choice.success);
+        if (choice?.acknowledgeOnly) render();
+        else if (choice) action(choice.command, choice.params, choice.success);
         break;
       }
       case "activity-race":
@@ -2981,7 +2985,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         emailLink = null; authMessage = ""; render(); break;
       case "onboarding-appearance-done":
         appearanceDone = true;
-        if (state.player.story?.version === "fallen_star_v4") {
+        if (["fallen_star_v4", "fallen_star_v5"].includes(state.player.story?.version)) {
           completeIntroduction();
           tab = "cityhall";
         } else try { localStorage.setItem(introKey(state.actor_id), "welcome"); } catch {}
@@ -3020,6 +3024,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
           openingSceneActor = null;
           latestPractice = null;
           levelCelebration = null;
+          confirmationIntent = null;
+          hexIntent = travelIntent = null;
+          lastMapHex = null;
+          mapFollowPlayer = true;
           pageHistory.length = 0;
           tab = "cityhall";
           send("/api/story-preview/reset", {lineage:element.dataset.lineage}, null);

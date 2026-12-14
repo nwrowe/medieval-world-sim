@@ -3,11 +3,15 @@ from dataclasses import dataclass, replace
 from .story import Objective
 
 LEGACY_TUTORIAL_ID = "fallen_star_v3"
-TUTORIAL_ID = "fallen_star_v4"
-TUTORIAL_VERSIONS = (LEGACY_TUTORIAL_ID, TUTORIAL_ID)
+DIALOGUE_TUTORIAL_ID = "fallen_star_v4"
+TUTORIAL_ID = "fallen_star_v5"
+DIALOGUE_VERSIONS = (DIALOGUE_TUTORIAL_ID, TUTORIAL_ID)
+TUTORIAL_VERSIONS = (LEGACY_TUTORIAL_ID, *DIALOGUE_VERSIONS)
 ALDERWICK_ID = "site-035"
 THIEF_SITE_ID = "alderwick-thief"
-THIEF_HEX = (19, 22)  # The wooded hex immediately east of Alderwick.
+FIREWOOD_HEX = (19, 22)  # The wooded hex immediately east of Alderwick.
+LEGACY_THIEF_HEX = FIREWOOD_HEX
+THIEF_HEX = (18, 20)  # Northern woods, two hexes from Alderwick.
 STARTING_QUEST_GOLD = 36
 
 
@@ -102,7 +106,6 @@ STAGES = (
         (), "Every legacy begins with an oath.", location="city"),),
 )
 QUESTS = {q.id: q for stage in STAGES for q in stage}
-QUEST_STAGE = {q.id: i for i, stage in enumerate(STAGES) for q in stage}
 
 
 # Keep the original v3 definitions intact: journal replay uses the exact rules
@@ -171,11 +174,59 @@ V4_STAGES = (
                         "and food, stranger. You kept your word.’", gold=0),),
     *STAGES[2:],
 )
-STAGES_BY_VERSION = {LEGACY_TUTORIAL_ID: STAGES, TUTORIAL_ID: V4_STAGES}
+# V5 deliberately changes quest rewards, encounter geography and stage
+# membership. Old journals keep the exact earlier definitions.
+V5_WORK = (
+    "‘Well, I cannot feed every lost soul who comes through my door.’ The innkeeper looks you up "
+    "and down, considering. ‘But there is work to be done, if you are willing.’ She stops, eyeing "
+    "you suspiciously. ‘You're going to ask me for a room for the night as well, aren't you?’"
+)
+V5_DIALOGUE = {
+    **DIALOGUE,
+    "unopened": ("You step towards the inn and open the door.", (("speak", "Step into the tavern", "greeting"),)),
+    "work": (V5_WORK, DIALOGUE["work"][1]),
+    "work_after_where": (V5_WORK, DIALOGUE["work_after_where"][1]),
+}
+DIALOGUE_BY_VERSION = {DIALOGUE_TUTORIAL_ID: DIALOGUE, TUTORIAL_ID: V5_DIALOGUE}
+V5_MORNING = (
+    "Refreshed from a night's rest, you make your way down from your room towards the common area. "
+    "The innkeeper greets you and points to the dwindling woodpile beside the hearth. "
+    "‘Bring me four bundles of dry timber. The woodlands just outside the village should have what I need. "
+    "Don't cut down our own trees, mind you; find something that has already fallen but hasn't gone to rot. "
+    "Bring the timber back here and your room and board is paid.’"
+)
+V5_STAGES = (
+    V4_STAGES[0],
+    (replace(V4_STAGES[1][0], text=V5_MORNING),),
+    (replace(QUESTS["thief"],
+             text="‘If you're going to hang around here, I have a job for you that I'd rather not burden my staff with.’ "
+                  "Elin lowers her voice. ‘A cutpurse stole a pouch from the inn and fled into the northern woods. "
+                  "I cannot leave my guests. Take this old dagger, if you are willing to help. Equip it before you go. "
+                  "Look for the thief in the area north of Alderwick (18, 20). I'm willing to pay you a share of the gold you recover.’",
+             objectives=(obj("weapon", "Equip a weapon", "equipment"),
+                         obj("thief", "Defeat Elin's Cutpurse in the northern woods", "world"),
+                         obj("village", "Return to Alderwick", "world")),
+             conclusion="You return to the tavern with the stolen pouch. Elin's relief is plain. "
+                        "‘Keep the dagger, and take these coins in payment.’ Elin looks you up and down, appraising. "
+                        "‘But one lucky fight doesn't make you ready for the road. You ought to learn how to defend yourself properly.’",
+             gold=30),),
+    (replace(QUESTS["training"], text="A small training yard stands between the houses of Alderwick. "
+                                    "Get some training in before venturing out farther."),
+     QUESTS["letter"]),
+    *V4_STAGES[4:],
+)
+STAGES_BY_VERSION = {LEGACY_TUTORIAL_ID: STAGES, DIALOGUE_TUTORIAL_ID: V4_STAGES, TUTORIAL_ID: V5_STAGES}
+QUEST_STAGE_BY_VERSION = {version: {q.id: i for i, stage in enumerate(stages) for q in stage}
+                          for version, stages in STAGES_BY_VERSION.items()}
+
 QUESTS_BY_VERSION = {version: {q.id: q for stage in stages for q in stage}
                      for version, stages in STAGES_BY_VERSION.items()}
 REWARD_BY_VERSION = {version: sum(q.gold for q in quests.values())
                      for version, quests in QUESTS_BY_VERSION.items()}
+
+
+def thief_hex(version):
+    return THIEF_HEX if version == TUTORIAL_ID else LEGACY_THIEF_HEX
 
 
 def village_position(world):

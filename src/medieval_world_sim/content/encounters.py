@@ -1,6 +1,6 @@
 """Encounter identities and regional difficulty, separate from terrain geometry."""
 from dataclasses import dataclass
-from .tutorial import THIEF_SITE_ID, THIEF_HEX
+from .tutorial import THIEF_SITE_ID, TUTORIAL_ID, thief_hex
 from types import SimpleNamespace
 
 @dataclass(frozen=True)
@@ -52,12 +52,16 @@ AUTHORED = {
     "site-010": ("Blackglass Cavern", "Blackglass Revenant", 4, "undead"),
 }
 
-def tutorial_thief_site():
-    return SimpleNamespace(id=THIEF_SITE_ID, x=THIEF_HEX[0], y=THIEF_HEX[1], kind="bandit_camp", name="Eastern woods")
+def tutorial_thief_site(world, actor_id=None):
+    story = world.state.stories.get(actor_id, {})
+    version = story.get("version")
+    x, y = thief_hex(version)
+    return SimpleNamespace(id=THIEF_SITE_ID, x=x, y=y, kind="bandit_camp",
+                           name="Northern woods" if version == TUTORIAL_ID else "Eastern woods")
 
 def profile(world, site):
     if site.id == THIEF_SITE_ID:
-        return Encounter("Eastern woods", "Elin’s Cutpurse", 1, "bandit", "club", 1)
+        return Encounter(site.name, "Elin’s Cutpurse", 1, "bandit", "club", 1)
     if site.kind == "village":
         return None
     from .catalog import WORLD_SEED
@@ -89,6 +93,6 @@ def enemy_site(identifier):
 
 def enemy_name(world, identifier):
     site_id = enemy_site(identifier)
-    site = tutorial_thief_site() if site_id == THIEF_SITE_ID else next((s for s in world.geography.sites if s.id == site_id), None)
+    site = tutorial_thief_site(world, identifier.split(":", 2)[2]) if site_id == THIEF_SITE_ID else next((s for s in world.geography.sites if s.id == site_id), None)
     spec = profile(world, site) if site else None
     return spec.enemy if spec else None

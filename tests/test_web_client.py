@@ -346,6 +346,8 @@ class WebHTTPTests(unittest.TestCase):
                                    "params": {"item": "grain", "quantity": 1}, "id": "sell-a"})
             self.assertEqual(status, 200)
             self.assertEqual(data["state"]["player"]["inventory"]["grain"], 1)
+            # Alderwick no longer grants a route to the capital at spawn.
+            scout_session(self.game, "crownreach")
             status, data, _ = api(port, "POST", "/api/action",
                                   {"action": "travel", "params": {"destination": "crownreach"},
                                    "id": "trip-a"})

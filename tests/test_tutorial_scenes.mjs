@@ -11,7 +11,7 @@ const helpers = new Function("state", "esc", "button", "disabled", "isBusy", `
   return { openingQuestOverlay, tutorialPagePrompt, next: () => openingScene++ };
 `);
 const quest = {id:"shelter", title:"A Stranger at Dusk", status:"available", can_accept:true, objectives:[{label:"Speak with the tavern innkeeper"}]};
-const story = {version:"fallen_star_v4", opening_scenes:["First scene", "Second scene", "Third scene"], quests:[quest]};
+const story = {version:"fallen_star_v5", opening_scenes:["First scene", "Second scene", "Third scene"], quests:[quest]};
 const state = {actor_id:"hero", player:{story}};
 const esc = value => String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;");
 const {openingQuestOverlay:opening, tutorialPagePrompt:prompt, next} = helpers(state,esc,
@@ -50,6 +50,17 @@ story.dialogue = null;
 story.quests = [{id:"firewood", status:"available", can_accept:true, text:"Gather four bundles."}];
 assert.match(prompt("tavern"),/quest-morning/);
 assert.match(prompt("tavern"),/data-ui="quest-accept" data-quest="firewood"/);
+story.quests = [{id:"thief", status:"accepted", title:"A Debt in Steel", can_fight:true}];
+assert.match(prompt("world"),/You spot the cutpurse near the trees and raise your dagger/);
+const confirmStart = app.indexOf("  function gameConfirmation()");
+const confirmEnd = app.indexOf("  function guildLeaveConfirmation()", confirmStart);
+const confirm = new Function("confirmationIntent", "esc", "button", app.slice(confirmStart, confirmEnd) + "\nreturn gameConfirmation();");
+const modal = confirm({title:"Quest item received", description:"You received a rusty dagger.", button:"Acknowledge", acknowledgeOnly:true}, esc, (label,attrs) => '<button '+attrs+'>'+label+'</button>');
+assert.match(modal,/role="dialog"/);
+assert.match(modal,/You received a rusty dagger/);
+assert.match(modal,/data-ui="game-confirm-accept">Acknowledge/);
+assert.doesNotMatch(modal,/Cancel/);
+assert.match(app,/accept_quest" && result.result\?\.reward_message/);
 assert.match(app,/case "quest-dialogue":\s*action\("quest_dialogue"/);
 assert.match(app,/const overnight = body\?\.action === "rent_tavern_room"/);
 assert.match(app,/if \(overnight\) tutorialNight = true/);

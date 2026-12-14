@@ -1,6 +1,6 @@
 """Optional, private site encounters and escrowed city bounties."""
 from ..content.encounters import profile, enemy_id, enemy_site, tutorial_thief_site
-from ..content.tutorial import THIEF_SITE_ID
+from ..content.tutorial import THIEF_SITE_ID, TUTORIAL_ID
 from ..content.combat_attributes import set_attributes
 from ..core.entities import Actor, DuelState
 from ..core.exploration import current_hex
@@ -18,8 +18,8 @@ class EncounterSystem:
         self.world = world
         self.legacy_rules = False
 
-    def site(self, site_id):
-        site = tutorial_thief_site() if site_id == THIEF_SITE_ID else next((s for s in self.world.geography.sites if s.id == site_id), None)
+    def site(self, site_id, actor_id=None):
+        site = tutorial_thief_site(self.world, actor_id) if site_id == THIEF_SITE_ID else next((s for s in self.world.geography.sites if s.id == site_id), None)
         if not site or not profile(self.world, site):
             raise ActionError("Unknown encounter site")
         return site
@@ -30,7 +30,7 @@ class EncounterSystem:
         if arena:
             return arena
         site_id = enemy_site(identifier)
-        return profile(self.world, self.site(site_id)) if site_id else None
+        return profile(self.world, self.site(site_id, identifier.split(":", 2)[2])) if site_id else None
 
     def _local(self, actor):
         if not self.world.state.combat_attributes_v2 or actor.kind != "human":
@@ -149,7 +149,7 @@ class EncounterSystem:
             raise ActionError("Finish your caravan assignment first")
         if actor.stamina < (2 if w.combat.legacy_swing_stamina else ATTACK_STAMINA_COST):
             raise ActionError("Not enough stamina to attack")
-        site = self.site(site_id)
+        site = self.site(site_id, actor_id)
         if actor.wilderness_hex != (site.x, site.y) or current_hex(w, actor) != (site.x, site.y):
             raise ActionError("Travel to the encounter site first")
         active = w.state.bounties.get(actor_id)
@@ -178,7 +178,10 @@ class EncounterSystem:
             stats.update(precision=v*2, focus=max(1,v//2), resolve=max(1,v//2))
         set_attributes(foe, stats)
         if site_id == THIEF_SITE_ID:
-            foe.hp = 8
+            # Keep the normal level-one maximum (24 HP) for the new story,
+            # but preserve the original weakened opponent in earlier journals.
+            if w.state.stories.get(actor_id, {}).get("version") != TUTORIAL_ID:
+                foe.hp = 8
             set_attributes(foe, dict(strength=1, defense=1, precision=1, agility=1, focus=1, resolve=1))
         foe.progression.combat_allocated = True
         w.actors[foe.id] = foe
@@ -193,7 +196,7 @@ class EncounterSystem:
         w = self.world
         aid = duel.attacker_id
         site_id = enemy_site(duel.defender_id)
-        site = self.site(site_id)
+        site = self.site(site_id, aid)
         spec = profile(w, site)
         w.state.pve_cooldowns[(aid, site_id)] = w.minute+(VICTORY_MINUTES if outcome == "won" else RETRY_MINUTES)
         reward = 0

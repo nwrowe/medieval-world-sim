@@ -1,8 +1,8 @@
 """Explicit accept/complete quests, a bounded event-driven tutorial and reserved rewards."""
 from ..content.tutorial import (TUTORIAL_ID, TUTORIAL_VERSIONS, STAGES_BY_VERSION,
-                                QUESTS_BY_VERSION, QUEST_STAGE, REWARD_BY_VERSION,
-                                OPENING_SCENES, DIALOGUE, village_position,
-                                THIEF_HEX, THIEF_SITE_ID, at_alderwick)
+                                QUESTS_BY_VERSION, QUEST_STAGE_BY_VERSION, REWARD_BY_VERSION,
+                                OPENING_SCENES, DIALOGUE_BY_VERSION, DIALOGUE_VERSIONS, village_position,
+                                FIREWOOD_HEX, thief_hex, THIEF_SITE_ID, at_alderwick)
 from ..errors import ActionError
 
 
@@ -18,7 +18,7 @@ class Tutorial:
                        for q in quests.values()},
         }
         self.world.state.initial_gold += story["reserve"]
-        if version == TUTORIAL_ID:
+        if version in DIALOGUE_VERSIONS:
             story["dialogue"] = "unopened"
             actor = self.world._actor(actor_id)
             actor.hp = actor.max_hp // 2
@@ -73,14 +73,15 @@ class Tutorial:
             self.world._mint_gear(actor, "dagger", 10, "alderwick_quest")
         self.world._emit("quest_accepted", actor_id, q.id, q.title,
                          q.text, tuple(o.label for o in q.objectives))
-        return {"quest_id": q.id}
+        return {"quest_id": q.id, **({"reward_message": "You received a rusty dagger."}
+                                     if q.id == "thief" and story["version"] == TUTORIAL_ID else {})}
 
     def interact(self, actor_id, quest_id):
         story, q, entry = self._quest(actor_id, quest_id, "accepted")
         actor = self.world._actor(actor_id)
         if not self._local(actor, q):
             raise ActionError("Return to the quest location first")
-        if q.id == "shelter" and story["version"] == TUTORIAL_ID:
+        if q.id == "shelter" and story["version"] in DIALOGUE_VERSIONS:
             raise ActionError("Respond to Elin to continue the conversation")
         key = {"shelter": "innkeeper", "letter": "waykeeper",
                "armory": "armory", "guilds": "guild"}.get(q.id)
@@ -92,12 +93,12 @@ class Tutorial:
     def dialogue(self, actor_id, choice):
         story, q, entry = self._quest(actor_id, "shelter", "accepted")
         actor = self.world._actor(actor_id)
-        if story["version"] != TUTORIAL_ID or not self._local(actor, q) or self._in_combat(actor_id):
+        if story["version"] not in DIALOGUE_VERSIONS or not self._local(actor, q) or self._in_combat(actor_id):
             raise ActionError("No conversation is available here")
         if type(choice) is not str:
             raise ActionError("Choose a dialogue response")
         current = story["dialogue"]
-        options = {value: destination for value, _, destination in DIALOGUE[current][1]}
+        options = {value: destination for value, _, destination in DIALOGUE_BY_VERSION[story["version"]][current][1]}
         if choice not in options:
             raise ActionError("That response is not available")
         story["dialogue"] = options[choice]
@@ -134,12 +135,15 @@ class Tutorial:
             actor.inventory["timber"] -= next(o.target for o in q.objectives if o.key == "wood")
             if not actor.inventory["timber"]:
                 del actor.inventory["timber"]
-        if q.id == "shelter" and story["version"] == TUTORIAL_ID:
+        if q.id == "shelter" and story["version"] in DIALOGUE_VERSIONS:
             if self._in_combat(actor_id):
                 raise ActionError("Finish combat before resting")
             # A scripted, once-only night. Never advance the shared realm clock.
             actor.hp = actor.max_hp
             actor.stamina = actor.max_stamina
+        if q.id == "letter" and story["version"] == TUTORIAL_ID:
+            from ..core.exploration import reveal_route_to_city
+            reveal_route_to_city(self.world, actor, "crownreach")
         if q.gold:
             story["reserve"] -= q.gold
             actor.gold += q.gold
@@ -182,7 +186,7 @@ class Tutorial:
         return bool(story and story["quests"]["thief"]["status"] == "accepted"
                     and not story["quests"]["thief"]["counts"]["thief"])
 
-    def _guide(self, actor, q, entry, objectives):
+    def _guide(self, actor, q, entry, objectives, version):
         if entry["status"] == "available":
             if not self._local(actor, q) and not (q.id == "road" and at_alderwick(self.world, actor)):
                 return "world"
@@ -193,7 +197,7 @@ class Tutorial:
             if o.key == "wood":
                 return "world" if at_alderwick(self.world, actor) or actor.destination or actor.wilderness_hex is None else "gathering"
             if o.key == "thief":
-                return "cityhall" if actor.wilderness_hex == THIEF_HEX and not actor.destination else "world"
+                return "cityhall" if actor.wilderness_hex == thief_hex(version) and not actor.destination else "world"
             if o.page in ("tavern", "training-yard") and not at_alderwick(self.world, actor):
                 return "world"
             return o.page
@@ -205,7 +209,8 @@ class Tutorial:
         index = story["stage"]
         stages = STAGES_BY_VERSION[story["version"]]
         quests = QUESTS_BY_VERSION[story["version"]]
-        revised = story["version"] == TUTORIAL_ID
+        version = story["version"]
+        revised = version in DIALOGUE_VERSIONS
         current = []
         if index < len(stages):
             for q in stages[index]:
@@ -217,7 +222,7 @@ class Tutorial:
                                if entry["status"] == "accepted" else 0} for o in q.objectives]
                 local = self._local(actor, q)
                 ready = entry["status"] == "accepted" and local and all(o["progress"] >= o["target"] for o in objectives)
-                guide = self._guide(actor, q, entry, objectives)
+                guide = self._guide(actor, q, entry, objectives, version)
                 if revised and local and ((q.id == "firewood" and entry["status"] == "available")
                                             or (q.id == "shelter" and entry["status"] == "accepted")):
                     guide = "tavern"
@@ -227,9 +232,9 @@ class Tutorial:
                         town = self.world.geography_settlements["crownreach"]
                         map_target = [town.x, town.y]
                     elif q.id == "firewood" and entry["status"] == "accepted" and objectives[0]["progress"] < objectives[0]["target"]:
-                        map_target = list(THIEF_HEX) if at_alderwick(self.world, actor) else None
+                        map_target = list(FIREWOOD_HEX) if at_alderwick(self.world, actor) else None
                     elif q.id == "thief" and entry["status"] == "accepted" and not entry["counts"]["thief"]:
-                        map_target = list(THIEF_HEX)
+                        map_target = list(thief_hex(version))
                     elif q.location == "village":
                         map_target = list(village_position(self.world))
                 current.append({"id": q.id, "title": q.title, "text": q.text, "status": entry["status"],
@@ -240,13 +245,13 @@ class Tutorial:
                                 "can_interact": entry["status"] == "accepted" and local and
                                     any(o["key"] in ("innkeeper","waykeeper","armory","guild") and not o["progress"] for o in objectives),
                                 "can_fight": q.id == "thief" and self.thief_available(actor_id) and
-                                    actor.wilderness_hex == THIEF_HEX and not actor.destination and
+                                    actor.wilderness_hex == thief_hex(version) and not actor.destination and
                                     ("weapon" in actor.equipped or "secondary" in actor.equipped) and actor.hp > 0 and actor.defeated_until is None
                                     and actor.stamina >= 20 and not self.world.encounters.cooldown(actor_id, THIEF_SITE_ID)})
         dialogue = None
         if revised and any(q["id"] == "shelter" and q["status"] == "accepted" and q["guide"] == "tavern" for q in current):
             node = story["dialogue"]
-            line, options = DIALOGUE[node]
+            line, options = DIALOGUE_BY_VERSION[version][node]
             dialogue = {"node": node, "text": line, "options": [{"id": value, "label": label} for value, label, _ in options]}
         return {"version": story["version"], "status": "active" if current else "complete",
                 "title": "The Fallen Star", "chapter": index + 1, "total": len(stages),
@@ -267,9 +272,9 @@ class Tutorial:
         quests = QUESTS_BY_VERSION[version]
         stages = STAGES_BY_VERSION[version]
         fields = {"version", "stage", "reserve", "quests"}
-        if version == TUTORIAL_ID:
+        if version in DIALOGUE_VERSIONS:
             fields.add("dialogue")
-            assert story["dialogue"] in DIALOGUE
+            assert story["dialogue"] in DIALOGUE_BY_VERSION[version]
             assert (story["dialogue"] == "welcome") == bool(story["quests"]["shelter"]["counts"]["innkeeper"])
         assert set(story) == fields
         assert type(story["stage"]) is int and 0 <= story["stage"] <= len(stages)
@@ -277,7 +282,7 @@ class Tutorial:
         assert type(story["reserve"]) is int and story["reserve"] == REWARD_BY_VERSION[version] - sum(
             q.gold for q in quests.values() if story["quests"][q.id]["status"] == "completed")
         for qid, entry in story["quests"].items():
-            stage = QUEST_STAGE[qid]
+            stage = QUEST_STAGE_BY_VERSION[version][qid]
             allowed = {"completed"} if stage < story["stage"] else {"locked"} if stage > story["stage"] else {"available", "accepted", "completed"}
             assert set(entry) == {"status", "counts"} and entry["status"] in allowed
             targets = {o.key: o.target for o in quests[qid].objectives}

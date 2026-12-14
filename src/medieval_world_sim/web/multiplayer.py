@@ -212,7 +212,7 @@ class MultiplayerGame:
             raise ValueError("Duplicate player registration in world")
         from .spawn import START_VILLAGE, spawn_at_village
         from ..content.story import STORY_ID, VILLAGE_STORY_ID
-        from ..content.tutorial import TUTORIAL_VERSIONS
+        from ..content.tutorial import TUTORIAL_ID, TUTORIAL_VERSIONS
         village_start = city == START_VILLAGE
         if village_start:
             city = CAPITAL  # Anchor for existing wilderness/location systems.
@@ -230,7 +230,7 @@ class MultiplayerGame:
         self.world.actors[actor_id] = actor
         self.world.state.initial_gold += gold
         if village_start:
-            spawn_at_village(self.world, actor)
+            spawn_at_village(self.world, actor, reveal_capital_route=story_version != TUTORIAL_ID)
         if story:
             self.world.story_system.enroll(actor_id, story_version or (VILLAGE_STORY_ID if village_start else STORY_ID))
         self.world.assert_invariants()

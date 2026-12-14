@@ -57,8 +57,8 @@ class LineageExplorationTests(unittest.TestCase):
             self.assertEqual(initial["player"]["city"], "crownreach")
             self.assertEqual(initial["player"]["lineage"], "elf")
             self.assertTrue(initial["player"]["lineage_selected"])
-            self.assertEqual([city["id"] for city in initial["cities"] if city["discovered"]],
-                             ["crownreach"])
+            # The new tutorial starts without the waykeeper's route map.
+            self.assertEqual([city["id"] for city in initial["cities"] if city["discovered"]], [])
             self.assertNotIn(IRONVALE, [c["id"] for c in initial["cities"]])
             with self.assertRaises(ActionError):
                 game.action("travel", {"destination": IRONVALE}, "blind-road")

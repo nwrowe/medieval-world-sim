@@ -71,6 +71,16 @@ def reveal(world, actor: entities.Actor, point: tuple[int, int]) -> None:
             actor.discovered_cities.add(town.id)
 
 
+def reveal_route_to_city(world, actor, city_id):
+    """Share a route map, without discovering the surrounding countryside."""
+    town = world.geography_settlements[city_id]
+    target = (town.x, town.y)
+    start = current_hex(world, actor)
+    _, previous = world.travel.terrain_routes(actor, {target})
+    route = world.travel._path(start, target, previous)
+    actor.explored_hexes.update(y * world.geography.width + x for x, y in route)
+
+
 def reveal_travel_progress(world, actor: entities.Actor) -> None:
     """Reveal every traversed hex exactly once, even for large time jumps."""
     path = actor.travel.route_hexes

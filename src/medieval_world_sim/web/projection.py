@@ -127,7 +127,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
     if w.state.combat_attributes_v2:
         public_names.update({enemy_id(s.id, actor_id): profile(w, s).enemy for s in w.geography.sites if profile(w, s)})
         from ..content.encounters import tutorial_thief_site
-        thief = tutorial_thief_site()
+        thief = tutorial_thief_site(w, actor_id)
         public_names[enemy_id(thief.id, actor_id)] = profile(w, thief).enemy
     for recent, event in w.history_index.chronicle(actor_id, multiplayer, caravan_notices is not None):
         notice = (caravan_notices is not None and event.kind in NOTICE_EVENTS

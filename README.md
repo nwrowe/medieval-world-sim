@@ -321,8 +321,8 @@ addresses.
 New characters in normal play start in Alderwick and are enrolled automatically.
 Meet Elin at the tavern, rest overnight, gather four timber outside the village
 to repay your room and meal, confront a cutpurse to earn your first coins, and
-train before traveling to Crownreach. Each
-quest is explicitly accepted and completed; the sidebar distinguishes available
+train before traveling to Crownreach. New characters know only their local
+surroundings until Mara marks the route after her letter quest. Each quest is explicitly accepted and completed; the sidebar distinguishes available
 quests from accepted ones, and the Chronicle records the instructions. Established
 characters can optionally begin the story from Quests. The journal tracks
 objectives from ordinary game events without rescanning history and records
