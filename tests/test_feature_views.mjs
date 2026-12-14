@@ -736,6 +736,12 @@ assert.doesNotMatch(city.renderCityHall(),/data-ui="story-advance" data-chapter=
 state.player.story = {status:"complete",completed:5,total:5,journal:[]};
 assert.match(city.renderCityHall(),/Story complete/);
 assert.doesNotMatch(city.renderCityHall(),/data-ui="story-advance"/);
+state.player.story = {version:"fallen_star_v4",status:"active",chapter:1,total:7,
+ quests:[{id:"shelter", title:"A Door Still Open", text:"Find Elin.", status:"accepted",
+ guide:"tavern", ready:false, objectives:[{label:"Speak with Elin",progress:0,target:1}]}],journal:[]};
+const newQuestPage = city.renderCityHall();
+assert.match(newQuestPage,/data-ui="quest-complete" data-quest="shelter" disabled/);
+assert.doesNotMatch(newQuestPage,/data-tab="tavern"|The Fallen Star/);
 state = beforeStoryState;
 const oldPropertyState = state;
 state = {...state,

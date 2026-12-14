@@ -1,7 +1,7 @@
 """Small authoritative quest state; no history scans, assets, XP or repeatable rewards."""
 from ..content.story import STORY_CHAPTERS, STORY_TARGETS, STORY_ID, VILLAGE_STORY_ID
 from ..errors import ActionError
-from ..content.tutorial import TUTORIAL_ID
+from ..content.tutorial import TUTORIAL_VERSIONS
 from .tutorial import Tutorial
 
 
@@ -13,8 +13,8 @@ class StorySystem:
     def enroll(self, actor_id, version=STORY_ID):
         """Registration/replay setup: no event to shift existing audit IDs."""
         if actor_id not in self.world.state.stories:
-            if version == TUTORIAL_ID:
-                self.tutorial.enroll(actor_id)
+            if version in TUTORIAL_VERSIONS:
+                self.tutorial.enroll(actor_id, version)
                 return
             actor = self.world._actor(actor_id)
             if actor.kind != "human":
@@ -73,7 +73,7 @@ class StorySystem:
 
     def advance(self, actor_id, chapter_id):
         story = self.world.state.stories.get(actor_id)
-        if not story or story["version"] == TUTORIAL_ID or story["chapter"] >= len(STORY_CHAPTERS[story["version"]]):
+        if not story or story["version"] in TUTORIAL_VERSIONS or story["chapter"] >= len(STORY_CHAPTERS[story["version"]]):
             raise ActionError("No active story chapter")
         chapters = STORY_CHAPTERS[story["version"]]
         chapter = chapters[story["chapter"]]
@@ -87,7 +87,7 @@ class StorySystem:
 
     def view(self, actor_id):
         story = self.world.state.stories.get(actor_id)
-        if story and story["version"] == TUTORIAL_ID:
+        if story and story["version"] in TUTORIAL_VERSIONS:
             return self.tutorial.view(actor_id)
         if story is None:
             return {"status": "available", "title": "The Fallen Star", "total": len(STORY_CHAPTERS[STORY_ID]), "available_count": 1}
@@ -109,7 +109,7 @@ class StorySystem:
 
     def assert_valid(self):
         for actor_id, story in self.world.state.stories.items():
-            if type(story) is dict and story.get("version") == TUTORIAL_ID:
+            if type(story) is dict and story.get("version") in TUTORIAL_VERSIONS:
                 if actor_id not in self.world.actors or self.world.actors[actor_id].kind != "human":
                     raise AssertionError("Invalid tutorial actor")
                 self.tutorial.assert_valid(story)

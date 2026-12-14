@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const app = readFileSync(new URL("../src/medieval_world_sim/web/static/app.js", import.meta.url), "utf8");
+const start = app.indexOf("  function openingQuestOverlay()");
+const end = app.indexOf("  function refreshQuestGuides()", start);
+assert.ok(start >= 0 && end > start);
+const helpers = new Function("state", "esc", "button", "disabled", "isBusy", `
+  let openingQuestDismissed = false, openingScene = 0, openingSceneActor = null;
+  ${app.slice(start, end)}
+  return { openingQuestOverlay, tutorialPagePrompt, next: () => openingScene++ };
+`);
+const quest = {id:"shelter", status:"available", can_accept:true, objectives:[{label:"Speak with the innkeeper at the tavern"}]};
+const story = {version:"fallen_star_v4", opening_scenes:["First scene", "Second scene", "Third scene"], quests:[quest]};
+const state = {actor_id:"hero", player:{story}};
+const esc = value => String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;");
+const {openingQuestOverlay:opening, tutorialPagePrompt:prompt, next} = helpers(state,esc,
+  (label,attrs) => '<button '+attrs+'>'+label+'</button>', value => value?" disabled":"", () => false);
+for (const text of ["First scene","Second scene"]) {
+  const html = opening();
+  assert.ok(html.includes(text));
+  assert.match(html,/data-ui="quest-opening-continue"/);
+  assert.doesNotMatch(html,/Accept quest|The Fallen Star|Your first step|Later/);
+  assert.equal((html.match(/<button/g)||[]).length, 1);
+  next();
+}
+assert.match(opening(),/Third scene/);
+assert.match(opening(),/Your first step/);
+assert.match(opening(),/data-ui="quest-accept" data-quest="shelter"/);
+assert.doesNotMatch(opening(),/quest-opening-continue|The Fallen Star/);
+quest.status = "accepted";
+quest.can_interact = true;
+quest.interact_page = "tavern";
+story.dialogue = {node:"greeting",text:"Elin greets you.",options:[{id:"no_coin",label:"I have none"},{id:"where",label:"Where am I?"}]};
+assert.equal(opening(),"");
+assert.match(prompt("tavern"),/data-choice="no_coin"/);
+assert.match(prompt("tavern"),/data-choice="where"/);
+assert.equal(prompt("world"),"");
+story.dialogue = {node:"welcome",text:"Welcome to Alderwick.",options:[]};
+assert.match(prompt("tavern"),/data-ui="quest-complete" data-quest="shelter">Continue/);
+story.dialogue = null;
+story.quests = [{id:"firewood", status:"available", can_accept:true, text:"Gather four bundles."}];
+assert.match(prompt("tavern"),/quest-morning/);
+assert.match(prompt("tavern"),/data-ui="quest-accept" data-quest="firewood"/);
+assert.match(app,/case "quest-dialogue":\s*action\("quest_dialogue"/);
+console.log("Three-scene opening, dialogue options, and morning quest markup passed");

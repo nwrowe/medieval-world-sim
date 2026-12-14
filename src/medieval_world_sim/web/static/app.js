@@ -99,6 +99,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   let lineageCatalog = [];
   let storyPreview = false;
   let openingQuestDismissed = false;
+  let openingScene = 0;
+  let openingSceneActor = null;
+  let tutorialNight = false;
   let tab = "character";
   const pageHistory = [];
   const THEME_KEY = "oathmere.appearance.theme";
@@ -767,6 +770,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   async function send(path, body, success = "Action complete") {
     if (pending || combatPresentation) return;
     pending = true;
+    const overnight = body?.action === "complete_quest" && body.params?.quest_id === "shelter" &&
+      state?.player?.story?.version === "fallen_star_v4";
+    if (overnight) tutorialNight = true;
     const combatAction = path === "/api/action" && ["engage_duel","duel_turn","caravan_raid_turn","flee_duel"].includes(body?.action);
     const priorCombat = combatAction ? {...state, player:{...state.player}, duel:state.duel, users:state.users} : null;
     // Freeze the displayed round until the authoritative response arrives,
@@ -787,7 +793,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         el.disabled = true;
     } else render();
     try {
-      const result = await request(path, body);
+      const [result] = await Promise.all([request(path, body), overnight ?
+        new Promise(resolve => setTimeout(resolve, 450)) : Promise.resolve()]);
       const oldLevel = state && state.started ? state.player.level : 1;
       const oldStats = state && state.started ? {
         hp: state.player.max_hp,
@@ -870,8 +877,16 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       notify(error.message, true);
     } finally {
       combatPresentation = null;
+      tutorialNight = false;
       pending = false;
       render();
+      if (overnight && state?.player?.story?.current?.id === "firewood") {
+        const dawn = document.createElement("div");
+        dawn.className = "quest-dawn-fade";
+        dawn.setAttribute("aria-hidden", "true");
+        root.appendChild(dawn);
+        setTimeout(() => dawn.remove(), 650);
+      }
     }
   }
   function action(name, params, success) {
@@ -1001,6 +1016,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         disabled(isBusy() || p.stamina<5) + '>Train</button></form>').join(""));
   }
   function introductionPage() {
+    if (state.player.story?.version === "fallen_star_v4")
+      return '<div class="entry"><div class="entry-card"><h1>Your story begins</h1>' +
+        button("Continue", 'data-ui="enter-oathmere"', "full gold") + '</div></div>';
     return '<div class="entry"><div class="entry-card">' +
       '<div class="entry-seal">✦</div><div class="eyebrow">Step 4 of 4 · Your story begins</div>' +
       '<h1>Welcome to Oathmere</h1>' +
@@ -1159,7 +1177,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       lineagePicker() +
       '<button class="button full gold" type="submit"' + disabled(pending) +
       '>Begin your adventure</button></form>' +
-      '<p class="small">Begin with 240 gold. Unexplored places remain hidden on your map.</p>' +
+      '<p class="small">Unexplored places remain hidden on your map.</p>' +
       '</div></div>';
   }
   function refreshVital(old, label, value, maximum, kind, next) {
@@ -1435,7 +1453,22 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function openingQuestOverlay() {
     const q = state?.player?.story?.quests?.find(q => q.id === "shelter" && q.status === "available");
-    if (!q || openingQuestDismissed || state.duel) return "";
+    if (!q || state.duel) return "";
+    const story = state.player.story;
+    if (story.opening_scenes?.length) {
+      if (openingSceneActor !== state.actor_id) {
+        openingSceneActor = state.actor_id; openingScene = 0;
+      }
+      const last = openingScene === story.opening_scenes.length - 1;
+      return '<div class="quest-opening-overlay"><section class="story-panel quest-opening quest-narrative" role="dialog" aria-modal="true" aria-label="A Door Still Open">' +
+        '<h2>A Door Still Open</h2><p>' + esc(story.opening_scenes[openingScene]) + '</p>' +
+        (last ? '<p><strong>Your first step:</strong> ' + esc(q.objectives[0].label) + '</p>' : '') +
+        '<div class="quest-opening-actions">' + (last ?
+          button("Accept quest", 'data-ui="quest-accept" data-quest="shelter"' + disabled(isBusy() || !q.can_accept), "gold") :
+          button("Continue", 'data-ui="quest-opening-continue"' + disabled(isBusy()), "gold")) +
+        '</div></section></div>';
+    }
+    if (openingQuestDismissed) return "";
     return '<div class="quest-opening-overlay"><section class="story-panel quest-opening" role="dialog" aria-modal="true" aria-labelledby="first-quest-title">' +
       '<div class="section-kicker">The Fallen Star · Chapter 1</div><h2 id="first-quest-title">' + esc(q.title) +
       '</h2><p>' + esc(q.text) + '</p><p><strong>Your first step:</strong> ' + esc(q.objectives[0].label) +
@@ -1443,13 +1476,28 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       button("Later", 'data-ui="quest-opening-dismiss"', "secondary") + '</div></section></div>';
   }
   function tutorialPagePrompt(page) {
-    const quests = state?.player?.story?.quests || [];
+    const story = state?.player?.story;
+    const quests = story?.quests || [];
+    const revised = story?.version === "fallen_star_v4";
     const labels = {shelter:"Speak with Elin", letter:"Speak with Mara", armory:"Speak with the armorer", guilds:"Learn about guilds"};
-    const prompts = quests.filter(q => q.can_interact && q.interact_page === page).map(q =>
+    const prompts = quests.filter(q => q.can_interact && q.interact_page === page && !(revised && q.id === "shelter")).map(q =>
       '<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' + esc(q.text) + '</p>' +
       button(labels[q.id], 'data-ui="quest-interact" data-quest="' + esc(q.id) + '"' + disabled(isBusy()), "gold") + '</section>');
     if (page === "tavern") {
-      for (const q of quests.filter(q => q.status === "accepted" && q.ready && ["shelter","firewood","thief","rest","letter"].includes(q.id))) {
+      if (revised && story.dialogue) {
+        const d = story.dialogue;
+        prompts.push('<section class="story-panel tutorial-context quest-dialogue" data-tutorial-context aria-live="polite">' +
+          '<p>' + esc(d.text) + '</p><div class="quest-dialogue-options">' +
+          d.options.map(option => button(option.label, 'data-ui="quest-dialogue" data-choice="' + esc(option.id) + '"' + disabled(isBusy()), "gold")).join("") +
+          (d.node === "welcome" ? button("Continue", 'data-ui="quest-complete" data-quest="shelter"' + disabled(isBusy()), "gold") : '') +
+          '</div></section>');
+      }
+      const morning = revised && quests.find(q => q.id === "firewood" && q.status === "available" && q.can_accept);
+      if (morning) {
+        prompts.push('<section class="story-panel tutorial-context quest-morning" data-tutorial-context><p>' +
+          esc(morning.text) + '</p>' + button("Accept quest", 'data-ui="quest-accept" data-quest="firewood"' + disabled(isBusy()), "gold") + '</section>');
+      }
+      for (const q of quests.filter(q => q.status === "accepted" && q.ready && ["shelter","firewood","thief","rest","letter"].includes(q.id) && !(revised && q.id === "shelter"))) {
         prompts.push('<section class="story-panel tutorial-context" data-tutorial-context><h3>' + esc(q.title) + '</h3><p>' + esc(q.conclusion) + '</p>' +
           button("Complete quest", 'data-ui="quest-complete" data-quest="' + esc(q.id) + '"' + disabled(isBusy()), "gold") + '</section>');
       }
@@ -1478,9 +1526,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       magic: '[data-ui="unlock"], [data-ui="practice"]',
       tavern: '[data-ui="tavern-room"]',
     };
-    for (const node of root.querySelectorAll(Object.values(actions).join(",") + ', [data-ui="quest-interact"], [data-ui="quest-fight"], [data-ui="quest-complete"]')) {
+    for (const node of root.querySelectorAll(Object.values(actions).join(",") + ', [data-ui="quest-interact"], [data-ui="quest-dialogue"], [data-ui="quest-fight"], [data-ui="quest-complete"]')) {
       const relevant = (actions[tab] && node.matches(actions[tab]) && guides.has(tab)) ||
-        (node.dataset.ui === "quest-interact" || node.dataset.ui === "quest-fight" || node.dataset.ui === "quest-complete");
+        (node.dataset.ui === "quest-interact" || node.dataset.ui === "quest-dialogue" || node.dataset.ui === "quest-fight" || node.dataset.ui === "quest-complete");
       node.classList.toggle("quest-guide", !node.disabled && Boolean(relevant));
     }
     // The map uses SVG polygons and named-place markers; only highlight the
@@ -2551,7 +2599,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       root.innerHTML = introductionPage();
     else if (state && state.started) root.innerHTML = shell() +
       chatDock() + levelUpOverlay() +
-      guildLeaveConfirmation() + gameConfirmation() + openingQuestOverlay() + '<div class="gauntlet-decision-slot"></div>';
+      guildLeaveConfirmation() + gameConfirmation() + openingQuestOverlay() + (tutorialNight ? '<div class="quest-night-fade" aria-hidden="true"></div>' : "") + '<div class="gauntlet-decision-slot"></div>';
     else root.innerHTML = '<main class="startup"><div class="loader-ring"></div>' +
       '<p>Opening the city gates…</p></main>';
     refreshQuestGuides();
@@ -2927,18 +2975,26 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         emailLink = null; authMessage = ""; render(); break;
       case "onboarding-appearance-done":
         appearanceDone = true;
-        try { localStorage.setItem(introKey(state.actor_id), "welcome"); } catch {}
+        if (state.player.story?.version === "fallen_star_v4") {
+          completeIntroduction();
+          tab = "cityhall";
+        } else try { localStorage.setItem(introKey(state.actor_id), "welcome"); } catch {}
         render(); break;
       case "enter-oathmere":
         completeIntroduction();
         tab = state.player.story?.status === "active" ? "cityhall" : "character";
         render();
         break;
+      case "quest-opening-continue":
+        openingScene = Math.min(openingScene + 1, state.player.story.opening_scenes.length - 1);
+        render(); break;
+      case "quest-dialogue":
+        action("quest_dialogue", {choice:element.dataset.choice}, null); break;
       case "quest-opening-dismiss":
         openingQuestDismissed = true;
         render(); break;
       case "quest-accept":
-        if (element.dataset.quest === "shelter") openingQuestDismissed = true;
+        if (element.dataset.quest === "shelter") { openingQuestDismissed = true; tab = "cityhall"; }
         action("accept_quest", {quest_id:element.dataset.quest}, null); break;
       case "quest-complete":
         action("complete_quest", {quest_id:element.dataset.quest}, null); break;
@@ -2954,6 +3010,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         if (storyPreview && window.confirm("Restart the disposable story test character?")) {
           completeIntroduction();
           openingQuestDismissed = false;
+          openingScene = 0;
+          openingSceneActor = null;
           latestPractice = null;
           levelCelebration = null;
           pageHistory.length = 0;

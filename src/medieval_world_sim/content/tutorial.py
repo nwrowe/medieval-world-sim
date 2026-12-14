@@ -1,8 +1,10 @@
 """The innkeeper-led Fallen Star tutorial, versioned independently of old saves."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from .story import Objective
 
-TUTORIAL_ID = "fallen_star_v3"
+LEGACY_TUTORIAL_ID = "fallen_star_v3"
+TUTORIAL_ID = "fallen_star_v4"
+TUTORIAL_VERSIONS = (LEGACY_TUTORIAL_ID, TUTORIAL_ID)
 ALDERWICK_ID = "site-035"
 THIEF_SITE_ID = "alderwick-thief"
 THIEF_HEX = (19, 22)  # The wooded hex immediately east of Alderwick.
@@ -101,6 +103,80 @@ STAGES = (
 )
 QUESTS = {q.id: q for stage in STAGES for q in stage}
 QUEST_STAGE = {q.id: i for i, stage in enumerate(STAGES) for q in stage}
+
+
+# Keep the original v3 definitions intact: journal replay uses the exact rules
+# under which a character was created.
+OPENING_SCENES = (
+    "You awaken to your stomach aching in hunger at the smell of cookfires that hangs in the air. "
+    "Cold earth presses from beneath you, and tall grasses sway all around. You stand unsteadily, "
+    "brushing off stray leaves and twigs that stick to you. Your clothes are damp, and your pockets "
+    "are empty. Looking around you see a stand of alders, and smoke curls from a handful of thatched "
+    "roofs in the distance. Unsure of what else to do, you pick your way towards the houses.",
+    "You approach a small village as twilight fades to dusk. There is just enough light to read a "
+    "wooden sign that swings in the breeze at the entrance: Alderwick. You play the word in your mind, "
+    "testing it. Do you know this place? Uncertain, you continue towards the center of town and "
+    "the source of the sweet smells of cooking meats and breads.",
+    "The dirt path is empty of people as you approach the tallest building in the village, the "
+    "only one visible built of stone. A board over the doorway shows an image of a jumping fish. "
+    "Voices and laughter can be heard from within. You have no coin, but you could really use a warm "
+    "meal and some information on where you are.",
+)
+DIALOGUE = {
+    "unopened": ("A woman moves between the tables, watching you closely.", (("speak", "Speak with Elin", "greeting"),)),
+    "greeting": (
+        "The inn's patrons go silent as you enter, curious yet wary of the newcomer. A graying, "
+        "heavyset woman shuffles towards you, eyeing your dirty boots. ‘There is warm stew and fresh "
+        "baked bread, but food and drink cost coin, stranger.’",
+        (("no_coin", "I have none", "work"), ("where", "Where am I?", "where")),
+    ),
+    "where": (
+        "The innkeeper furrows her brow, a touch of concern showing through her stern demeanor. "
+        "‘This is Alderwick, of course, just a stone's throw from Crownreach and the heart of the "
+        "Aurelian Empire. Now are you going to hand over some coin or continue to waste my time?’",
+        (("no_coin", "I have none", "work_after_where"),),
+    ),
+    "work": (
+        "‘I cannot feed every lost soul who comes through my door.’ The innkeeper looks you up and "
+        "down, considering. ‘But there is work to be done, if you are willing. I bet you're going "
+        "to ask me for a room for the night, as well?’",
+        (("yes", "Yes, please", "welcome"),),
+    ),
+    "work_after_where": (
+        "‘Well, I cannot feed every lost soul who comes through my door.’ The innkeeper looks you up "
+        "and down, considering. ‘But there is work to be done, if you are willing. I bet you're "
+        "going to ask me for a room for the night as well?’",
+        (("yes", "Yes, please", "welcome"),),
+    ),
+    "welcome": (
+        "The innkeeper grunts in annoyance. ‘Welcome to Alderwick.’",
+        (),
+    ),
+}
+MORNING_SCENE = (
+    "Refreshed from a good night's rest, you make your way down from your room towards the common "
+    "area. Elin the innkeeper greets you as you arrive, her tone stern but welcoming as she points "
+    "to an empty woodpile beside the hearth. ‘Bring me four bundles of dry timber. The woodlands "
+    "just outside the village should have what I need. Don't cut down our own trees, mind you; "
+    "find something that has already fallen but hasn't gone to rot. Bring the timber back here "
+    "and your room and food is paid.’"
+)
+V4_STAGES = (
+    (replace(QUESTS["shelter"], text=" ".join(OPENING_SCENES),
+             conclusion="Elin offers you a meal and a room for the night in exchange for tomorrow's work. "
+                        "You awaken rested, with your health and stamina restored."),),
+    (replace(QUESTS["firewood"], text=MORNING_SCENE,
+             objectives=(obj("wood", "Gather 4 Timber outside Alderwick", "gathering", 4),
+                         obj("village", "Return to Alderwick with the timber", "world")),
+             conclusion="Elin examines the dry timber and nods approvingly. ‘That settles your room "
+                        "and food, stranger. You kept your word.’", gold=0),),
+    *STAGES[2:],
+)
+STAGES_BY_VERSION = {LEGACY_TUTORIAL_ID: STAGES, TUTORIAL_ID: V4_STAGES}
+QUESTS_BY_VERSION = {version: {q.id: q for stage in stages for q in stage}
+                     for version, stages in STAGES_BY_VERSION.items()}
+REWARD_BY_VERSION = {version: sum(q.gold for q in quests.values())
+                     for version, quests in QUESTS_BY_VERSION.items()}
 
 
 def village_position(world):

@@ -16,7 +16,7 @@ from ..catalog import GEOGRAPHY_FINGERPRINT
 from ..content.catalog import PREVIOUS_GEOGRAPHY_FINGERPRINTS
 from .session import ADVANCE_LIMIT
 from .spawn import START_LOCATIONS, START_VILLAGE
-from ..content.tutorial import TUTORIAL_ID
+from ..content.tutorial import TUTORIAL_VERSIONS
 from . import ledger, checkpoint, npc_runtime
 
 if TYPE_CHECKING:
@@ -326,7 +326,7 @@ def load_world(game: MultiplayerGame) -> None:
             if set(params) not in ({"city", "lineage"}, {"city", "lineage", "story"}, {"city", "lineage", "story", "story_version"}) or ("story" in params and params["story"] is not True):
                 raise ValueError("Unsupported registration journal format")
             version = params.get("story_version")
-            if "story_version" in params and (version != TUTORIAL_ID or city != START_VILLAGE):
+            if "story_version" in params and (version not in TUTORIAL_VERSIONS or city != START_VILLAGE):
                 raise ValueError("Invalid tutorial registration version")
             game._join_actor(actor_id, city, params["lineage"], story=params.get("story", False), story_version=version)
             game.names[actor_id] = account[0]

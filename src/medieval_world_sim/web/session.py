@@ -31,7 +31,7 @@ from .chronicle import event_category, _friendly_event, TRADE_EVENTS, COMBAT_EVE
 from .projection import world_snapshot
 from .spawn import START_VILLAGE, START_LOCATIONS, spawn_at_village
 from ..content.story import VILLAGE_STORY_ID, STORY_ID
-from ..content.tutorial import TUTORIAL_ID
+from ..content.tutorial import TUTORIAL_ID, TUTORIAL_VERSIONS
 
 SAVE_VERSION = 5
 PLAYER_ID = "hero"
@@ -108,7 +108,7 @@ class GameSession:
         names = list(NPC_NAMES)
         rng.shuffle(names)
         anchor = CAPITAL if self.start_city == START_VILLAGE else self.start_city
-        hero = Actor(PLAYER_ID, "human", city=anchor, gold=0 if self.story_version == TUTORIAL_ID else INITIAL_GOLD)
+        hero = Actor(PLAYER_ID, "human", city=anchor, gold=0 if self.story_version in TUTORIAL_VERSIONS else INITIAL_GOLD)
         if self.lineage is not None:
             select_lineage(hero, self.lineage)
         actors = [hero]
@@ -217,7 +217,7 @@ class GameSession:
             if type(self.story_enabled) is not bool:
                 raise ValueError("Invalid story enrollment flag")
             self.story_version = data.get("story_version")
-            if self.story_version not in (None, STORY_ID, VILLAGE_STORY_ID, TUTORIAL_ID) or (self.story_version == TUTORIAL_ID and (not self.story_enabled or self.start_city != START_VILLAGE)):
+            if self.story_version not in (None, STORY_ID, VILLAGE_STORY_ID, *TUTORIAL_VERSIONS) or (self.story_version in TUTORIAL_VERSIONS and (not self.story_enabled or self.start_city != START_VILLAGE)):
                 raise ValueError("Invalid story version")
             self.lineage = data.get("lineage")
             if self.lineage not in LINEAGES:

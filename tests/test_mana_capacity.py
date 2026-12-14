@@ -60,13 +60,13 @@ class ManaGrowthTests(unittest.TestCase):
             game = GameSession(path)
             game.create("Mage Scout")
             initial = game.world.actors[PLAYER_ID]
-            self.assertEqual((initial.magic.mana, initial.magic.max_mana), (10, 10))
-            self.assertEqual((initial.stamina, initial.max_stamina), (100, 100))
+            self.assertEqual((initial.magic.mana, initial.magic.max_mana), (0, 10))
+            self.assertEqual((initial.stamina, initial.max_stamina), (50, 100))
             self.assertNotIn("start_mana", json.loads(path.read_text()))
             restored = GameSession(path)
             actor = restored.world.actors[PLAYER_ID]
-            self.assertEqual((actor.magic.mana, actor.magic.max_mana), (10, 10))
-            self.assertEqual((actor.stamina, actor.max_stamina), (100, 100))
+            self.assertEqual((actor.magic.mana, actor.magic.max_mana), (0, 10))
+            self.assertEqual((actor.stamina, actor.max_stamina), (50, 100))
             restored.world.assert_invariants()
 
     def test_singleplayer_rejects_obsolete_save_versions(self):

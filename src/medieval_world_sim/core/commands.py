@@ -26,6 +26,7 @@ COMMAND_SPECS: Final[Mapping[str, CommandSpec]] = MappingProxyType({
     "change_appearance": CommandSpec("change_appearance", ("appearance",), _BOTH),
     "accept_quest": CommandSpec("accept_quest", ("quest_id",), _BOTH),
     "complete_quest": CommandSpec("complete_quest", ("quest_id",), _BOTH),
+    "quest_dialogue": CommandSpec("quest_dialogue", ("choice",), _BOTH),
     "interact_quest": CommandSpec("interact_quest", ("quest_id",), _BOTH),
     "begin_story": CommandSpec("begin_story", (), _BOTH),
     "advance_story": CommandSpec("advance_story", ("chapter_id",), _BOTH),

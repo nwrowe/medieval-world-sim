@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from medieval_world_sim.content.combat_attributes import (
     ATTRIBUTES, STARTING_STATS, TRAINING_PRECISION, TRAINING_EXPONENT, PREVIOUS_TRAINING_EXPONENT,
@@ -129,7 +130,9 @@ class CombatAttributeTests(unittest.TestCase):
                 return MultiplayerGame(path, require_invites=False, dev_fast_forward=True)
             game = open_game()
             try:
-                actor = game.register("tester", "secure test password", "Tester")
+                # This migration fixture explicitly represents a pre-v4 character.
+                with patch("medieval_world_sim.web.accounts.NEW_VILLAGE_STORY_ID", "fallen_star_v3"):
+                    actor = game.register("tester", "secure test password", "Tester")
                 game.action(actor, "allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
                 game.world.legacy_combat_training = True
                 game.action(actor, "train_combat", {"attribute": "strength", "stamina": 25}, "legacy")

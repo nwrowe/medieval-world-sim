@@ -20,7 +20,7 @@ import uuid
 from ..errors import ActionError
 from .session import START_CITY, NEW_VILLAGE_STORY_ID
 from .spawn import START_VILLAGE
-from ..content.tutorial import TUTORIAL_ID
+from ..content.tutorial import TUTORIAL_VERSIONS
 from ..content.lineages import PLAYABLE_LINEAGES
 
 if TYPE_CHECKING:
@@ -170,7 +170,7 @@ def register_hashed(game, username, display_name, salt, hashed, invite,
         game.db.execute(
             "INSERT INTO world_journal(kind, actor_id, payload, recorded_at) "
             "VALUES('join', ?, ?, ?)",
-            (actor_id, encode_json({"city": START_CITY, "lineage": lineage, "story": True, **({"story_version": version} if version == TUTORIAL_ID else {})}),
+            (actor_id, encode_json({"city": START_CITY, "lineage": lineage, "story": True, **({"story_version": version} if version in TUTORIAL_VERSIONS else {})}),
              datetime.now(timezone.utc).isoformat()))
         return actor_id
     try:

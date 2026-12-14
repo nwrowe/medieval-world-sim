@@ -351,7 +351,7 @@ const alderwick=plan({
   id:"site-035",name:"Alderwick",hex:[18,22],biome:"forest",seed:12983,kind:"village",coast:["northwest","west","southwest"],angle:-4,land:westCoast,
   view:[65,38,1100,675],
   roads:[road("village-lane",14,[[281,452],[410,419],[549,466],[693,458],[841,417]]),road("woodland-footpath",11,[[549,244],[527,331],[549,466],[534,581],[624,730]]),road("common-lane",12,[[352,589],[410,524],[534,581],[671,602],[763,542],[693,458]]),road("shore-footpath",9,[[281,452],[257,522],[239,591]])],
-  lots:[["training-yard",649,533,-6,{w:103,d:66}],["tavern",744,337,12,{w:57,d:37,material:"timber",roofMaterial:"thatch",name:"Elin’s Tavern"}]],
+  lots:[["training-yard",649,533,-6,{w:103,d:66}],["tavern",744,337,12,{w:57,d:37,h:39,material:"stone",roofMaterial:"thatch",name:"Elin’s Tavern"}]],
   hills:[hill("village-rise",555,322,190,22)],
   districts:[district("village-lanes",[[345,352],[522,282],[689,319],[753,413],[804,529],[682,627],[522,632],[358,562],[313,459]],40,17,27)],
   scenery:[grove("alder-wood",rect(295,35,777,242),84),grove("eastern-wood",rect(862,210,1220,791),105),grove("southwood",rect(284,690,824,960),75),field("village-fields",rect(682,623,852,825),9),field("herb-patches",rect(690,266,828,339),8),garden("village-green",rect(462,472,511,521),4)],

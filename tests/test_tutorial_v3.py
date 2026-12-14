@@ -1,15 +1,22 @@
 """Innkeeper-led onboarding, actual actions and private quest progress."""
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from medieval_world_sim.content.combat_attributes import STARTING_STATS
-from medieval_world_sim.content.tutorial import TUTORIAL_ID
+from medieval_world_sim.content.tutorial import LEGACY_TUTORIAL_ID as TUTORIAL_ID
 from medieval_world_sim.errors import ActionError
 from medieval_world_sim.web.session import GameSession
 
 
 class TutorialV3Tests(unittest.TestCase):
+    def setUp(self):
+        for module in ("session", "accounts"):
+            fixture = patch(f"medieval_world_sim.web.{module}.NEW_VILLAGE_STORY_ID", TUTORIAL_ID)
+            fixture.start()
+            self.addCleanup(fixture.stop)
+
     def test_real_quest_actions_and_replay(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "tutorial.json"

@@ -318,8 +318,9 @@ read/write your normal save or multiplayer database and cannot bind to LAN
 addresses.
 
 New characters in normal play start in Alderwick and are enrolled automatically.
-Meet Elin at the tavern, gather timber outside the village, earn your first
-coins, confront a cutpurse, and train before traveling to Crownreach. Each
+Meet Elin at the tavern, rest overnight, gather four timber outside the village
+to repay your room and meal, confront a cutpurse to earn your first coins, and
+train before traveling to Crownreach. Each
 quest is explicitly accepted and completed; the sidebar distinguishes available
 quests from accepted ones, and the Chronicle records the instructions. Established
 characters can optionally begin the story from Quests. The journal tracks

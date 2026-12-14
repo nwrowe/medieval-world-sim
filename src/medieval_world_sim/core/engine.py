@@ -330,6 +330,10 @@ class WorldEngine:
         return self.story_system.tutorial.interact(actor_id, quest_id)
 
     @atomic_action
+    def quest_dialogue(self, actor_id: str, choice: str):
+        return self.story_system.tutorial.dialogue(actor_id, choice)
+
+    @atomic_action
     def choose_lineage(self, actor_id: str, lineage: str) -> None:
         actor = self._actor(actor_id)
         # Alderwick supports initial character creation as well as training.
