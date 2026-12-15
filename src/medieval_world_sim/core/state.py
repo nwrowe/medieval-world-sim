@@ -91,3 +91,4 @@ class WorldState:
     caravan_delays: dict[str, tuple[int, int, int]] = field(default_factory=dict)
     combat_attributes_v2: bool = False
     stories: dict[str, dict] = field(default_factory=dict)
+    daily_missions: dict[str, dict] = field(default_factory=dict)

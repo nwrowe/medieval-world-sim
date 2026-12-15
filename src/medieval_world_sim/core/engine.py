@@ -63,6 +63,7 @@ from ..content.lineages import LINEAGES, PLAYABLE_LINEAGES, select_lineage
 from ..content.appearance import change_appearance, valid_appearance
 from ..systems.tavern import TavernSystem
 from ..systems.story import StorySystem
+from ..systems.daily_missions import DailyMissions
 
 
 class WorldEngine:
@@ -140,6 +141,7 @@ class WorldEngine:
         self.housing_system = HousingSystem(self)
         self.city_contracts = CityContractSystem(self)
         self.story_system = StorySystem(self)
+        self.daily_missions = DailyMissions(self)
         if modern_combat:
             activate_attributes(self)
 
@@ -224,6 +226,7 @@ class WorldEngine:
     def total_gold(self) -> int:
         return (self.crown_gold + self.state.contract_escrow_gold
                 + sum(story.get("reserve", 0) for story in self.state.stories.values())
+                + sum(mission["escrow"] for mission in self.state.daily_missions.values())
                 + sum(c[2] for c in self.state.bounties.values())
                 + sum(run["escrow"] for run in self.state.gauntlets.values())
                 + sum(c.reward for c in self.state.caravan_escorts.values())
@@ -242,6 +245,7 @@ class WorldEngine:
             self._current_action_id, 1, event_payload(kind, captured)
         ))
         self.story_system.observe(kind, self.events[-1].data)
+        self.daily_missions.observe(kind, self.events[-1].data)
 
     def _actor(self, actor_id: str) -> Actor:
         if type(actor_id) is not str or not actor_id or len(actor_id) > 128:
@@ -332,6 +336,14 @@ class WorldEngine:
     @atomic_action
     def quest_dialogue(self, actor_id: str, choice: str):
         return self.story_system.tutorial.dialogue(actor_id, choice)
+
+    @atomic_action
+    def accept_daily_mission(self, actor_id: str, mission_id: str, day: int):
+        return self.daily_missions.accept(actor_id, mission_id, day)
+
+    @atomic_action
+    def claim_daily_mission(self, actor_id: str, day: int):
+        return self.daily_missions.claim(actor_id, day)
 
     @atomic_action
     def choose_lineage(self, actor_id: str, lineage: str) -> None:

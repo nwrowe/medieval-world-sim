@@ -469,7 +469,7 @@ assert.equal(meadFeedback({stamina_gained:0, health_lost:2}),
 state = {...state, merits:{...state.merits, upgrades:[
   {id:"strength",name:"Strength",category:"Training",level:0,max_level:5,cost:1,next_id:"strength_1",next_description:"+2%"}
 ]}};
-assert.match(city.renderMerits(), /data-category="Training">Training<\/span>/);
+assert.doesNotMatch(city.renderMerits(), /class="chronicle-tag"/);
 state = {...state, tavern:{...state.tavern, room_cooldown_remaining:1430, room_boost_remaining:20, room_available:false}};
 assert.match(city.renderTavern(), /data-tavern-status="room">Another room in/);
 state = {...state,tavern:{...state.tavern,mead_available:false,mead_remaining:0}};
@@ -800,6 +800,29 @@ assert.match(inventoryWithPouch,/stolen[ _]coin[ _]pouch/i);
 assert.doesNotMatch(inventoryWithPouch,/data-item="stolen_coin_pouch"/);
 delete state.player.quest_items;
 
+state = beforeStoryState;
+// Mission cards use only the server's offer, progress, eligibility and day.
+state = {...state,player:{...state.player,story:{status:"complete",total:7,journal:[]},daily_missions:{
+  day:3,status:"available",offers:[
+    {id:"patrol",title:"Frontier Patrol",description:"Win two encounters.",target:2,gold:30,available:true},
+    {id:"arcane",title:"Arcane Hunt",description:"Win using magic.",target:1,gold:30,available:false,unavailable_reason:"Master a damaging combat spell first"}
+  ]
+}}};
+assert.match(city.renderCityHall(), /Daily missions/);
+assert.match(city.renderCityHall(), /data-ui="daily-mission-accept" data-mission="patrol" data-day="3"/);
+assert.match(city.renderCityHall(), /data-mission="arcane" data-day="3" disabled/);
+assert.match(city.renderCityHall(), /Master a damaging combat spell first/);
+const patrolOffer = state.player.daily_missions.offers[0];
+state.player.daily_missions = {day:3,status:"active",mission:patrolOffer,progress:1};
+assert.match(city.renderCityHall(), /1\/2/);
+assert.doesNotMatch(city.renderCityHall(), /data-ui="daily-mission-claim"/);
+state.player.daily_missions = {...state.player.daily_missions,status:"ready",progress:2};
+assert.match(city.renderCityHall(), /data-ui="daily-mission-claim" data-day="3"/);
+state.player.daily_missions.status = "claimed";
+assert.match(city.renderCityHall(), /Return tomorrow for a new mission/);
+assert.doesNotMatch(city.renderCityHall(), /data-ui="daily-mission-(accept|claim)"/);
+state.player.daily_missions = {status:"locked"};
+assert.doesNotMatch(city.renderCityHall(), /Daily missions/);
 state = beforeStoryState;
 const oldPropertyState = state;
 state = {...state,

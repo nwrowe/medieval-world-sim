@@ -436,3 +436,6 @@ assert.equal(rememberedLayer.added,oldRemembered,"unchanged survey is not regene
 assert.equal(applyMapSurvey(svg,{...partial,tiles:[]},state.world_map),false,
   "never retain a survey outside the current authorized terrain");
 console.log("Incremental survey keeps the map grid, marker and meter mounted.");
+
+assert.match(appSource, /year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"/);
+assert.match(appSource, /"Travel", "Gathering", "University"/);

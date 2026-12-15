@@ -15,6 +15,8 @@ EVENT_FIELDS = {
         "quality",
         "origin"
     ],
+    "daily_mission_accepted": ["actor_id", "mission_id", "title", "day"],
+    "daily_mission_completed": ["actor_id", "mission_id", "title", "day", "gold"],
     "quest_accepted": ["actor_id", "quest_id", "title", "description", "objectives"],
     "quest_item_received": ["actor_id", "item", "name", "quantity"],
     "quest_item_returned": ["actor_id", "item", "name", "quantity"],

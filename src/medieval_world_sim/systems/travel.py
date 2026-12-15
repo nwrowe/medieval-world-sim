@@ -386,6 +386,7 @@ class TravelSystem:
         for moment in sorted(boundaries):
             self.world.minute = moment
             if moment % 1440 == 0:
+                self.world.daily_missions.settle()
                 for actor in self.world.actors.values():
                     actor.vitals.hunger = min(3, actor.vitals.hunger + 1)
                 self.world.city_demand.settle_day(moment // 1440)

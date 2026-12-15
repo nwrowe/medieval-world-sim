@@ -585,9 +585,7 @@ export function createCityViews(ctx) {
     const state = ctx.getState();
     const info = state.merits || {};
     const feats = (info.achievements || []).map(f =>
-      '<div class="equipment-item"><div><h3>' + esc(f.name) + (f.category ?
-        ' <span class="chronicle-tag" data-category="' + esc(f.category) + '">' +
-        esc(f.category) + '</span>' : '') +
+      '<div class="equipment-item"><div><h3>' + esc(f.name) +
       '</h3><p>' + esc(f.description) + '</p></div>' +
       (f.claimed ? '<span class="button ghost merit-claimed">Claimed</span>' :
         f.eligible ? button('Claim',
@@ -601,9 +599,7 @@ export function createCityViews(ctx) {
         '<span class="renown-pip' + (i < level ? ' filled' : '') +
         (i === level ? ' next' : '') + '" aria-hidden="true">' + (i + 1) + '</span>').join('');
       return '<div class="renown-track"><div class="renown-track-heading"><h3>' +
-        esc(perk.name) + (perk.category ?
-          ' <span class="chronicle-tag" data-category="' + esc(perk.category) + '">' +
-          esc(perk.category) + '</span>' : '') + '</h3><strong>' + level + ' / ' + max + '</strong></div>' +
+        esc(perk.name) + '</h3><strong>' + level + ' / ' + max + '</strong></div>' +
         '<div class="renown-pips" role="img" aria-label="' + level + ' of ' + max + ' levels">' + pips + '</div>' +
         '<p>' + esc(level ? perk.description : 'Not yet invested') + '</p>' +
         (complete ? chip('Max level') : '<div class="renown-next"><span>' +
@@ -675,6 +671,36 @@ export function createCityViews(ctx) {
       (archived ? "Story complete · " + story.total + (story.total === 1 ? " chapter" : " chapters") : "In progress") + '</small>';
     return panel("Story journal", "", disclosure("arc", "arc", summary, chapterRows + endingContent));
   }
+  function renderDailyMissions() {
+    const state = ctx.getState(), m = state.player.daily_missions;
+    if (!m || m.status === "locked") return "";
+    const reset = '<p class="small">New missions at midnight (Oathmere time). Claim rewards before the reset.</p>';
+    if (m.status === "available") {
+      const offers = m.offers.map(offer =>
+        '<div class="mini-card"><strong>' + esc(offer.title) + '</strong><p>' + esc(offer.description) + '</p>' +
+        '<p class="small">Reward: ' + money(offer.gold) + '</p>' +
+        (!offer.available ? '<p class="small">' + esc(offer.unavailable_reason) + '</p>' : '') +
+        button("Accept mission", 'data-ui="daily-mission-accept" data-mission="' + esc(offer.id) +
+          '" data-day="' + m.day + '"' + disabled(isBusy() || !offer.available), "gold") + '</div>').join("");
+      return panel("Daily missions", "Choose one mission each day.", '<div class="card-grid">' + offers + '</div>' + reset);
+    }
+    const mission = m.mission;
+    const claimed = m.status === "claimed", ready = m.status === "ready";
+    return panel("Daily missions", "", '<div class="mini-card"><strong>' + esc(mission.title) +
+      '</strong><p>' + esc(mission.description) + '</p>' +
+      '<div class="quest-objectives"><div class="quest-objective"><div><strong>' +
+      (ready || claimed ? "✓ Objective completed" : "Progress") + '</strong><small>' + m.progress +
+      '/' + mission.target + '</small></div></div></div>' +
+      '<p class="small">' + (claimed ? "Earned: " : "Reward: ") + money(mission.gold) + '</p>' +
+      (claimed ? '<p>Completed. Return tomorrow for a new mission.</p>' :
+        ready ? button("Claim reward", 'data-ui="daily-mission-claim" data-day="' + m.day + '"' +
+          disabled(isBusy()), "gold") : (mission.id === "arena" ?
+          button("Arena", 'data-tab="track"', "secondary") :
+          state.bounties?.active || state.world_map?.in_wilderness || state.player.destination ?
+          button("World Map", 'data-tab="world"', "secondary") :
+          button("Bounty Board", 'data-tab="bounties"', "secondary"))) +
+      '</div>' + reset);
+  }
   function renderCityHall() {
     const state = ctx.getState();
     const story = state.player.story;
@@ -706,7 +732,7 @@ export function createCityViews(ctx) {
         (story.status === "complete" ? "" :
           '<div class="section-kicker">' + (hideTitle ? "" : esc(story.title || "The Fallen Star") + " · ") +
           "Chapter " + story.chapter + " of " + story.total + '</div>' + cards) +
-        renderStoryJournal(story, hideTitle) + '</div>';
+        renderDailyMissions() + renderStoryJournal(story, hideTitle) + '</div>';
     }
     if (!story || story.status === "available") {
       content = '<section class="story-panel"><div class="section-kicker">The Fallen Star</div><h3>Every legacy begins with an oath</h3>' +
@@ -728,7 +754,7 @@ export function createCityViews(ctx) {
           esc(ch.id) + '"' + disabled(!ch.ready || isBusy()), "gold") + '</section>';
     }
     return heading("", "Quests", "") + '<div class="stack" data-story-journal>' + content +
-      renderStoryJournal(story) + '</div>';
+      renderDailyMissions() + renderStoryJournal(story) + '</div>';
   }
   function renderJob() {
     const state = ctx.getState();

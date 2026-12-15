@@ -326,7 +326,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   const easternFormatter = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York", month: "short", day: "numeric",
-    year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
   });
   const headerClockFormatter = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York", hourCycle: "h23",
@@ -1409,10 +1409,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const rested = rest?.bonus_pct ? '<button type="button" class="cooldown-chip activity-clickable" data-ui="activity-rest" data-activity-key="rested" title="' + esc(rest.effort_remaining + " rested efforts remaining · +" + rest.bonus_pct + "% training") + '">' + '<strong>' + esc(rest.status) + ' · ' + rest.effort_remaining + '</strong></button>' : '';
     return items + room + rested + meritAlert + warActivity + letters + trade + travel + university + hospital + caravanContract + defenderAlert + race;
   }
+  function questCounts() {
+    const mission = state.player.daily_missions?.status;
+    return [(state.player.story?.available_count || 0) + (mission === "available" ? 1 : 0),
+      (state.player.story?.active_count || 0) + (["active", "ready"].includes(mission) ? 1 : 0)];
+  }
   function navButton(entry, className = "") {
     const locked = combatNavigationLocked();
-    const count = entry.id === "cityhall" ? state.player.story?.available_count || 0 : 0;
-    const activeCount = entry.id === "cityhall" ? state.player.story?.active_count || 0 : 0;
+    const [count, activeCount] = entry.id === "cityhall" ? questCounts() : [0, 0];
     return '<button type="button" class="nav-button ' + className +
       (tab === entry.id ? ' active' : '') +
       (locked ? ' combat-nav-locked' : '') +
@@ -1683,7 +1687,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       ' units, including equipment.</div>';
     return panel("Carried inventory", "Goods and resources", body, chip(p.cargo + " items"));
   }
-  const chronicleCategories = ["Trade", "Combat", "Travel", "University",
+  const chronicleCategories = ["Trade", "Combat", "Travel", "Gathering", "University",
     "Economy", "Equipment", "Magic", "Health", "Racing", "Property",
     "Guild", "Progression", "Training", "Quests", "Other"];
   function chronicleEvents() {
@@ -2286,9 +2290,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   }
   function refreshLiveSurfaces() {
     if (!state || !state.started) return;
+    const [available, active] = questCounts();
     for (const [selector, count, label] of [
-      ["[data-quest-count]", state.player.story?.available_count || 0, "available quests"],
-      ["[data-quest-active-count]", state.player.story?.active_count || 0, "quests in progress"],
+      ["[data-quest-count]", available, "available quests"],
+      ["[data-quest-active-count]", active, "quests in progress"],
     ]) for (const badge of root.querySelectorAll(selector)) {
       badge.hidden = !count;
       if (badge.textContent !== String(count)) {
@@ -3038,6 +3043,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       case "quest-opening-dismiss":
         openingQuestDismissed = true;
         render(); break;
+      case "daily-mission-accept":
+        action("accept_daily_mission", {mission_id:element.dataset.mission, day:Number(element.dataset.day)}, null); break;
+      case "daily-mission-claim":
+        action("claim_daily_mission", {day:Number(element.dataset.day)}, result => "Daily mission completed. You earned " + result.gold + " gold."); break;
       case "quest-accept":
         if (element.dataset.quest === "shelter") { openingQuestDismissed = true; tab = "cityhall"; }
         action("accept_quest", {quest_id:element.dataset.quest}, null); break;

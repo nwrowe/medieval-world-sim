@@ -1941,3 +1941,5 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
 .story-journal-quest + .story-journal-quest {border-top:1px solid var(--line);padding-top:11px;margin-top:11px}
 .story-journal-quest p,.story-journal-ending p {margin:5px 0 0}
 .story-journal-ending {border-top:1px solid var(--line);padding:12px 8px 2px;font-size:13px;line-height:1.55;color:var(--muted)}
+
+.chronicle-tag[data-category="Gathering"] {--tag-bg:#dcebd2;--tag-fg:#35552a;}

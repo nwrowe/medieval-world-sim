@@ -345,6 +345,7 @@ def player_projection(w, actor_id, age_days=0, housing=None):
     now = w.minute
     housing = w.housing_view(actor_id) if housing is None else housing
     cargo = sum(actor.inventory.values()) + len(actor.gear_ids)
+    story = w.story_system.view(actor_id)
     modifiers, active_sets = w.combat.loadout_modifiers(actor)
     return {
         "lineage": actor.lineage, "lineage_selected": actor.lineage_selected,
@@ -363,7 +364,8 @@ def player_projection(w, actor_id, age_days=0, housing=None):
         "level_xp": actor.level_xp,
         **{key: getattr(actor.progression, key) for key in ATTRIBUTES},
         "rested": w.housing_system.rest_view(actor),
-        "story": w.story_system.view(actor_id),
+        "story": story,
+        "daily_missions": w.daily_missions.view(actor_id, story["status"]),
         "combat_allocated": actor.progression.combat_allocated,
         "combat_training_location": training_location(w, actor),
         "effective_combat_stats": {key: round(w.combat.effective_attribute(actor,key), 2) for key in ATTRIBUTES},
