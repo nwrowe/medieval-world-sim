@@ -1921,9 +1921,7 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
 .quest-narrative p, .quest-dialogue p, .quest-morning p {line-height:1.7}
 .quest-dialogue-options {display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 .quest-night-fade {position:fixed;inset:0;background:#100f0c;z-index:1002;animation:quest-night-out .4s ease forwards}
-.quest-morning {animation:quest-morning-in .55s ease both}
 .quest-dawn-fade {position:fixed;inset:0;background:#100f0c;z-index:1002;pointer-events:none;animation:quest-dawn-in .6s ease forwards}
 @keyframes quest-dawn-in {from {opacity:1} to {opacity:0}}
 @keyframes quest-night-out {from {opacity:0} to {opacity:1}}
-@keyframes quest-morning-in {from {opacity:0} to {opacity:1}}
-@media(prefers-reduced-motion:reduce) {.quest-night-fade,.quest-dawn-fade,.quest-morning {animation:none} .quest-dawn-fade {display:none}}
+@media(prefers-reduced-motion:reduce) {.quest-night-fade,.quest-dawn-fade {animation:none} .quest-dawn-fade {display:none}}

@@ -1,4 +1,11 @@
 /* Local activities are separate location services, never part of the map. */
+export function gatherFeedback(result) {
+  const item = String(result.item).replaceAll("_", " ");
+  const collected = result.quantity.toLocaleString() + " " + item;
+  return result.stamina_spent == null ? "You collected " + collected + "." :
+    "You spent " + result.stamina_spent.toLocaleString() + " stamina and collected " + collected + ".";
+}
+
 export function wildernessLocationName(area) {
   return area?.location_name || area?.village?.name || area?.sites?.map(site => site.name).join(" / ") || "Wilderness";
 }
@@ -89,7 +96,7 @@ export function createWildernessViews(ctx) {
       const item = element.dataset.item;
       if (quantity !== 1 ||
           !(area.resources || []).some(r => r.item === item)) return true;
-      ctx.action("wilderness_gather", {item, quantity}, "Resources harvested");
+      ctx.action("wilderness_gather", {item, quantity}, gatherFeedback);
       return true;
     }
     if (kind === "investigate") {

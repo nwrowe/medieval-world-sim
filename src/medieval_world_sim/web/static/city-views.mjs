@@ -786,7 +786,7 @@ export function createCityViews(ctx) {
     return heading("", state.wilderness?.village ? "Elin’s Tavern" : "Wayfarer's Tavern", "") +
       '<div class="stack">' +
       panel("Rent a room", "",
-        '<p>Temporarily enhance Health, Stamina and Mana recovery</p>' +
+        '<p>Temporarily enhance stat recovery</p>' +
         '<p class="small" data-tavern-status="rested"' + (state.player.rested?.bonus_pct ? '>' + esc(state.player.rested.status) + ' · ' + state.player.rested.effort_remaining + ' efforts remaining' : ' hidden>') + '</p>' +
         '<p class="small" data-tavern-status="rest-cooldown"' + (state.player.rested?.cooldown_remaining ? '>Rested condition can be refreshed in ' + esc(dur(state.player.rested.cooldown_remaining)) + '.' : ' hidden>') + '</p>' +
         status +
@@ -796,9 +796,9 @@ export function createCityViews(ctx) {
       panel("Mug of mead", "",
         '<p>Enjoy a mug of mead.</p>' +
         '<p class="small" data-tavern-status="mead">' +
-        (cutoff ? 'You are cut off until noon Oathmere time.' :
-          t.mead_remaining + ' of ' + t.mead_limit + ' drinks remaining until noon.') + '</p>' +
-        button(cutoff ? "Cut off until noon" : "Buy mead · " + money(t.mead_price || 3),
+        (cutoff ? 'You are cut off.' :
+          t.mead_remaining + ' of ' + t.mead_limit + ' drinks remaining.') + '</p>' +
+        button(cutoff ? "Cut off" : "Buy mead · " + money(t.mead_price || 3),
           'data-ui="tavern-mead"' + disabled(!t.mead_available || isBusy()),
           "secondary")) +
       '</div>';

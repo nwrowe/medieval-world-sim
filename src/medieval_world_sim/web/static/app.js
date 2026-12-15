@@ -6,13 +6,13 @@ import { isAtCity, mappedLocation, pendingCityArrival, renderCityOverview } from
 import { createCityViews, trainingFeedback, meadFeedback, paintRaceFrame, raceCompletionMessage, raceActivity } from "/city-views.mjs";
 import { createWorldViews, pinchMapZoom, zoomAnchorScroll, mapMarkerTransform, journeyProgressAt, reconcileMapClock, applyMapSurvey, learnedSpellMessage } from "/world-views.mjs";
 import { installMapDrag } from "/map-interactions.mjs";
-import { createWildernessViews, wildernessLocationName, wildernessServiceLinks } from "/wilderness-views.mjs";
+import { createWildernessViews, wildernessLocationName, wildernessServiceLinks, gatherFeedback } from "/wilderness-views.mjs";
 import { createEconomyViews } from "/economy-views.mjs";
 import { createEconomyActions } from "/economy-actions.mjs";
 import { groupChronicle } from "/chronicle-views.mjs";
 import { createDefensiveHitPlayback } from "/defensive-hits.mjs";
 import { caravanNoticeTitle, unreadCaravanNotices, caravanChronicleEvents, caravanNoticeKey } from "/caravan-notices.mjs";
-import { travelJustArrived, activeCourseEnded } from "/live-transitions.mjs";
+import { travelJustArrived, activeCourseEnded, createLiveMarkupTracker } from "/live-transitions.mjs";
 import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
 
 /* Oathmere — dependency-free responsive game client.
@@ -23,6 +23,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
   "use strict";
 
   const root = document.getElementById("app");
+  const questMarkup = createLiveMarkupTracker();
   const globeIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" ' +
     'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" ' +
     'stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/>' +
@@ -1188,7 +1189,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     } catch (error) {
       authMessage = error.message;
       authNeeded = true;
-      notify(error.message, true);
     } finally {
       pending = false;
       render();
@@ -1959,8 +1959,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       'aria-labelledby="level-title"><div class="level-card">' +
       '<div class="level-sparks">✦ ✧ ✦</div>' +
       '<h2 id="level-title">LEVEL ' + levelCelebration.to + '!</h2>' +
-      '<div class="level-gains"><span>+' +
-      (levelCelebration.to - levelCelebration.from) + ' level</span>' +
+      '<div class="level-gains">' +
       (levelCelebration.hp > 0 ? '<span>+' + levelCelebration.hp + ' Health Capacity</span>' : '') +
       (levelCelebration.strength > 0 ? '<span>+' + levelCelebration.strength + ' Strength</span>' : '') +
       (levelCelebration.defense > 0 ? '<span>+' + levelCelebration.defense + ' Defense</span>' : '') +
@@ -2298,11 +2297,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       }
     }
     const prompt = root.querySelector("[data-tutorial-prompt]");
-    if (prompt) {
-      const markup = tutorialPagePrompt(tab);
-      if (prompt.dataset.markup !== markup) { prompt.innerHTML = markup; prompt.dataset.markup = markup; }
-    }
-    refreshQuestGuides();
+    if (prompt) questMarkup.update(prompt, tutorialPagePrompt(tab));
     observeDefensiveHits();
     observeRaceCompletion();
     refreshCaravanNotices();
@@ -2347,7 +2342,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         const frame = document.createElement("div");
         frame.innerHTML = draw();
         const next = frame.querySelector(selector);
-        if (next && next.innerHTML !== current.innerHTML) current.innerHTML = next.innerHTML;
+        if (next) questMarkup.update(current, next.innerHTML);
       }
     }
     if (tab === "cityhall" && !pending) {
@@ -2356,7 +2351,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         const frame = document.createElement("div");
         frame.innerHTML = renderCityHall();
         const fresh = frame.querySelector("[data-story-journal]");
-        if (fresh && fresh.innerHTML !== current.innerHTML) current.innerHTML = fresh.innerHTML;
+        if (fresh) questMarkup.update(current, fresh.innerHTML);
       }
     }
     if (tab === "tavern" && !pending) refreshTavern(root);
@@ -2447,18 +2442,6 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         updateCombatTimer();
       }
     }
-    if (tab === "investigation" && !pending) {
-      // Refresh cooldowns and private target availability as the world clock
-      // advances, without rebuilding the page or requiring a manual refresh.
-      const current = root.querySelector('[data-location-service="investigation"]');
-      if (current) {
-        const next = document.createElement("div");
-        next.innerHTML = renderInvestigation();
-        const replacement = next.firstElementChild;
-        if (replacement && current.innerHTML !== replacement.innerHTML)
-          current.innerHTML = replacement.innerHTML;
-      }
-    }
     if (tab === "people") {
       refreshPeopleSearch();
     } else if (tab === "profile") {
@@ -2495,6 +2478,8 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       const moneyLabel = header.querySelector(".gold-total strong");
       if (moneyLabel) moneyLabel.textContent = money(state.player.gold);
     }
+    // Highlight newly rendered controls after their availability has updated.
+    refreshQuestGuides();
   }
 
   document.addEventListener("visibilitychange", () => {
@@ -2654,6 +2639,14 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       guildLeaveConfirmation() + gameConfirmation() + openingQuestOverlay() + (tutorialNight ? '<div class="quest-night-fade" aria-hidden="true"></div>' : "") + '<div class="gauntlet-decision-slot"></div>';
     else root.innerHTML = '<main class="startup"><div class="loader-ring"></div>' +
       '<p>Opening the city gates…</p></main>';
+    // Seed the live refresh cache before guide classes decorate the DOM.
+    // The first clock/presence update must not remount identical quest panels.
+    const prompt = root.querySelector("[data-tutorial-prompt]");
+    if (prompt) questMarkup.remember(prompt, tutorialPagePrompt(tab));
+    for (const surface of root.querySelectorAll(
+      '[data-story-journal], [data-location-service], [data-bounty-board], [data-active-bounty]')) {
+      questMarkup.remember(surface);
+    }
     refreshQuestGuides();
     restoreCharacterElement(root, priorCharacter);
     combatMarkup = null;
@@ -2754,7 +2747,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     } else if (event.target.id === "lineageChoiceForm") {
       event.preventDefault();
       const lineage = new FormData(event.target).get("lineage");
-      if (lineage) await action("choose_lineage", { lineage }, "Your lineage is now part of your story");
+      if (lineage) await action("choose_lineage", { lineage }, null);
     } else if (event.target.id === "combatAllocationForm") {
       event.preventDefault();
       const stats = Object.fromEntries(combatAttributes.map(([key]) => [key, Number(event.target.elements[key].value)]));
@@ -3310,7 +3303,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         if (!t?.room_available) break;
         requestConfirmation({
           title: "Rent a room?",
-          description: "Pay " + t.room_price + " gold to temporarily enhance Health, Stamina and Mana recovery.",
+          description: "Pay " + t.room_price + " gold to temporarily enhance stat recovery.",
           button: "Rent room", command: "rent_tavern_room",
           params: {}, success: "Room rented. Your recovery is enhanced."
         });
@@ -3524,8 +3517,12 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         action("travel", { destination }, null);
         break;
       }
-      case "gather": action("gather", { item, quantity: Number(element.dataset.qty) },
-        "Resources added to your inventory"); break;
+      case "gather": {
+        const quantity = Number(element.dataset.qty);
+        // The legacy city action charges a worker cooldown, not stamina.
+        action("gather", { item, quantity }, () => gatherFeedback({item, quantity}));
+        break;
+      }
       case "advance": advance(Number(element.dataset.minutes)); break;
       case "buy":
       case "sell": {

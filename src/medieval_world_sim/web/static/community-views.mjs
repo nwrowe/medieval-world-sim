@@ -517,7 +517,6 @@ export function createCommunityViews(ctx) {
     const previewId = ctx.getDuelPreviewTarget?.();
     const entryCost = duel ? (duel.entry_stamina ?? state.combat_stamina_cost ?? 20) : 20;
     const canPay = p.stamina >= entryCost;
-    const entryDescription = entryCost ? entryCost + " stamina to enter combat" : "";
     if (!duel && previewId) {
       const target = (state.users || []).find(u => u.id === previewId);
       if (!target || !target.can_attack)
@@ -527,7 +526,7 @@ export function createCommunityViews(ctx) {
         ["strike", "fists", "dagger"].includes(option.move));
       return heading("", "Attack · " + target.name, "") +
         combatPortraits(state, target, [], false) +
-        panel("Opening attack", entryDescription,
+        panel("Opening attack", "",
           '<div class="combat-actions">' +
           options.map(option => button(option.move === "strike" ? "Attack" : option.label,
             'data-ui="duel-engage" data-move="' + option.move + '"' +
@@ -601,7 +600,7 @@ export function createCommunityViews(ctx) {
       return heading("", "Combat · " + duel.opponent_name, "") + combatTimer(duel) +
         combatPortraits(state, selected, duel.impacts) +
         '<div class="combat-lower"><div class="combat-control-stack">' +
-        panel("Choose your move", entryDescription, '<label for="caravan-raid-target">Target</label> ' +
+        panel("Choose your move", "", '<label for="caravan-raid-target">Target</label> ' +
           '<select class="field" id="caravan-raid-target"' + disabled(pending || p.hp <= 0 || duel.turns_remaining <= 0 || duel.withdrawn || !living.length) + '>' + targetOptions + '</select>' +
           '<div class="combat-actions">' + (state.combat_moves || []).map(option =>
           button(option.label, 'data-ui="duel-swing" data-move="' + esc(option.move) + '"' +
@@ -640,7 +639,7 @@ export function createCommunityViews(ctx) {
           'or flee at any time; you do not need to respond manually.</p>' +
           button("Flee", 'data-ui="duel-flee" title="50% escape chance; a failed attempt invites a counterattack."' +
             disabled(pending), "secondary")) :
-      panel("Choose your move", entryDescription,
+      panel("Choose your move", "",
         '<div class="combat-actions">' +
         (state.combat_moves || []).map(option =>
           button(option.move === "strike" ? "Attack" : option.label,

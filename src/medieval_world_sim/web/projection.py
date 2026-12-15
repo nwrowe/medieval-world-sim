@@ -26,6 +26,11 @@ from .chronicle import _friendly_event
 from ..core.history import NOTICE_EVENTS, QUEST_EVENTS
 from .economy_projection import economy_projection
 
+def _battle_report_log(log: list[str]) -> list[str]:
+    """Omit entry-cost annotations in display only, including saved battles."""
+    return [re.sub(r" \(\d+ stamina to enter combat\)", "", line) for line in log]
+
+
 def _named_duel_log(log: list[str], names: dict[str, str]) -> list[str]:
     """Project display names, never raw account UUIDs, into combat reports.
 
@@ -43,7 +48,7 @@ def _named_duel_log(log: list[str], names: dict[str, str]) -> list[str]:
             return "Sparring Guard " + actor_id.rsplit(":", 1)[-1]
         return names.get(actor_id, "Unknown adventurer")
 
-    for line in log:
+    for line in _battle_report_log(log):
         if "[[" in line:
             shown = re.sub(r"\[\[([^\]]+)\]\]", display, line)
         else:
@@ -78,7 +83,7 @@ def last_duel_projection(w, actor_id, names):
         return None
     if result.get("pve"):
         names = {**names, result["opponent_id"]: result["opponent_name"]}
-    projected = {**result, "report_log": result["log"], "log": _named_duel_log(result["log"], names)}
+    projected = {**result, "report_log": _battle_report_log(result["log"]), "log": _named_duel_log(result["log"], names)}
     if result.get("caravan"):
         if "targets" in result:
             projected["targets"] = [{"mana": 0, "max_mana": 0, **t, "name": names.get(t["id"], t["name"])}
@@ -259,7 +264,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
             "opponent_max_mana": 0 if spec and spec.archetype != "mage" else foe.magic.max_mana,
             "round": duel.round,
             "impacts": duel_impacts(w, actor_id, foe.id, duel.round),
-            "log": _named_duel_log(duel.log, public_names), "report_log": list(duel.log),
+            "log": _named_duel_log(duel.log, public_names), "report_log": _battle_report_log(duel.log),
             "attack_started": duel.first_attack,
             "entry_stamina": w.combat.duel_entry_cost(duel) if duel_role == "attacker" else 0,
             "pending_ward": duel.pending_ward if duel_role == "attacker" else 0,
@@ -270,7 +275,7 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
     if active_duel is None:
         active_duel = w.caravans.battle_view(actor_id, public_names)
         if active_duel:
-            active_duel["report_log"] = list(active_duel["log"])
+            active_duel["report_log"] = _battle_report_log(active_duel["log"])
             active_duel["log"] = _named_duel_log(active_duel["log"], public_names)
     def visual_profile(character):
         return {"lineage": character.lineage, "appearance": appearance_for(character),

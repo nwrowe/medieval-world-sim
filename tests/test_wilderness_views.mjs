@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createWildernessViews, wildernessLocationName, wildernessServiceLinks } from "../src/medieval_world_sim/web/static/wilderness-views.mjs";
+import { createWildernessViews, wildernessLocationName, wildernessServiceLinks, gatherFeedback } from "../src/medieval_world_sim/web/static/wilderness-views.mjs";
 
 const world = {
   started:true,
@@ -18,10 +18,11 @@ const world = {
   },
 };
 const fired=[];
+let feedback;
 let renders=0;
 const ctx={
   getState:()=>world,
-  action:(name,params)=>fired.push({name,params}),
+  action:(name,params,success)=>{fired.push({name,params}); feedback = success;},
   render:()=>{renders++;},
   isBusy:()=>false,
   pretty:x=>String(x).replaceAll("_"," "),
@@ -48,6 +49,9 @@ assert.match(views.renderInvestigation(),/Survey from safety/);
 assert.match(views.renderInvestigation(),/data-wilderness="investigate"/);
 views.handleWildernessClick({dataset:{wilderness:"gather",item:"timber",quantity:"1"}});
 assert.deepEqual(fired.pop(),{name:"wilderness_gather",params:{item:"timber",quantity:1}});
+assert.equal(feedback({item:"timber",quantity:1,stamina_spent:5}),"You spent 5 stamina and collected 1 timber.");
+assert.equal(gatherFeedback({item:"timber",quantity:3,stamina_spent:15}),"You spent 15 stamina and collected 3 timber.");
+assert.equal(gatherFeedback({item:"iron_ore",quantity:2}),"You collected 2 iron ore.");
 views.handleWildernessClick({dataset:{wilderness:"investigate",siteId:"site-007",approach:"delve"}});
 assert.deepEqual(fired.pop(),{name:"investigate_site",params:{site_id:"site-007",approach:"delve"}});
 world.wilderness.sites[0].encounter={enemy:"Sentry",tier:1,available:true};

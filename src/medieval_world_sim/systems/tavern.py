@@ -66,7 +66,7 @@ class TavernSystem:
         if prior_day != period:
             used = 0
         if used >= MEAD_DAILY_LIMIT:
-            raise ActionError("You're cut off until noon Oathmere time")
+            raise ActionError("You're cut off")
         if actor.hp <= MEAD_DAMAGE:
             raise ActionError("Not healthy enough to drink mead")
         transfer_gold(self.world, actor, None, MEAD_PRICE)

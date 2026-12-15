@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createLiveMarkupTracker } from "../src/medieval_world_sim/web/static/live-transitions.mjs";
 
 const app = readFileSync(new URL("../src/medieval_world_sim/web/static/app.js", import.meta.url), "utf8");
 const start = app.indexOf("  function openingQuestOverlay()");
@@ -121,3 +122,59 @@ const appearanceClick=app.slice(app.indexOf('case "onboarding-appearance-done":'
 assert.doesNotMatch(appearanceClick,/completeIntroduction/);
 assert.match(app,/night.className = "quest-night-fade"/);
 console.log("Three-scene opening, dialogue, morning quest, and quest guidance markup passed");
+
+// The first live event after navigation must not replace the morning card.
+// Subsequent guide decoration must not be mistaken for changed quest content.
+const tracker = createLiveMarkupTracker();
+story.dialogue = null;
+story.quests = [{id:"firewood",status:"available",can_accept:true,text:"Gather four bundles."}];
+function surface(markup) {
+  let html = markup, writes = 0;
+  return {
+    get innerHTML() { return html; },
+    set innerHTML(value) { html = value; writes++; },
+    decorate(value) { html = value; },
+    get writes() { return writes; },
+  };
+}
+const morning = prompt("tavern");
+const tavern = surface(morning);
+tracker.remember(tavern, morning);
+assert.equal(tracker.update(tavern,prompt("tavern")),false);
+assert.equal(tavern.writes,0);
+tavern.decorate(morning.replace("<button ",'<button class="quest-guide" '));
+assert.equal(tracker.update(tavern,prompt("tavern")),false);
+assert.equal(tavern.writes,0);
+story.quests[0].status = "accepted";
+assert.equal(tracker.update(tavern,prompt("tavern")),true);
+assert.equal(tavern.writes,1);
+assert.equal(tavern.innerHTML,"");
+assert.equal(tracker.update(tavern,prompt("tavern")),false);
+assert.equal(tavern.writes,1);
+for (const label of ["quest journal","gathering page","another quest dialog"]) {
+  const markup = '<button>Complete</button>';
+  const panel = surface(markup);
+  tracker.remember(panel);
+  panel.decorate('<button class="quest-guide">Complete</button>');
+  assert.equal(tracker.update(panel,markup),false,label);
+  assert.equal(panel.writes,0,label);
+  assert.equal(tracker.update(panel,'<button disabled>Complete</button>'),true,label);
+  assert.equal(panel.writes,1,label);
+}
+assert.match(app,/questMarkup\.remember\(prompt, tutorialPagePrompt\(tab\)\)/);
+assert.match(app,/questMarkup\.update\(prompt, tutorialPagePrompt\(tab\)\)/);
+assert.match(app,/questMarkup\.update\(current, fresh\.innerHTML\)/);
+const styles = readFileSync(new URL("../src/medieval_world_sim/web/static/styles.css",import.meta.url),"utf8");
+assert.doesNotMatch(styles,/quest-morning-in/);
+assert.match(styles,/quest-dawn-in/);
+const account = app.slice(app.indexOf("  async function accountSubmit("),app.indexOf("  function newCharacterPage()"));
+assert.match(account,/authMessage = error.message/);
+assert.doesNotMatch(account,/notify\(error.message/);
+assert.match(app,/action\("choose_lineage", \{ lineage \}, null\)/);
+const levelSource = app.slice(app.indexOf("  function levelUpOverlay()"),app.indexOf("  function chatReadKey("));
+const level = new Function("levelCelebration","state","button", levelSource+"\nreturn levelUpOverlay();");
+const celebration = level({from:1,to:2,hp:4,strength:2,defense:1,mana:2},state,label=>label);
+assert.match(celebration,/LEVEL 2!/);
+assert.match(celebration,/\+4 Health Capacity/);
+assert.doesNotMatch(celebration,/\+1 level/i);
+console.log("Quest live refresh and notification polish passed");

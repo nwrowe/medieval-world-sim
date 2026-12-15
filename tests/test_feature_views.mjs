@@ -242,6 +242,7 @@ assert.doesNotMatch(paidHtml,/data-ui="duel-swing" data-move="strike" disabled/)
 assert.doesNotMatch(paidHtml,/data-ui="duel-guard" disabled/);
 const unpaidHtml=createCommunityViews({...helpers,getState:()=>({...paidState,duel:{...paidState.duel,entry_stamina:20}}),getPending:()=>false}).renderDuel();
 assert.match(unpaidHtml,/data-ui="duel-swing" data-move="strike" disabled/);
+assert.doesNotMatch(unpaidHtml,/stamina to enter combat/);
 
 state = { ...state, duel: { caravan:true, role:"attacker", opponent_name:"Merchant caravan",
   turns_remaining:9, targets:[{id:"guard-1",name:"Guard 1",hp:12,max_hp:18},
@@ -472,7 +473,8 @@ assert.match(city.renderMerits(), /data-category="Training">Training<\/span>/);
 state = {...state, tavern:{...state.tavern, room_cooldown_remaining:1430, room_boost_remaining:20, room_available:false}};
 assert.match(city.renderTavern(), /data-tavern-status="room">Another room in/);
 state = {...state,tavern:{...state.tavern,mead_available:false,mead_remaining:0}};
-assert.match(city.renderTavern(), /Cut off until noon/);
+assert.match(city.renderTavern(), /Cut off/);
+assert.doesNotMatch(city.renderTavern(), /until noon/i);
 state = {...state,tavern:{...state.tavern,mead_available:true,mead_remaining:6}};
 assert.doesNotMatch(city.renderJob(), /Available Work|Complete contract/);
 state = {...state, arena: {...state.arena, attributes: ["speed"], horses:[
@@ -760,7 +762,8 @@ assert.doesNotMatch(endingPage,/Accept quest|Complete quest/);
 state.player.story.dialogue = {node:"unopened"};
 assert.equal(city.renderTavern(),"");
 state.player.story.dialogue.node = "greeting";
-assert.match(city.renderTavern(),/Temporarily enhance Health, Stamina and Mana recovery/);
+assert.match(city.renderTavern(),/Temporarily enhance stat recovery/);
+assert.doesNotMatch(city.renderTavern(),/until noon/i);
 state.player.quest_items = {stolen_coin_pouch:1};
 const inventoryWithPouch = character.renderInventory();
 assert.match(inventoryWithPouch,/Quest items/);

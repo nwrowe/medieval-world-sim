@@ -6,7 +6,7 @@ from medieval_world_sim.core.engine import WorldEngine
 from medieval_world_sim.core.entities import Actor
 from medieval_world_sim.errors import ActionError
 from medieval_world_sim.systems.merits import net_worth_estimate
-from medieval_world_sim.web.projection import _named_duel_log
+from medieval_world_sim.web.projection import _named_duel_log, _battle_report_log, activity_projection, last_duel_projection
 
 
 class CombatVariabilityTests(unittest.TestCase):
@@ -28,6 +28,26 @@ class CombatVariabilityTests(unittest.TestCase):
         self.assertIn("Tadersalad (Fists) missed Lucille", log)
         self.assertIn("Lucille (Fists) critically hit Tadersalad", log)
         self.assertTrue(w.state.duels["hero"].first_attack)
+
+    def test_combat_entry_stamina_is_charged_but_not_displayed(self):
+        w = self.world()
+        names = {"hero": "Alice", "rival": "Bob"}
+        w.start_duel("hero", "rival")
+        result = w.duel_turn("hero", "fists", "")
+        self.assertEqual(result["stamina_spent"], 20)
+        original = list(w.state.duels["hero"].log)
+        self.assertIn("20 stamina to enter combat", original[0])
+        _, active, _ = activity_projection(w, "hero", "Alice", {}, names, {}, True)
+        for log in (active["log"], active["report_log"]):
+            self.assertNotIn("stamina to enter combat", log[0])
+            self.assertIn("Round 1:", log[0])
+        # A display-only transformation preserves the authoritative saved log.
+        self.assertEqual(w.state.duels["hero"].log, original)
+        w.state.last_duels["hero"] = {"opponent_id": "rival", "rounds": 1, "log": original}
+        last = last_duel_projection(w, "hero", names)
+        self.assertEqual(last["report_log"], _battle_report_log(original))
+        self.assertNotIn("stamina to enter combat", last["log"][0])
+        self.assertEqual(w.state.last_duels["hero"]["log"], original)
 
     def test_variance_and_replay_rolls(self):
         w = self.world()
