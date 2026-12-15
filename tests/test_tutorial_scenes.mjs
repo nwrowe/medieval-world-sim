@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createLiveMarkupTracker } from "../src/medieval_world_sim/web/static/live-transitions.mjs";
+import { createLiveMarkupTracker, createDisclosureMemory } from "../src/medieval_world_sim/web/static/live-transitions.mjs";
 
 const app = readFileSync(new URL("../src/medieval_world_sim/web/static/app.js", import.meta.url), "utf8");
 const start = app.indexOf("  function openingQuestOverlay()");
@@ -164,6 +164,30 @@ for (const label of ["quest journal","gathering page","another quest dialog"]) {
 assert.match(app,/questMarkup\.remember\(prompt, tutorialPagePrompt\(tab\)\)/);
 assert.match(app,/questMarkup\.update\(prompt, tutorialPagePrompt\(tab\)\)/);
 assert.match(app,/questMarkup\.update\(current, fresh\.innerHTML\)/);
+// Native disclosure state does not change the raw markup baseline, and
+// expanded rows survive genuinely changed content or a full page render.
+const memory = createDisclosureMemory("details", "data-key");
+const disclosure = (key, open=false) => ({open,getAttribute:()=>key});
+const oldArc = disclosure("actor1:active:arc",true);
+const oldChapter = disclosure("actor1:active:chapter1",true);
+memory.remember({querySelectorAll:()=>[oldArc,oldChapter]});
+const newArc = disclosure("actor1:active:arc");
+const newChapter = disclosure("actor1:active:chapter1");
+const newChapter2 = disclosure("actor1:active:chapter2");
+const archivedArc = disclosure("actor1:complete:arc");
+const otherActor = disclosure("actor2:active:arc");
+const nodes = {querySelectorAll:()=>[newArc,newChapter,newChapter2,archivedArc,otherActor]};
+memory.restore(nodes);
+assert.deepEqual([newArc,newChapter,newChapter2,archivedArc,otherActor].map(x=>x.open),[true,true,false,false,false]);
+newChapter.open=false;
+memory.remember(nodes);
+const rebuilt = disclosure("actor1:active:chapter1",true);
+memory.restore({querySelectorAll:()=>[rebuilt]});
+assert.equal(rebuilt.open,false);
+assert.match(app,/storyJournalExpansion\.remember\(current\)/);
+assert.match(app,/storyJournalExpansion\.restore\(current\)/);
+assert.match(app,/storyJournalExpansion\.remember\(root\)/);
+assert.match(app,/storyJournalExpansion\.restore\(root\)/);
 const styles = readFileSync(new URL("../src/medieval_world_sim/web/static/styles.css",import.meta.url),"utf8");
 assert.doesNotMatch(styles,/quest-morning-in/);
 assert.match(styles,/quest-dawn-in/);

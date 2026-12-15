@@ -12,7 +12,7 @@ import { createEconomyActions } from "/economy-actions.mjs";
 import { groupChronicle } from "/chronicle-views.mjs";
 import { createDefensiveHitPlayback } from "/defensive-hits.mjs";
 import { caravanNoticeTitle, unreadCaravanNotices, caravanChronicleEvents, caravanNoticeKey } from "/caravan-notices.mjs";
-import { travelJustArrived, activeCourseEnded, createLiveMarkupTracker } from "/live-transitions.mjs";
+import { travelJustArrived, activeCourseEnded, createLiveMarkupTracker, createDisclosureMemory } from "/live-transitions.mjs";
 import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
 
 /* Oathmere — dependency-free responsive game client.
@@ -24,6 +24,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
 
   const root = document.getElementById("app");
   const questMarkup = createLiveMarkupTracker();
+  const storyJournalExpansion = createDisclosureMemory("details[data-story-journal-key]", "data-story-journal-key");
   const globeIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" ' +
     'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" ' +
     'stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/>' +
@@ -2351,7 +2352,10 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
         const frame = document.createElement("div");
         frame.innerHTML = renderCityHall();
         const fresh = frame.querySelector("[data-story-journal]");
-        if (fresh) questMarkup.update(current, fresh.innerHTML);
+        if (fresh) {
+          storyJournalExpansion.remember(current);
+          if (questMarkup.update(current, fresh.innerHTML)) storyJournalExpansion.restore(current);
+        }
       }
     }
     if (tab === "tavern" && !pending) refreshTavern(root);
@@ -2620,6 +2624,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     const priorCharacter = [...root.querySelectorAll("oathmere-character")];
     // Preserve native <details> expansion before a full shell replacement.
     rememberChronicleExpansion(root);
+    storyJournalExpansion.remember(root);
     const previous = root.querySelector(".terrain-map-scroll");
     const oldScroll = previous ? [previous.scrollLeft, previous.scrollTop] : null;
     if (!authNeeded || offline) priorAuthMarkup = null;
@@ -2647,6 +2652,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       '[data-story-journal], [data-location-service], [data-bounty-board], [data-active-bounty]')) {
       questMarkup.remember(surface);
     }
+    storyJournalExpansion.restore(root);
     refreshQuestGuides();
     restoreCharacterElement(root, priorCharacter);
     combatMarkup = null;

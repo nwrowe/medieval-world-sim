@@ -238,6 +238,11 @@ class TutorialV4Tests(unittest.TestCase):
                             self.assertEqual(story()["current"]["interaction"]["response"], copy["letter"]["interaction"]["response"])
                         self.assertFalse(game.snapshot()["world_map"]["towns"])
                         quest("complete", "letter")
+                        by_id = {entry["id"]: entry["chapter"] for entry in story()["journal"]}
+                        self.assertEqual(by_id["shelter"], 1)
+                        self.assertEqual(by_id["firewood"], 2)
+                        self.assertEqual(by_id["training"], 4)
+                        self.assertEqual(by_id["letter"], 4)
                         self.assertEqual(story()["current"]["id"], "road")
                         self.assertIn("crownreach", [t["id"] for t in game.snapshot()["world_map"]["towns"]])
                         quest("accept", "road")

@@ -113,5 +113,5 @@ class TutorialTextTests(TestCase):
                 view = game.snapshot()
                 self.assertEqual(view["player"]["story"]["current"]["id"], "firewood")
                 self.assertEqual(view["player"]["story"]["journal"][0],
-                                 {"id": "shelter", "title": "The New Arrival", "conclusion": "You feel welcome."})
+                                 {"id": "shelter", "chapter": 1, "title": "The New Arrival", "conclusion": "You feel welcome."})
                 self.assertEqual(GameSession(path).snapshot()["player"]["story"], view["player"]["story"])

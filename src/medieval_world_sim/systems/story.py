@@ -104,8 +104,9 @@ class StorySystem:
                                    for o in current.objectives],
                     "ready": all(story["progress"][o.key] >= o.target for o in current.objectives),
                 },
-                "journal": [{"title": ch.title, "conclusion": ch.conclusion,
-                             "lore_title": ch.lore_title, "lore": ch.lore} for ch in chapters[:index]]}
+                "journal": [{"id": ch.id, "chapter": number, "title": ch.title, "conclusion": ch.conclusion,
+                             "lore_title": ch.lore_title, "lore": ch.lore}
+                            for number, ch in enumerate(chapters[:index], 1)]}
 
     def assert_valid(self):
         for actor_id, story in self.world.state.stories.items():

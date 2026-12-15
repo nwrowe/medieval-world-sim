@@ -639,6 +639,42 @@ export function createCityViews(ctx) {
       'There are no voyages, fishing actions, or trades available yet.</p>' +
       '</section>';
   }
+  // A journal entry is an arc, not a flat list of every quest the player
+  // has ever completed. Group parallel quests by their authoritative chapter.
+  function renderStoryJournal(story, hideTitle = false) {
+    if (!story || (story.status !== "complete" && !(story.journal || []).length)) return "";
+    const archived = story.status === "complete";
+    const title = hideTitle && !archived ? "Current story" : (story.title || "The Fallen Star");
+    const scope = JSON.stringify([ctx.getState().actor_id || "local", story.version || "legacy",
+      archived ? "complete" : "active"]);
+    const disclosure = (key, kind, label, body) =>
+      '<details class="story-journal-' + kind + '" data-story-journal-key="' + esc(scope + ":" + key) +
+      '"><summary>' + label + '</summary><div class="story-journal-content">' + body + '</div></details>';
+    const chapters = new Map();
+    (story.journal || []).forEach((quest, index) => {
+      const chapter = quest.chapter || index + 1;
+      if (!chapters.has(chapter)) chapters.set(chapter, []);
+      chapters.get(chapter).push(quest);
+    });
+    const chapterRows = [...chapters].sort(([a], [b]) => a - b).map(([number, quests]) => {
+      const label = "Chapter " + number + " · " + (quests.length === 1 ? quests[0].title : quests.length + " quests");
+      const body = quests.map(quest =>
+        '<div class="story-journal-quest">' + (quests.length > 1 ? '<strong>' + esc(quest.title) + '</strong>' : "") +
+        '<p>' + esc(quest.conclusion) + '</p>' +
+        (quest.lore_title ? '<div class="small"><strong>Lore discovered · ' + esc(quest.lore_title) +
+          '</strong><p>' + esc(quest.lore) + '</p></div>' : "") + '</div>').join("");
+      return disclosure("chapter:" + number, "chapter", esc(label), body);
+    }).join("");
+    const ending = archived && (story.ending || {
+      title:"An Oath of Your Own", text:"Your journey is yours to choose. Every legacy begins with an oath."
+    });
+    const endingContent = ending ? '<div class="story-journal-ending">' +
+      (!(story.journal || []).some(q => q.title === ending.title) ? '<strong>' + esc(ending.title) + '</strong>' : "") +
+      '<p>' + esc(ending.text) + '</p></div>' : "";
+    const summary = '<span class="story-journal-title">' + esc(title) + '</span><small>' +
+      (archived ? "Story complete · " + story.total + (story.total === 1 ? " chapter" : " chapters") : "In progress") + '</small>';
+    return panel("Story journal", "", disclosure("arc", "arc", summary, chapterRows + endingContent));
+  }
   function renderCityHall() {
     const state = ctx.getState();
     const story = state.player.story;
@@ -665,20 +701,18 @@ export function createCityViews(ctx) {
             '<div class="quest-dialogue-options">' + button("Complete quest", 'data-ui="quest-complete" data-quest="' + esc(q.id) + '"' +
               disabled(!q.ready || isBusy()), "gold") + '</div>') + '</section>';
       }).join('');
+      const hideTitle = ["fallen_star_v4", "fallen_star_v5", "fallen_star_v6", "fallen_star_v7"].includes(story.version) && story.chapter < 4;
       return heading("", "Quests", "") + '<div class="stack" data-story-journal>' +
-        '<div class="section-kicker">' + (["fallen_star_v4", "fallen_star_v5", "fallen_star_v6", "fallen_star_v7"].includes(story.version) && story.chapter < 4 ? "" : esc(story.title || "The Fallen Star") + " · ") + (story.status === "complete" ? "Complete" : "Chapter " + story.chapter + " of " + story.total) + '</div>' +
-        (cards || '<section class="story-panel"><h3>' + esc(story.ending?.title || "An Oath of Your Own") + '</h3><p>' + esc(story.ending?.text || "Your journey is yours to choose. Every legacy begins with an oath.") + '</p></section>') +
-        ((story.journal || []).length ? panel("Story journal", "", story.journal.map(q =>
-          '<div class="mini-card"><strong>' + esc(q.title) + '</strong><p>' + esc(q.conclusion) + '</p></div>').join('')) : '') + '</div>';
+        (story.status === "complete" ? "" :
+          '<div class="section-kicker">' + (hideTitle ? "" : esc(story.title || "The Fallen Star") + " · ") +
+          "Chapter " + story.chapter + " of " + story.total + '</div>' + cards) +
+        renderStoryJournal(story, hideTitle) + '</div>';
     }
     if (!story || story.status === "available") {
       content = '<section class="story-panel"><div class="section-kicker">The Fallen Star</div><h3>Every legacy begins with an oath</h3>' +
         '<p>Discover how the fallen star shaped Oathmere. This optional introductory story follows your own actions.</p>' +
         button("Begin story", 'data-ui="story-begin"' + disabled(isBusy()), "gold") + '</section>';
-    } else if (story.status === "complete") {
-      content = '<section class="story-panel"><div class="section-kicker">Story complete · ' + story.completed + '/' + story.total + '</div>' +
-        '<h3>An oath of your own</h3><p>Your journey is yours to choose. Every legacy begins with an oath.</p></section>';
-    } else {
+    } else if (story.status !== "complete") {
       const ch = story.current;
       content = '<section class="story-panel"><div class="section-kicker">The Fallen Star · Chapter ' + (story.completed + 1) + ' of ' + story.total + '</div>' +
         '<h3>' + esc(ch.title) + '</h3><p>' + esc(ch.text) + '</p>' +
@@ -693,12 +727,8 @@ export function createCityViews(ctx) {
         button(ch.ready ? ch.button : "Complete objectives to continue", 'data-ui="story-advance" data-chapter="' +
           esc(ch.id) + '"' + disabled(!ch.ready || isBusy()), "gold") + '</section>';
     }
-    const journal = story?.journal || [];
     return heading("", "Quests", "") + '<div class="stack" data-story-journal>' + content +
-      (journal.length ? panel("Story journal", "", journal.map(ch => '<div class="mini-card"><strong>' + esc(ch.title) +
-        '</strong><p class="small">' + esc(ch.conclusion) + '</p></div>').join('')) +
-      panel("Lore discovered", "", journal.map(ch => '<div class="mini-card"><strong>' + esc(ch.lore_title) +
-        '</strong><p>' + esc(ch.lore) + '</p></div>').join('')) : '') + '</div>';
+      renderStoryJournal(story) + '</div>';
   }
   function renderJob() {
     const state = ctx.getState();

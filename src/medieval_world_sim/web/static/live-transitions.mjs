@@ -30,3 +30,25 @@ export function createLiveMarkupTracker() {
     },
   };
 }
+
+// Expansion is local presentation state. Keep it outside the raw-render
+// baseline, so opening a journal does not cause a live refresh to remount it.
+export function createDisclosureMemory(selector, attribute) {
+  const open = new Set();
+  return {
+    remember(container) {
+      for (const node of container.querySelectorAll(selector)) {
+        const key = node.getAttribute(attribute);
+        if (!key) continue;
+        if (node.open) open.add(key);
+        else open.delete(key);
+      }
+    },
+    restore(container) {
+      for (const node of container.querySelectorAll(selector)) {
+        const expanded = open.has(node.getAttribute(attribute));
+        if (node.open !== expanded) node.open = expanded;
+      }
+    }
+  };
+}

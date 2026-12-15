@@ -1925,3 +1925,19 @@ button.combat-name-link {background:none;border:none;padding:0;font:inherit;font
 @keyframes quest-dawn-in {from {opacity:1} to {opacity:0}}
 @keyframes quest-night-out {from {opacity:0} to {opacity:1}}
 @media(prefers-reduced-motion:reduce) {.quest-night-fade,.quest-dawn-fade {animation:none} .quest-dawn-fade {display:none}}
+
+/* Completed stories are archived as nested, keyboard-accessible disclosures. */
+.story-journal-arc {border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.story-journal-arc > summary,.story-journal-chapter > summary {cursor:pointer;padding:12px 14px;font-weight:600;color:var(--ink)}
+.story-journal-arc > summary::marker,.story-journal-chapter > summary::marker {color:var(--muted)}
+.story-journal-arc > summary:hover,.story-journal-chapter > summary:hover {background:var(--parchment)}
+.story-journal-arc > summary:focus-visible,.story-journal-chapter > summary:focus-visible {outline:2px solid var(--gold-dark);outline-offset:-3px}
+.story-journal-title {font-family:Georgia,"Times New Roman",serif;font-size:17px}
+.story-journal-arc > summary small {display:block;margin:5px 0 0 17px;color:var(--muted);font-size:12px;font-weight:400}
+.story-journal-content {padding:0 14px 12px}
+.story-journal-chapter {border-top:1px solid var(--line)}
+.story-journal-chapter > summary {font-size:13px;padding:11px 5px}
+.story-journal-chapter > .story-journal-content {padding:2px 8px 10px 18px;font-size:13px;line-height:1.55}
+.story-journal-quest + .story-journal-quest {border-top:1px solid var(--line);padding-top:11px;margin-top:11px}
+.story-journal-quest p,.story-journal-ending p {margin:5px 0 0}
+.story-journal-ending {border-top:1px solid var(--line);padding:12px 8px 2px;font-size:13px;line-height:1.55;color:var(--muted)}

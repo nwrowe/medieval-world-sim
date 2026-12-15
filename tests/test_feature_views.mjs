@@ -754,6 +754,35 @@ state.player.story = {version:"fallen_star_v6",status:"complete",chapter:8,total
 assert.match(city.renderCityHall(),/A new ending/);
 assert.match(city.renderCityHall(),/Your tale continues/);
 
+// Completed arcs belong only in the journal. Parallel quests share a
+// chapter disclosure; their conclusions and the finale remain readable.
+state.player.story = {version:"fallen_star_v7",status:"complete",chapter:8,total:7,
+  title:"The Fallen Star",quests:[],ending:{title:"Origins of Oathmere",text:"Your tale continues."},
+  journal:[
+    {id:"shelter",chapter:1,title:"A Stranger at Dusk",conclusion:"Elin offered a room."},
+    {id:"training",chapter:4,title:"Steel and Resolve",conclusion:"You trained."},
+    {id:"letter",chapter:4,title:"The Waykeeper's Guidance",conclusion:"Mara marked the route."},
+    {id:"oath",chapter:7,title:"Origins of Oathmere",conclusion:"You learned the history."}
+  ]};
+const archivePage = city.renderCityHall();
+assert.match(archivePage,/Story journal/);
+assert.match(archivePage,/<details class="story-journal-arc"[^>]*><summary><span class="story-journal-title">The Fallen Star/);
+assert.match(archivePage,/Story complete · 7 chapters/);
+assert.equal((archivePage.match(/<details class="story-journal-chapter"/g)||[]).length,3);
+assert.match(archivePage,/Chapter 4 · 2 quests/);
+assert.match(archivePage,/Steel and Resolve/);
+assert.match(archivePage,/Mara marked the route/);
+assert.match(archivePage,/Your tale continues/);
+assert.doesNotMatch(archivePage,/<details[^>]* open[ >]|class="story-panel"|data-ui="quest-(complete|accept)"/);
+state.player.story = {...state.player.story,status:"active",chapter:2,journal:state.player.story.journal.slice(0,1),
+  quests:[{id:"firewood",title:"An Honest Day's Work",text:"Bring timber.",status:"available",can_accept:true,objectives:[]}]};
+const activeJournal = city.renderCityHall();
+assert.match(activeJournal,/Chapter 2 of 7/);
+assert.match(activeJournal,/Current story/);
+assert.match(activeJournal,/A Stranger at Dusk/);
+assert.doesNotMatch(activeJournal,/The Fallen Star|Origins of Oathmere/);
+assert.ok(activeJournal.indexOf('data-ui="quest-accept"') < activeJournal.indexOf("Story journal"));
+
 state.player.story = {version:"fallen_star_v7",status:"active",chapter:7,total:7,
  quests:[{id:"oath",title:"Origins of Oathmere",text:"The survivors rebuilt.",status:"available",continue_only:true,can_accept:true,objectives:[]}],journal:[]};
 const endingPage = city.renderCityHall();

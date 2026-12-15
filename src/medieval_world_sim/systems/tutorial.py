@@ -319,8 +319,10 @@ class Tutorial:
                                 (["magic", "guilds"] if index < 5 else []),
                 **({"ending": {"title": quests["oath"].title, "text": writing(version)["quests"]["oath"]["ending"]}}
                    if version in CURRENT_RULE_VERSIONS and not current else {}),
-                "journal": [{"id": q.id, "title": q.title, "conclusion": q.conclusion}
-                            for q in quests.values() if story["quests"][q.id]["status"] == "completed"]}
+                "journal": [{"id": q.id, "chapter": number, "title": q.title,
+                             "conclusion": q.conclusion}
+                            for number, stage in enumerate(stages, 1) for q in stage
+                            if story["quests"][q.id]["status"] == "completed"]}
 
     def assert_valid(self, story):
         version = story["version"]
