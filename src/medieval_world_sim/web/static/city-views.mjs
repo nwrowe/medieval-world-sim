@@ -674,32 +674,35 @@ export function createCityViews(ctx) {
   function renderDailyMissions() {
     const state = ctx.getState(), m = state.player.daily_missions;
     if (!m || m.status === "locked") return "";
-    const reset = '<p class="small">New missions at midnight (Oathmere time). Claim rewards before the reset.</p>';
-    if (m.status === "available") {
-      const offers = m.offers.map(offer =>
-        '<div class="mini-card"><strong>' + esc(offer.title) + '</strong><p>' + esc(offer.description) + '</p>' +
-        '<p class="small">Reward: ' + money(offer.gold) + '</p>' +
-        (!offer.available ? '<p class="small">' + esc(offer.unavailable_reason) + '</p>' : '') +
-        button("Accept mission", 'data-ui="daily-mission-accept" data-mission="' + esc(offer.id) +
-          '" data-day="' + m.day + '"' + disabled(isBusy() || !offer.available), "gold") + '</div>').join("");
-      return panel("Daily missions", "Choose one mission each day.", '<div class="card-grid">' + offers + '</div>' + reset);
-    }
-    const mission = m.mission;
-    const claimed = m.status === "claimed", ready = m.status === "ready";
-    return panel("Daily missions", "", '<div class="mini-card"><strong>' + esc(mission.title) +
-      '</strong><p>' + esc(mission.description) + '</p>' +
-      '<div class="quest-objectives"><div class="quest-objective"><div><strong>' +
-      (ready || claimed ? "✓ Objective completed" : "Progress") + '</strong><small>' + m.progress +
-      '/' + mission.target + '</small></div></div></div>' +
-      '<p class="small">' + (claimed ? "Earned: " : "Reward: ") + money(mission.gold) + '</p>' +
-      (claimed ? '<p>Completed. Return tomorrow for a new mission.</p>' :
-        ready ? button("Claim reward", 'data-ui="daily-mission-claim" data-day="' + m.day + '"' +
-          disabled(isBusy()), "gold") : (mission.id === "arena" ?
-          button("Arena", 'data-tab="track"', "secondary") :
+    const missions = m.missions || [];
+    const capacity = m.capacity || 3;
+    const cards = missions.map(mission => {
+      const available = mission.status === "available", ready = mission.status === "ready";
+      const action = available ?
+        button("Accept mission", 'data-ui="daily-mission-accept" data-mission="' + esc(mission.id) +
+          '" data-day="' + mission.day + '"' + disabled(isBusy() || !mission.available), "gold") :
+        ready ? button("Claim reward", 'data-ui="daily-mission-claim" data-day="' + mission.day + '"' +
+          disabled(isBusy()), "gold") : mission.id === "arena" ?
+          button("Arena", 'data-tab="track"', "secondary") : mission.id === "supplies" ?
+          button("World Map", 'data-tab="world"', "secondary") :
           state.bounties?.active || state.world_map?.in_wilderness || state.player.destination ?
           button("World Map", 'data-tab="world"', "secondary") :
-          button("Bounty Board", 'data-tab="bounties"', "secondary"))) +
-      '</div>' + reset);
+          button("Bounty Board", 'data-tab="bounties"', "secondary");
+      return '<div class="mini-card"><strong>' + esc(mission.title) + '</strong><p>' +
+        esc(mission.description) + '</p>' +
+        (!available ? '<div class="quest-objectives"><div class="quest-objective"><div><strong>' +
+          (ready ? "✓ Objective completed" : "Progress") + '</strong><small>' + mission.progress +
+          '/' + mission.target + '</small></div></div></div>' : '') +
+        '<p class="small">Reward: ' + money(mission.gold) + '</p>' +
+        (available && !mission.available ? '<p class="small">' + esc(mission.unavailable_reason) + '</p>' : '') +
+        action + '</div>';
+    }).join("");
+    const note = missions.length === capacity ?
+      "Your mission queue is full. Claim a reward to make room for a future assignment." :
+      "One new mission at midnight (Oathmere time). Missions do not expire.";
+    return panel("Daily missions (" + missions.length + "/" + capacity + ")", "",
+      (cards ? '<div class="card-grid">' + cards + '</div>' : '<p>No outstanding missions.</p>') +
+      '<p class="small">' + note + '</p>');
   }
   function renderCityHall() {
     const state = ctx.getState();

@@ -22,6 +22,7 @@ from realm_fixtures import CapitalStartFixture
 class DailyMissionTests(TestCase):
     def setUp(self):
         self.w = WorldEngine([Actor("hero", "human"), Actor("peer", "human")], modern_combat=True)
+        self.w.daily_missions.legacy_rules = True
         for actor_id in ("hero", "peer"):
             self.w.choose_lineage(actor_id, "human")
 
@@ -166,17 +167,177 @@ class DailyMissionCheckpointTests(CapitalStartFixture, TestCase):
                 b = game.register("bobby", "secure test password", "Bob", lineage="human")
                 for actor in (a, b):
                     game.action(actor, "allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
-                game.action(a, "accept_daily_mission", {"mission_id": "patrol", "day": 0}, "mission")
+                game.action(a, "accept_daily_mission", {"mission_id": "frontier", "day": 0}, "mission")
                 prior = game.snapshot(a)["player"]["daily_missions"]
-                self.assertEqual(prior["status"], "active")
-                self.assertEqual(game.snapshot(b)["player"]["daily_missions"]["status"], "available")
+                self.assertEqual(prior["missions"][0]["status"], "active")
+                self.assertEqual(game.snapshot(b)["player"]["daily_missions"]["missions"][0]["status"], "available")
                 game.create_checkpoint()
             finally:
                 game.close()
             game = MultiplayerGame(path, require_invites=False, dev_fast_forward=True)
             try:
                 self.assertEqual(game.snapshot(a)["player"]["daily_missions"], prior)
-                self.assertEqual(game.world.state.daily_missions[a]["escrow"], 30)
+                self.assertEqual(game.world.state.daily_missions[a]["entries"][0]["escrow"], 30)
+                game.world.assert_invariants()
+            finally:
+                game.close()
+
+
+class DailyMissionQueueTests(TestCase):
+    def setUp(self):
+        self.w = WorldEngine([Actor("hero", "human"), Actor("peer", "human")], modern_combat=True)
+        for actor_id in ("hero", "peer"):
+            self.w.choose_lineage(actor_id, "human")
+
+    def cards(self, actor="hero"):
+        return self.w.daily_missions.view(actor)["missions"]
+
+    def midnight(self, day):
+        # Advance via the real nightly mission scheduler.
+        self.w.advance(day * 1440 - self.w.minute)
+
+    def test_backlog_capacity_and_no_same_day_refill(self):
+        w = self.w
+        self.assertEqual([(m["day"], m["id"]) for m in self.cards()], [(0, "frontier")])
+        self.midnight(1)
+        self.midnight(2)
+        self.assertEqual([m["day"] for m in self.cards()], [0, 1, 2])
+        self.midnight(3)
+        self.midnight(4)
+        self.assertEqual([m["day"] for m in self.cards()], [0, 1, 2])
+        w.accept_daily_mission("hero", "frontier", 0)
+        w._emit("gauntlet_bout_won", "hero", 1, 0)
+        w._emit("gauntlet_bout_won", "hero", 2, 0)
+        self.assertEqual(self.cards()[0]["status"], "ready")
+        w.claim_daily_mission("hero", 0)
+        self.assertEqual([m["day"] for m in self.cards()], [1, 2])
+        self.midnight(5)
+        self.assertEqual([m["day"] for m in self.cards()], [1, 2, 5])
+        self.assertEqual([m["day"] for m in self.cards("peer")], [0, 1, 2])
+        self.assertEqual(self.cards()[-1]["id"], "frontier")
+        w.assert_invariants()
+
+    def test_all_three_concurrent_missions_and_escrow(self):
+        w = self.w
+        self.midnight(2)
+        actor = w.actors["hero"]
+        for entry in self.cards():
+            w.accept_daily_mission("hero", entry["id"], entry["day"])
+        with self.assertRaises(ActionError):
+            w.accept_daily_mission("hero", "supplies", 1)
+        with self.assertRaises(ActionError):
+            w.claim_daily_mission("hero", 1)
+        self.assertIn(("escrow", "daily-mission:" + actor.city, "hero", "gold", "gold", 90),
+                      current_rows(w))
+        self.midnight(3)
+        self.assertIn(("escrow", "daily-mission:" + actor.city, "hero", "gold", "gold", 90),
+                      current_rows(w))
+        w._emit("wilderness_gathered", "peer", 12, 12, "timber", 3, 5, 0)
+        w._emit("wilderness_gathered", "hero", 12, 12, "timber", 3, 5, 0)
+        self.assertEqual(self.cards()[1]["progress"], 3)
+        result = w.start_gauntlet("hero")
+        for stage in range(1, 4):
+            w.actors[result["opponent_id"]].hp = 1
+            with patch.object(w.combat, "_duel_rolls", return_value=(99, 99, 100)):
+                w.duel_turn("hero", "fists", "")
+            if stage < 3:
+                result = w.continue_gauntlet("hero")
+        w.claim_gauntlet("hero")
+        self.assertEqual([m["status"] for m in self.cards()], ["ready", "active", "ready"])
+        w._emit("wilderness_gathered", "hero", 12, 12, "iron_ore", 3, 5, 0)
+        self.assertEqual(self.cards()[1]["progress"], 4)
+        before_claims = w.actors["hero"].gold
+        for day in (2, 0, 1):
+            w.claim_daily_mission("hero", day)
+        self.assertEqual(w.actors["hero"].gold, before_claims + 90)
+        self.assertEqual(self.cards(), [])
+        self.assertEqual(len(self.cards("peer")), 3)
+        with self.assertRaises(ActionError):
+            w.claim_daily_mission("hero", 0)
+        w.assert_invariants()
+
+    def test_gather_mission_credits_real_harvest_only_after_acceptance(self):
+        w = self.w
+        self.midnight(1)
+        actor = w.actors["hero"]
+        villages = {(site.x, site.y) for site in w.geography.sites if site.kind == "village"}
+        tile, item = next((tile, item) for tile in w.geography.tiles
+                          if (tile.x, tile.y) not in villages
+                          for item in tile.resources if w.wilderness._available(tile, item) >= 4)
+        actor.wilderness_hex = (tile.x, tile.y)
+        reveal(w, actor, actor.wilderness_hex)
+        w.wilderness_gather("hero", item, 1)
+        self.assertEqual(self.cards()[1]["progress"], 0)
+        w.accept_daily_mission("hero", "supplies", 1)
+        for _ in range(3):
+            w.wilderness_gather("hero", item, 1)
+        self.assertEqual(self.cards()[1]["progress"], 3)
+        w.assert_invariants()
+
+    def test_frontier_counts_melee_or_magic_bounty_victories(self):
+        w = self.w
+        actor = w.actors["hero"]
+        spell = next(n for n in NODES.values() if n.school == "elemental" and n.tier == 1)
+        actor.magic.unlocked.add(spell.id)
+        actor.magic.school_xp[spell.school] = PRACTICE_XP_CEILING[spell.tier]
+        grow_mana_capacity(actor)
+        offers = w.encounters.view("hero")["offers"]
+        w.accept_daily_mission("hero", "frontier", 0)
+        DailyMissionTests.win(self, offers[0])
+        self.assertEqual(self.cards()[0]["progress"], 1)
+        DailyMissionTests.win(self, offers[1], spell.id)
+        self.assertEqual(self.cards()[0]["status"], "ready")
+        w.assert_invariants()
+
+    def test_legacy_migration_retains_old_progress_and_reward(self):
+        w = self.w
+        w.state.daily_missions.clear()
+        w.daily_missions.legacy_rules = True
+        w.accept_daily_mission("hero", "patrol", 0)
+        w._emit("encounter_finished", "hero", "example", "Enemy", "won", 0)
+        gold = w.total_gold
+        prior_ledger = current_rows(w)
+        w.daily_missions.activate()
+        self.assertEqual(current_rows(w), prior_ledger)
+        self.assertEqual(w.total_gold, gold)
+        self.assertEqual(self.cards()[0]["progress"], 1)
+        self.assertEqual(self.cards()[0]["id"], "patrol")
+        self.midnight(1)
+        self.assertEqual([m["day"] for m in self.cards()], [0, 1])
+        w._emit("encounter_finished", "hero", "another", "Enemy", "won", 0)
+        w.claim_daily_mission("hero", 0)
+        self.assertEqual(len(self.cards()), 1)
+        w.assert_invariants()
+
+
+class DailyMissionQueueReplayTests(CapitalStartFixture, TestCase):
+    def test_upgrade_old_journal_and_replay_new_commands(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "realm.sqlite3"
+            game = MultiplayerGame(path, require_invites=False, dev_fast_forward=True)
+            try:
+                game.world.daily_missions.legacy_rules = True
+                actor = game.register("alice", "secure test password", "Alice", lineage="human")
+                game.action(actor, "allocate_combat_stats", {"stats": STARTING_STATS}, "allocate")
+                game.action(actor, "accept_daily_mission", {"mission_id": "patrol", "day": 0}, "old")
+                game.db.execute("DELETE FROM world_meta WHERE name='daily_mission_queue_after'")
+                game.create_checkpoint()
+            finally:
+                game.close()
+            game = MultiplayerGame(path, require_invites=False, dev_fast_forward=True)
+            try:
+                self.assertEqual(game.snapshot(actor)["player"]["daily_missions"]["missions"][0]["id"], "patrol")
+                game.advance(actor, 1440, "midnight")
+                game.action(actor, "accept_daily_mission", {"mission_id": "frontier", "day": 1}, "new")
+                expected = game.snapshot(actor)["player"]["daily_missions"]
+                holdings = current_rows(game.world)
+                game.db.execute("DELETE FROM world_checkpoints")
+            finally:
+                game.close()
+            game = MultiplayerGame(path, require_invites=False, dev_fast_forward=True)
+            try:
+                self.assertEqual(game.snapshot(actor)["player"]["daily_missions"], expected)
+                self.assertEqual(current_rows(game.world), holdings)
                 game.world.assert_invariants()
             finally:
                 game.close()

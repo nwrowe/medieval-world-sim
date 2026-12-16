@@ -63,7 +63,7 @@ from ..content.lineages import LINEAGES, PLAYABLE_LINEAGES, select_lineage
 from ..content.appearance import change_appearance, valid_appearance
 from ..systems.tavern import TavernSystem
 from ..systems.story import StorySystem
-from ..systems.daily_missions import DailyMissions
+from ..systems.daily_missions import DailyMissions, escrow_rows
 
 
 class WorldEngine:
@@ -144,6 +144,7 @@ class WorldEngine:
         self.daily_missions = DailyMissions(self)
         if modern_combat:
             activate_attributes(self)
+            self.daily_missions.activate()
 
     @property
     def actors(self) -> dict[str, Actor]:
@@ -226,7 +227,7 @@ class WorldEngine:
     def total_gold(self) -> int:
         return (self.crown_gold + self.state.contract_escrow_gold
                 + sum(story.get("reserve", 0) for story in self.state.stories.values())
-                + sum(mission["escrow"] for mission in self.state.daily_missions.values())
+                + sum(amount for _, _, amount in escrow_rows(self.state.daily_missions))
                 + sum(c[2] for c in self.state.bounties.values())
                 + sum(run["escrow"] for run in self.state.gauntlets.values())
                 + sum(c.reward for c in self.state.caravan_escorts.values())
@@ -327,7 +328,9 @@ class WorldEngine:
 
     @atomic_action
     def complete_quest(self, actor_id: str, quest_id: str):
-        return self.story_system.tutorial.complete(actor_id, quest_id)
+        result = self.story_system.tutorial.complete(actor_id, quest_id)
+        self.daily_missions.unlock(actor_id)
+        return result
 
     @atomic_action
     def interact_quest(self, actor_id: str, quest_id: str):

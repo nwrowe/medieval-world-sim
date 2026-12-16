@@ -235,6 +235,7 @@ class MultiplayerGame:
             spawn_at_village(self.world, actor, reveal_capital_route=story_version not in ROUTE_VERSIONS)
         if story:
             self.world.story_system.enroll(actor_id, story_version or (VILLAGE_STORY_ID if village_start else STORY_ID))
+        self.world.daily_missions.unlock(actor_id)
         self.world.assert_invariants()
 
     def _load_world(self):

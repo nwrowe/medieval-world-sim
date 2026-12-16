@@ -80,8 +80,9 @@ def current_rows(world) -> list[tuple[str, str, str, str, str, int]]:
     add("crown", "crown", "", "gold", "gold", world.crown_gold)
     for actor_id, story in world.state.stories.items():
         add("escrow", "tutorial", actor_id, "gold", "gold", story.get("reserve", 0))
-    for actor_id, mission in world.state.daily_missions.items():
-        add("escrow", "daily-mission:" + mission["city"], actor_id, "gold", "gold", mission["escrow"])
+    from ..systems.daily_missions import escrow_rows
+    for actor_id, city, amount in escrow_rows(world.state.daily_missions):
+        add("escrow", "daily-mission:" + city, actor_id, "gold", "gold", amount)
     # Civic shift wages are reserved from the city's treasury until the shift
     # finishes; escrow remains an actual gold holding in the durable ledger.
     add("escrow", "civic-contracts", "", "gold", "gold",

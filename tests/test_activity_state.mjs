@@ -90,7 +90,8 @@ assert.match(style, /\.settings-grid/);
 console.log("Cooldown, merit count, Equipment gap, and Settings contract tests passed");
 
 assert.match(app, /entry\.id === "cityhall" \? questCounts\(\)/);
-assert.match(app, /mission === "available"/);
+assert.match(app, /missions\?\.available_count/);
+assert.match(app, /missions\?\.active_count/);
 assert.match(app, /data-quest-count/);
 assert.match(app, /badge\.hidden = !count/);
 assert.match(style, /\.quest-nav-count\[hidden\] \{display:none;\}/);

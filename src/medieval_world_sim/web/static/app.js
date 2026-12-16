@@ -1410,9 +1410,9 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
     return items + room + rested + meritAlert + warActivity + letters + trade + travel + university + hospital + caravanContract + defenderAlert + race;
   }
   function questCounts() {
-    const mission = state.player.daily_missions?.status;
-    return [(state.player.story?.available_count || 0) + (mission === "available" ? 1 : 0),
-      (state.player.story?.active_count || 0) + (["active", "ready"].includes(mission) ? 1 : 0)];
+    const missions = state.player.daily_missions;
+    return [(state.player.story?.available_count || 0) + (missions?.available_count || 0),
+      (state.player.story?.active_count || 0) + (missions?.active_count || 0)];
   }
   function navButton(entry, className = "") {
     const locked = combatNavigationLocked();

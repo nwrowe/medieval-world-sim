@@ -87,6 +87,7 @@ class GameSession:
         self._scaled_training_after = 0
         self._training_060_after = 0
         self._arena_daily_after = 0
+        self._daily_mission_queue_after = 0
         self._racing_v2_after = 0
         self._long_races_after = 0
         self._location_rules_after = 0
@@ -172,6 +173,7 @@ class GameSession:
             "scaled_training_after": self._scaled_training_after,
             "training_060_after": self._training_060_after,
             "arena_daily_after": self._arena_daily_after,
+            "daily_mission_queue_after": self._daily_mission_queue_after,
             "arena_racing_v2_after": self._racing_v2_after,
             "arena_long_races_after": self._long_races_after,
             "location_rules_after": self._location_rules_after,
@@ -271,6 +273,10 @@ class GameSession:
             self._arena_daily_after = data.get("arena_daily_after", len(data["records"]))
             if type(self._arena_daily_after) is not int or not 0 <= self._arena_daily_after <= len(data["records"]):
                 raise ValueError("Invalid Arena rules cutover")
+            self._daily_mission_queue_after = data.get("daily_mission_queue_after", len(data["records"]))
+            if type(self._daily_mission_queue_after) is not int or not 0 <= self._daily_mission_queue_after <= len(data["records"]):
+                raise ValueError("Invalid daily mission cutover")
+            self.world.daily_missions.legacy_rules = True
             self._combat_entry_stamina_after = data.get("combat_entry_stamina_after", len(data["records"]))
             if type(self._combat_entry_stamina_after) is not int or not 0 <= self._combat_entry_stamina_after <= len(data["records"]):
                 raise ValueError("Invalid combat stamina cutover")
@@ -315,6 +321,8 @@ class GameSession:
                 self.world.training_exponent = PREVIOUS_TRAINING_EXPONENT if i < curve_cutoff else TRAINING_EXPONENT
                 if i >= self._attributes_after:
                     activate_attributes(self.world, pending_hero=self._attributes_at_start)
+                if i >= self._daily_mission_queue_after and self.world.daily_missions.legacy_rules:
+                    self.world.daily_missions.activate()
                 self.world.caravans.legacy_raid_stakes = i < cutoff
                 self.world.caravans.legacy_auto_raids = i < interactive
                 self.world.caravans.legacy_group_rounds = i < group
@@ -335,6 +343,8 @@ class GameSession:
             self.world.track_system.legacy_scheduled_distance = False
             self.world.city_contracts.legacy_rules = False
             self.world.arena_system.legacy_rules = False
+            if self.world.daily_missions.legacy_rules:
+                self.world.daily_missions.activate()
             self.world.legacy_combat_training = False
             self.world.training_exponent = TRAINING_EXPONENT
             self.world.caravans.legacy_raid_stakes = False

@@ -275,6 +275,7 @@ class TutorialV4Tests(unittest.TestCase):
                                 quest("accept", "oath")
                             quest("complete", "oath")
                             self.assertEqual(story()["status"], "complete")
+                            self.assertEqual(len(player()["daily_missions"]["missions"]), 1)
                     else:
                         quest("accept", "rest")
                         action("rent_tavern_room")

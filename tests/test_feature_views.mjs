@@ -801,25 +801,25 @@ assert.doesNotMatch(inventoryWithPouch,/data-item="stolen_coin_pouch"/);
 delete state.player.quest_items;
 
 state = beforeStoryState;
-// Mission cards use only the server's offer, progress, eligibility and day.
+// Mission cards use their individual issue day, progress and eligibility.
 state = {...state,player:{...state.player,story:{status:"complete",total:7,journal:[]},daily_missions:{
-  day:3,status:"available",offers:[
-    {id:"patrol",title:"Frontier Patrol",description:"Win two encounters.",target:2,gold:30,available:true},
-    {id:"arcane",title:"Arcane Hunt",description:"Win using magic.",target:1,gold:30,available:false,unavailable_reason:"Master a damaging combat spell first"}
+  day:3,status:"open",capacity:3,missions:[
+    {day:1,id:"frontier",title:"Frontier Patrol",description:"Win two encounters.",target:2,gold:30,available:true,status:"active",progress:1},
+    {day:2,id:"supplies",title:"Supplies for the Road",description:"Gather four resources.",target:4,gold:30,available:true,status:"available",progress:0},
+    {day:3,id:"arena",title:"Arena Trial",description:"Win three Gauntlet bouts.",target:3,gold:30,available:false,status:"available",progress:0,unavailable_reason:"The local treasury cannot fund this mission"}
   ]
 }}};
-assert.match(city.renderCityHall(), /Daily missions/);
-assert.match(city.renderCityHall(), /data-ui="daily-mission-accept" data-mission="patrol" data-day="3"/);
-assert.match(city.renderCityHall(), /data-mission="arcane" data-day="3" disabled/);
-assert.match(city.renderCityHall(), /Master a damaging combat spell first/);
-const patrolOffer = state.player.daily_missions.offers[0];
-state.player.daily_missions = {day:3,status:"active",mission:patrolOffer,progress:1};
+assert.match(city.renderCityHall(), /Daily missions \(3\/3\)/);
+assert.match(city.renderCityHall(), /data-ui="daily-mission-accept" data-mission="supplies" data-day="2"/);
+assert.match(city.renderCityHall(), /data-mission="arena" data-day="3" disabled/);
+assert.match(city.renderCityHall(), /local treasury/);
 assert.match(city.renderCityHall(), /1\/2/);
 assert.doesNotMatch(city.renderCityHall(), /data-ui="daily-mission-claim"/);
-state.player.daily_missions = {...state.player.daily_missions,status:"ready",progress:2};
-assert.match(city.renderCityHall(), /data-ui="daily-mission-claim" data-day="3"/);
-state.player.daily_missions.status = "claimed";
-assert.match(city.renderCityHall(), /Return tomorrow for a new mission/);
+state.player.daily_missions.missions[0].status = "ready";
+state.player.daily_missions.missions[0].progress = 2;
+assert.match(city.renderCityHall(), /data-ui="daily-mission-claim" data-day="1"/);
+state.player.daily_missions.missions = [];
+assert.match(city.renderCityHall(), /No outstanding missions/);
 assert.doesNotMatch(city.renderCityHall(), /data-ui="daily-mission-(accept|claim)"/);
 state.player.daily_missions = {status:"locked"};
 assert.doesNotMatch(city.renderCityHall(), /Daily missions/);
