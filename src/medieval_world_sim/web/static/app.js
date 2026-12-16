@@ -827,7 +827,7 @@ import { scaledTimerSeconds, totalUnspentMerits } from "/activity-state.mjs";
       // Action responses already carry full map and University projections.
       mapTravelSettlePending = false;
       universityNeedsRefresh = false;
-      if (body && ["start_encounter", "start_duel", "start_gauntlet", "continue_gauntlet", "engage_duel", "duel_turn", "caravan_raid_turn", "flee_duel"].includes(body.action)) {
+      if (body && ["fight_dungeon", "start_encounter", "start_duel", "start_gauntlet", "continue_gauntlet", "engage_duel", "duel_turn", "caravan_raid_turn", "flee_duel"].includes(body.action)) {
         tab = "duel";
         if (body.action === "engage_duel") duelPreviewTarget = null;
       }

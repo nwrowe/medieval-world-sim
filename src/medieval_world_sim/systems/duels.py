@@ -80,6 +80,9 @@ class DuelSystem:
         war_honor_defender = 0
         pve = duel.defender_id.startswith("pve:")
         arena = duel.defender_id.startswith("arena:")
+        from ..content.dungeons import enemy_room
+        dungeon = enemy_room(duel.defender_id)
+        dungeon_result = None
         arena_result = None
         item_drops = []
         if arena:
@@ -97,7 +100,10 @@ class DuelSystem:
                 if outcome == "lost":
                     loser.defeated_until = w.minute + DEFEAT_RECOVERY_MINUTES
                 w._emit("duel_finished", winner.id, loser.id, 0, DEFEAT_RECOVERY_MINUTES if outcome == "lost" else 0)
-            gold, item_drops = w.encounters.finish(duel, outcome)
+            if dungeon:
+                dungeon_result = w.dungeons.finish(duel, outcome)
+            else:
+                gold, item_drops = w.encounters.finish(duel, outcome)
         elif duel.war_id is not None:
             if outcome in ("won", "lost", "fled", "opponent_fled"):
                 # A war loss routes a fighter; no ordinary hospital or gold theft.
@@ -146,6 +152,8 @@ class DuelSystem:
             result.update(pve=True, opponent_name=spec.enemy, opponent_hp=enemy.hp,
                           opponent_max_hp=enemy.max_hp, opponent_mana=enemy.magic.mana if spec.archetype == "mage" else 0,
                           opponent_max_mana=enemy.magic.max_mana if spec.archetype == "mage" else 0)
+        if dungeon_result:
+            result["dungeon"] = dungeon_result
         if item_drops:
             result["item_drops"] = item_drops
         if arena:

@@ -131,6 +131,9 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                          for legacy in (False, True) for i,spec in enumerate(GLADIATORS)})
     if w.state.combat_attributes_v2:
         public_names.update({enemy_id(s.id, actor_id): profile(w, s).enemy for s in w.geography.sites if profile(w, s)})
+        from ..content.dungeons import DUNGEONS, enemy_id as dungeon_enemy_id
+        public_names.update({dungeon_enemy_id(site_id, i+1, actor_id): room.enemy
+                             for site_id, spec in DUNGEONS.items() for i, room in enumerate(spec.rooms)})
         from ..content.encounters import tutorial_thief_site
         thief = tutorial_thief_site(w, actor_id)
         public_names[enemy_id(thief.id, actor_id)] = profile(w, thief).enemy
@@ -254,7 +257,11 @@ def activity_projection(w: WorldEngine, actor_id: str, name: str,
                        else duel.attacker_id)
         foe = w.actors[opponent_id]
         spec = w.encounters.spec_for_enemy(foe.id)
+        from ..content.dungeons import enemy_room, DUNGEONS
+        dungeon = enemy_room(foe.id)
         active_duel = {
+            **({"dungeon": {"name": DUNGEONS[dungeon[0]].name, "stage": dungeon[1],
+                            "total": len(DUNGEONS[dungeon[0]].rooms)}} if dungeon else {}),
             **({"pve": True} if spec else {}),
             **({"arena": True, "stage": w.state.gauntlets[actor_id]["cleared"]+1} if foe.id.startswith("arena:") else {}),
             "opponent_id": foe.id,

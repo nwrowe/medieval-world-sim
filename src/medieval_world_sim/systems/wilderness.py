@@ -222,9 +222,11 @@ class WildernessSystem:
                 village = {"id": site.id, "name": site.name}
                 continue
             encounter = self.world.encounters.local_target(actor_id, site) if self.world.state.combat_attributes_v2 else None
+            dungeon = self.world.dungeons.view(actor_id, site)
             name = site_name(self.world, site) if self.world.state.combat_attributes_v2 else site.name
             sites.append({
                 **({"encounter": encounter} if encounter else {}),
+                **({"dungeon": dungeon} if dungeon else {}),
                 "id": site.id, "name": name, "kind": site.kind,
                 "clue": site.clue, "danger": site.danger,
                 "choices": [

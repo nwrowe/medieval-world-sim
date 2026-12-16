@@ -64,6 +64,25 @@ assert.match(views.renderInvestigation(),/data-wilderness="investigate"[^>]*disa
 assert.doesNotMatch(views.renderInvestigation(),/Already investigated/);
 views.handleWildernessClick({dataset:{wilderness:"investigate",siteId:"site-007",approach:"delve"}});
 assert.equal(fired.length,0);
+world.wilderness.sites[0].dungeon = {
+  site_id:"site-007",name:"Forgotten Shrine",status:"available",cleared:0,total:3,
+  rooms:["Entrance","Burial chamber","Inner sanctum"],next_enemy:"Sentry",can_fight:true,can_claim:false
+};
+assert.match(views.renderInvestigation(),/Enter dungeon/);
+assert.match(views.renderInvestigation(),/0\/3 chambers cleared/);
+views.handleWildernessClick({dataset:{wilderness:"dungeon-fight",siteId:"site-007"}});
+assert.deepEqual(fired.pop(),{name:"fight_dungeon",params:{site_id:"site-007"}});
+Object.assign(world.wilderness.sites[0].dungeon,{status:"active",cleared:1,next_enemy:"Revenant"});
+assert.match(views.renderInvestigation(),/Continue dungeon/);
+Object.assign(world.wilderness.sites[0].dungeon,{status:"ready",cleared:3,can_fight:false,can_claim:false,cargo_full:true,
+  loot:{item:"bronze_ward_ring",name:"Bronze Ward Ring",quantity:1,quality:65}});
+assert.match(views.renderInvestigation(),/Bronze Ward Ring/);
+assert.match(views.renderInvestigation(),/Make room in your inventory/);
+views.handleWildernessClick({dataset:{wilderness:"dungeon-claim",siteId:"site-007"}});
+assert.equal(fired.length,0);
+world.wilderness.sites[0].dungeon.can_claim=true;
+views.handleWildernessClick({dataset:{wilderness:"dungeon-claim",siteId:"site-007"}});
+assert.deepEqual(fired.pop(),{name:"claim_dungeon_loot",params:{site_id:"site-007"}});
 world.wilderness.sites=[];
 assert.deepEqual(wildernessServiceLinks(world).map(e=>e.id),["gathering"]);
 assert.equal(wildernessLocationName(world.wilderness),"Wilderness");

@@ -26,7 +26,7 @@ HEALTH_EVENTS = {"recovered", "consumed", "church_healed",
 RACING_EVENTS = {"archery_started", "archery_finished", "archery_match_created", "archery_match_joined", "archery_match_cancelled", "archery_match_finished", "horse_sold", "arena_race_scheduled", "horse_purchased", "horse_raced", "horse_trained", "stable_training_booked", "stable_training_cancelled", "stable_training_completed", "arena_race_completed", "gauntlet_started", "gauntlet_bout_won", "gauntlet_finished"}
 TRAINING_EVENTS = {"combat_trained"}
 QUEST_EVENTS = {"quest_item_received", "quest_item_returned", "quest_accepted", "quest_completed", "story_begun", "story_chapter_completed", "daily_mission_accepted", "daily_mission_completed"}
-PROGRESSION_EVENTS = { "bounty_accepted", "bounty_cancelled", "bounty_expired", "bounty_completed", "encounter_finished", "level_up", "merit_claimed", "merit_upgrade", "combat_attributes_allocated", "lineage_chosen"}
+PROGRESSION_EVENTS = {"dungeon_started", "dungeon_room_cleared", "dungeon_finished", "dungeon_loot_claimed", "bounty_accepted", "bounty_cancelled", "bounty_expired", "bounty_completed", "encounter_finished", "level_up", "merit_claimed", "merit_upgrade", "combat_attributes_allocated", "lineage_chosen"}
 GATHERING_EVENTS = {"gathered", "wilderness_gathered"}
 ECONOMY_EVENTS = {"regional_bought", "regional_sold",
                   "goods_stored", "goods_retrieved", "goods_discarded",
@@ -104,6 +104,14 @@ def _friendly_event(event, *, gear_kinds=None, equipped_kinds=None,
             text = (f"Bounty expired: {info.get('name')}")
         case 'bounty_completed':
             text = (f"Bounty completed: {info.get('name')} · +{info.get('reward')}g")
+        case 'dungeon_started':
+            text = f"Entered {info['name']}"
+        case 'dungeon_room_cleared':
+            text = f"{info['name']}: defeated {info['enemy']}"
+        case 'dungeon_finished':
+            text = f"{info['name']}: {info['outcome']}"
+        case 'dungeon_loot_claimed':
+            text = f"Recovered {info['quantity']} {info['item'].replace('_', ' ')} from {info['name']}"
         case 'encounter_finished':
             text = (f"{info.get('name')} · encounter {info.get('outcome')}")
         case 'trade_proposed':

@@ -59,7 +59,7 @@ PROJECTION_GROUPS = {
     "send_chat": "chat", "create_chat_room": "chat",
     "quest_dialogue": "quest", "accept_quest": "quest", "interact_quest": "quest",
     **dict.fromkeys(("start_duel", "engage_duel", "duel_turn", "flee_duel",
-                     "start_encounter", "start_gauntlet", "continue_gauntlet",
+                     "start_encounter", "fight_dungeon", "claim_dungeon_loot", "start_gauntlet", "continue_gauntlet",
                      "claim_gauntlet", "raid_caravan", "caravan_raid_turn",
                      "abandon_raid", "start_war_practice", "assist_war_attack",
                      "use_field_dressing", "cast_war_restoration"), "combat"),

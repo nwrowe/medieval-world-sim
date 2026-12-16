@@ -29,6 +29,11 @@ class EncounterSystem:
         arena = enemy_spec(identifier)
         if arena:
             return arena
+        from ..content.dungeons import enemy_room, DUNGEONS
+        dungeon = enemy_room(identifier)
+        if dungeon:
+            site_id, _, room = dungeon
+            return room.encounter(DUNGEONS[site_id].name)
         site_id = enemy_site(identifier)
         return profile(self.world, self.site(site_id, identifier.split(":", 2)[2])) if site_id else None
 
@@ -160,15 +165,20 @@ class EncounterSystem:
             raise ActionError("You need an active bounty for this target")
         if self.cooldown(actor_id, site_id):
             raise ActionError("This encounter is recovering")
-        spec = profile(w, site)
-        foe = Actor(enemy_id(site_id, actor_id), "npc", city=actor.city, gold=0)
+        return self.spawn(actor, site, profile(w, site), enemy_id(site_id, actor_id))
+
+    def spawn(self, actor, site, spec, identifier, *, level=None, base_stat=None):
+        """Shared transient PvE opponent setup, with optional dungeon tuning."""
+        w = self.world
+        actor_id, site_id = actor.id, site.id
+        foe = Actor(identifier, "npc", city=actor.city, gold=0)
         foe.discovered_cities.add(actor.city)
         foe.wilderness_hex = actor.wilderness_hex
         foe.explored_hexes.add(site.y*w.geography.width+site.x)
-        foe.level = (1, 3, 5, 8)[spec.tier-1]
+        foe.level = level if level is not None else (1, 3, 5, 8)[spec.tier-1]
         foe.hp = foe.max_hp = 24+4*(foe.level-1)
         grow_mana_capacity(foe)
-        v = (10, 35, 120, 450)[spec.tier-1]
+        v = base_stat if base_stat is not None else (10, 35, 120, 450)[spec.tier-1]
         stats = dict(strength=v, defense=v, precision=v, agility=v, focus=v, resolve=v)
         if spec.archetype == "mage":
             stats.update(strength=max(1,v//2), defense=max(1,v//2), focus=v*2, resolve=v*2)

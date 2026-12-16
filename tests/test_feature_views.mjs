@@ -990,6 +990,11 @@ const bountyVictory={...state,duel:null,last_duel:{
   report_log:["Round 2: [[player:alice]] (Sword) hit [[pve:site-1:player:alice]] for 4 damage"]}};
 assert.equal(combatOutcome(bountyVictory).message,"Alice defeated Restless Sentry and claimed a bounty, earning 8 gold and 10 experience.");
 assert.equal(combatOutcome(bountyVictory).tone,"success");
+assert.equal(combatOutcome(bountyVictory,{outcome:"won",pve:true,opponent_name:"Restless Sentry",
+  dungeon:{name:"Hollowmere Crypt",status:"active",cleared:1,total:3}}).title,"Chamber cleared");
+assert.equal(combatOutcome(bountyVictory,{outcome:"won",pve:true,opponent_name:"Hollowmere Guardian",
+  dungeon:{name:"Hollowmere Crypt",status:"ready",cleared:3,total:3}}).title,"Dungeon cleared");
+
 assert.equal(combatOutcome(bountyVictory,{outcome:"won",pve:true,opponent_name:"Elin’s Pickpocket",xp:11,
   item_drops:[{item:"stolen_coin_pouch",name:"stolen coin pouch",quantity:1}]}).message,
   "Alice defeated Elin’s Pickpocket, earning 11 experience and a stolen coin pouch.");

@@ -32,6 +32,7 @@ def validate_world(world: WorldEngine) -> None:
     world.caravans.assert_valid()
     world.story_system.assert_valid()
     world.daily_missions.assert_valid()
+    world.dungeons.assert_valid()
     ids = list(world.actors) + list(world.companies)
     if len(set(ids)) != len(ids):
         raise AssertionError("Duplicate account IDs")

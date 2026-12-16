@@ -64,6 +64,7 @@ from ..content.appearance import change_appearance, valid_appearance
 from ..systems.tavern import TavernSystem
 from ..systems.story import StorySystem
 from ..systems.daily_missions import DailyMissions, escrow_rows
+from ..systems.dungeons import DungeonSystem
 
 
 class WorldEngine:
@@ -125,6 +126,7 @@ class WorldEngine:
         self.combat = CombatSystem(self)
         self.duel_system = DuelSystem(self)
         self.encounters = EncounterSystem(self)
+        self.dungeons = DungeonSystem(self)
         self.spell_system = SpellSystem(self)
         self.track_system = TrackSystem(self)
         self.arena_system = ArenaSystem(self)
@@ -859,6 +861,14 @@ class WorldEngine:
     @atomic_action
     def start_encounter(self, actor_id: str, site_id: str) -> dict:
         return self.encounters.start(actor_id, site_id)
+
+    @atomic_action
+    def fight_dungeon(self, actor_id: str, site_id: str) -> dict:
+        return self.dungeons.fight(actor_id, site_id)
+
+    @atomic_action
+    def claim_dungeon_loot(self, actor_id: str, site_id: str) -> dict:
+        return self.dungeons.claim(actor_id, site_id)
 
     @atomic_action
     def start_duel(self, attacker_id: str, defender_id: str) -> dict:

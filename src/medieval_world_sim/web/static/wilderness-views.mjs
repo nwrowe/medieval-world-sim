@@ -18,6 +18,37 @@ export function wildernessServiceLinks(state) {
   return links;
 }
 
+export function dungeonMarkup(dungeon, {esc, button, disabled, isBusy}) {
+  if (!dungeon) return "";
+  const busy = isBusy();
+  const status = dungeon.status;
+  const rows = dungeon.rooms.map((room, i) =>
+    '<div class="quest-objective"><div><strong>' + (i < dungeon.cleared ? "✓ " : "") +
+    esc(room) + '</strong>' + (i === dungeon.cleared && status === "active" ? '<small>Next chamber</small>' : '') +
+    '</div></div>').join("");
+  const progress = dungeon.cleared + "/" + dungeon.total + " chambers cleared";
+  let action = "";
+  if (status === "available" || status === "active") {
+    action = (status === "available" ? '<p>Defeat the guardians and recover the crypt’s treasure. Your health and mana carry between encounters. Retreat or defeat ends the run until midnight.</p>' :
+      '<p>Next opponent: <strong>' + esc(dungeon.next_enemy) + '</strong></p>') +
+      button(status === "available" ? "Enter dungeon" : "Continue dungeon",
+        'data-wilderness="dungeon-fight" data-site-id="' + esc(dungeon.site_id) + '"' +
+        disabled(busy || !dungeon.can_fight), "gold");
+  } else if (status === "ready") {
+    const loot = dungeon.loot;
+    action = '<p>Treasure: <strong>' + esc(loot.quantity + " × " + loot.name) + '</strong>' +
+      (loot.quality ? ' · Quality ' + loot.quality : '') + '</p>' +
+      (dungeon.cargo_full ? '<p class="small">Make room in your inventory before collecting the treasure.</p>' : '') +
+      button("Collect treasure", 'data-wilderness="dungeon-claim" data-site-id="' + esc(dungeon.site_id) + '"' +
+        disabled(busy || !dungeon.can_claim), "gold");
+  } else {
+    action = '<p>' + (status === "claimed" ? "Treasure collected." : "The expedition ended.") +
+      ' Return after midnight (Oathmere time).</p>';
+  }
+  return '<div class="wilderness-resolution" data-dungeon><strong>Dungeon · ' + esc(progress) +
+    '</strong><div class="quest-objectives">' + rows + '</div>' + action + '</div>';
+}
+
 export function createWildernessViews(ctx) {
   const { esc, pretty, button, disabled, panel, isBusy } = ctx;
   const gatherCost = area => Number(area.gather_cost?.["1"]) || 5;
@@ -72,7 +103,7 @@ export function createWildernessViews(ctx) {
       return '<div class="wilderness-site"><div class="section-kicker">' +
         esc(pretty(site.kind)) + (e ? "" : ' · Danger ' + site.danger + "/10") + "</div>" +
         '<h4>' + esc(site.name) + '</h4><p>' + esc(site.clue) + '</p>' +
-        encounter + result +
+        encounter + dungeonMarkup(site.dungeon, ctx) + result +
         (actions ? '<div class="wilderness-buttons">' + actions + '</div>' : "") +
         '</div>';
     }).join("");
@@ -86,6 +117,15 @@ export function createWildernessViews(ctx) {
     const area = localArea();
     if (!area || isBusy()) return true;
     const siteId = element.dataset.siteId;
+    if (kind === "dungeon-fight" || kind === "dungeon-claim") {
+      const dungeon = area.sites?.find(s => s.id === siteId)?.dungeon;
+      if (kind === "dungeon-fight" && dungeon?.can_fight)
+        ctx.action("fight_dungeon", {site_id:siteId}, null);
+      if (kind === "dungeon-claim" && dungeon?.can_claim)
+        ctx.action("claim_dungeon_loot", {site_id:siteId},
+          r => "You recovered " + r.quantity + " × " + r.name + ".");
+      return true;
+    }
     if (kind === "encounter") {
       if (area.sites?.some(s => s.id === siteId && s.encounter?.available))
         ctx.action("start_encounter", {site_id:siteId}, null);

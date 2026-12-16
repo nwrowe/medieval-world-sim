@@ -257,6 +257,7 @@ def create_schema(game: MultiplayerGame) -> None:
 def load_world(game: MultiplayerGame) -> None:
     game.world = game._seed_world()
     game.world.caravans.raid_key = game._rng_key
+    game.world.dungeons.loot_key = game._rng_key
     game.world.caravans.raid_epoch = int(game.db.execute(
         "SELECT value FROM world_meta WHERE name='caravan_raid_epoch'").fetchone()[0])
     game.world.caravans.defense_epoch = int(game.db.execute(

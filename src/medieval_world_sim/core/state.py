@@ -67,6 +67,7 @@ class WorldState:
     # One immutable decision per site per actor; no refresh/retry rerolls.
     bounties: dict[str, tuple[str, str, int, int]] = field(default_factory=dict)
     pve_cooldowns: dict[tuple[str, str], int] = field(default_factory=dict)
+    dungeon_runs: dict[tuple[str, str], dict] = field(default_factory=dict)
     site_attempts: dict[str, dict[str, tuple[str, bool, str, int, int]]] = field(default_factory=dict)
     tavern_last_room: dict[str, int] = field(default_factory=dict)
     tavern_room_until: dict[str, int] = field(default_factory=dict)

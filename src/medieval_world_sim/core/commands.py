@@ -114,6 +114,8 @@ COMMAND_SPECS: Final[Mapping[str, CommandSpec]] = MappingProxyType({
     "engage_duel": CommandSpec("engage_duel", ("defender_id", "move"), _BOTH),
     "accept_bounty": CommandSpec("accept_bounty", ("site_id",), _BOTH),
     "cancel_bounty": CommandSpec("cancel_bounty", (), _BOTH),
+    "fight_dungeon": CommandSpec("fight_dungeon", ("site_id",), _BOTH),
+    "claim_dungeon_loot": CommandSpec("claim_dungeon_loot", ("site_id",), _BOTH),
     "start_encounter": CommandSpec("start_encounter", ("site_id",), _BOTH),
     "duel_turn": CommandSpec("duel_turn", ("move", "node_id"), _BOTH),
     "flee_duel": CommandSpec("flee_duel", (), _BOTH),

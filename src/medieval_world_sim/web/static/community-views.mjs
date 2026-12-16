@@ -1,3 +1,5 @@
+import { dungeonMarkup } from "./wilderness-views.mjs";
+
 // Present the first action of an atomically committed turn before its
 // automatic counter. No client-side combat decisions or resource mutation.
 export function beforeCombatCounter(before, after) {
@@ -97,6 +99,16 @@ export function combatOutcome(state, result = state?.last_duel) {
   const ownToken = "[[" + ownId + "]]";
   const foeToken = result.caravan || !foeId ? opponent : "[[" + foeId + "]]";
   const make = (title,tone,message,report = message) => ({title,tone,message,report});
+  if (result.dungeon) {
+    const d = result.dungeon;
+    if (result.outcome === "won") {
+      return d.status === "ready" ?
+        make("Dungeon cleared", "success", d.name + " cleared.") :
+        make("Chamber cleared", "success", opponent + " defeated · " + d.cleared + "/" + d.total + " chambers cleared.");
+    }
+    return make("Dungeon ended", result.outcome === "lost" ? "danger" : "neutral",
+      d.name + ": expedition ended. " + d.cleared + "/" + d.total + " chambers cleared.");
+  }
   if (result.arena) {
     const g = result.gauntlet;
     if (g?.status === "completed") return make("Run the Gauntlet","success","All ten opponents defeated · "+g.gold+"g earned.");
@@ -572,9 +584,12 @@ export function createCommunityViews(ctx) {
         result.targets?.find(t => t.id === result.last_target_id) :
         result?.pve ? {id:result.opponent_id,name:result.opponent_name,hp:result.opponent_hp,max_hp:result.opponent_max_hp,mana:result.opponent_mana,max_mana:result.opponent_max_mana} : opponent;
       const checkpoint = result?.arena && state.arena?.gauntlet?.active;
+      const dungeon = result?.dungeon && state.wilderness?.sites?.find(s => s.id === result.dungeon.site_id)?.dungeon;
+      const dungeonActions = dungeon ? dungeonMarkup(dungeon, {esc, button, disabled, isBusy:()=>pending}) : "";
+
       const arenaActions = result?.arena && !checkpoint ? '<div class="combat-actions">'+button("Arena",'data-tab="track"',"secondary")+'</div>' : "";
-      return heading("", result?.arena ? combatOutcome(state,result)?.title : title, result?.arena ? text : result?.outcome === "won" && !result.war_id ? "" : text) +
-        combatPortraits(state, finalTarget, result?.impacts) + arenaActions +
+      return heading("", result?.arena || result?.dungeon ? combatOutcome(state,result)?.title : title, result?.arena || result?.dungeon ? (combatOutcome(state,result)?.message || text) : result?.outcome === "won" && !result.war_id ? "" : text) +
+        combatPortraits(state, finalTarget, result?.impacts) + arenaActions + dungeonActions +
         panel("Battle report", result ? result.rounds + " rounds" + (result.xp ? " · " + result.xp + " combat XP" : "") : "", logs);
     }
     const defending = duel.role === "defender";
@@ -624,7 +639,7 @@ export function createCommunityViews(ctx) {
     const logs = duel.log.length ?
       combatLog(duel, state) :
       '<p class="small">No combat rounds recorded yet.</p>';
-    return heading("", (duel.arena ? "Gauntlet · "+duel.stage+"/10 · " : "Combat · ") + duel.opponent_name,
+    return heading("", (duel.arena ? "Gauntlet · "+duel.stage+"/10 · " : duel.dungeon ? duel.dungeon.name + " · " + duel.dungeon.stage + "/" + duel.dungeon.total + " · " : "Combat · ") + duel.opponent_name,
       (defending ? "Defending automatically · " : "") +
       "Round " + (duel.round + 1) +
       (duel.max_rounds ? " of " + duel.max_rounds : "") +

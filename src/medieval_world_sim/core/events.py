@@ -7,6 +7,10 @@ EVENT_FIELDS = {
     "bounty_cancelled": ["actor_id", "site_id", "name", "reward"],
     "bounty_expired": ["actor_id", "site_id", "name", "reward"],
     "bounty_completed": ["actor_id", "site_id", "name", "reward"],
+    "dungeon_started": ["actor_id", "site_id", "name"],
+    "dungeon_room_cleared": ["actor_id", "site_id", "name", "stage", "enemy"],
+    "dungeon_finished": ["actor_id", "site_id", "name", "outcome", "cleared"],
+    "dungeon_loot_claimed": ["actor_id", "site_id", "name", "item", "quantity", "quality"],
     "encounter_finished": ["actor_id", "site_id", "name", "outcome", "reward"],
     "gear_created": [
         "holder_id",
