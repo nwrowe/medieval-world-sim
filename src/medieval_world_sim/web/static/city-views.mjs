@@ -671,6 +671,10 @@ export function createCityViews(ctx) {
       (archived ? "Story complete · " + story.total + (story.total === 1 ? " chapter" : " chapters") : "In progress") + '</small>';
     return panel("Story journal", "", disclosure("arc", "arc", summary, chapterRows + endingContent));
   }
+  function renderStoryQuests(story) {
+    if (story?.status !== "complete") return "";
+    return panel("Story quests", "", '<p>No new story quests available yet.</p>');
+  }
   function renderDailyMissions() {
     const state = ctx.getState(), m = state.player.daily_missions;
     if (!m || m.status === "locked") return "";
@@ -735,7 +739,7 @@ export function createCityViews(ctx) {
         (story.status === "complete" ? "" :
           '<div class="section-kicker">' + (hideTitle ? "" : esc(story.title || "The Fallen Star") + " · ") +
           "Chapter " + story.chapter + " of " + story.total + '</div>' + cards) +
-        renderDailyMissions() + renderStoryJournal(story, hideTitle) + '</div>';
+        renderStoryQuests(story) + renderDailyMissions() + renderStoryJournal(story, hideTitle) + '</div>';
     }
     if (!story || story.status === "available") {
       content = '<section class="story-panel"><div class="section-kicker">The Fallen Star</div><h3>Every legacy begins with an oath</h3>' +
@@ -757,7 +761,7 @@ export function createCityViews(ctx) {
           esc(ch.id) + '"' + disabled(!ch.ready || isBusy()), "gold") + '</section>';
     }
     return heading("", "Quests", "") + '<div class="stack" data-story-journal>' + content +
-      renderDailyMissions() + renderStoryJournal(story) + '</div>';
+      renderStoryQuests(story) + renderDailyMissions() + renderStoryJournal(story) + '</div>';
   }
   function renderJob() {
     const state = ctx.getState();

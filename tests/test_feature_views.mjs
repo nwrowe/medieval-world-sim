@@ -809,7 +809,12 @@ state = {...state,player:{...state.player,story:{status:"complete",total:7,journ
     {day:3,id:"arena",title:"Arena Trial",description:"Win three Gauntlet bouts.",target:3,gold:30,available:false,status:"available",progress:0,unavailable_reason:"The local treasury cannot fund this mission"}
   ]
 }}};
-assert.match(city.renderCityHall(), /Daily missions \(3\/3\)/);
+const questHub = city.renderCityHall();
+assert.match(questHub, /Story quests/);
+assert.match(questHub, /No new story quests available yet/);
+assert.match(questHub, /Daily missions \(3\/3\)/);
+assert.ok(questHub.indexOf("Story quests") < questHub.indexOf("Daily missions"));
+assert.ok(questHub.indexOf("Daily missions") < questHub.indexOf("Story journal"));
 assert.match(city.renderCityHall(), /data-ui="daily-mission-accept" data-mission="supplies" data-day="2"/);
 assert.match(city.renderCityHall(), /data-mission="arena" data-day="3" disabled/);
 assert.match(city.renderCityHall(), /local treasury/);
@@ -823,6 +828,8 @@ assert.match(city.renderCityHall(), /No outstanding missions/);
 assert.doesNotMatch(city.renderCityHall(), /data-ui="daily-mission-(accept|claim)"/);
 state.player.daily_missions = {status:"locked"};
 assert.doesNotMatch(city.renderCityHall(), /Daily missions/);
+state.player.story = {version:"fallen_star_v7",status:"active",chapter:1,total:7,quests:[],journal:[]};
+assert.doesNotMatch(city.renderCityHall(), /No new story quests available yet/);
 state = beforeStoryState;
 const oldPropertyState = state;
 state = {...state,
