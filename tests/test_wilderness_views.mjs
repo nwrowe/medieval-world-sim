@@ -39,6 +39,12 @@ assert.deepEqual(wildernessServiceLinks(world).map(e=>e.id),["investigation","ga
 assert.match(views.renderGathering(),/forest/i);
 assert.match(views.renderGathering(),/Local potential: 90/);
 assert.match(views.renderGathering(),/Gather · 5 stamina/);
+const naturalTimber = world.wilderness.resources[0];
+world.wilderness.resources[0] = {item:"timber",potential:0,available:4,quest_supply:true};
+assert.match(views.renderGathering(),/Available: 4 · Quest supply/);
+assert.doesNotMatch(views.renderGathering(),/Local potential: 0/);
+assert.doesNotMatch(views.renderGathering(),/data-item="timber"[^>]*disabled/);
+world.wilderness.resources[0] = naturalTimber;
 assert.doesNotMatch(views.renderGathering(),/data-wilderness="investigate"/);
 assert.match(views.renderInvestigation(),/Forgotten Shrine/);
 assert.doesNotMatch(views.renderInvestigation(),/data-wilderness="gather"|Go around|One investigation per character/);

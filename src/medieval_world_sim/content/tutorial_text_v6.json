@@ -54,7 +54,7 @@
       "title": "An Honest Day's Work",
       "description": "Refreshed from a night's rest, you make your way down from your room towards the inn's common area. Elin greets you and points to the dwindling woodpile beside the hearth. ‘Bring me four bundles of dry timber. Don't cut down our own trees, mind you; the woodlands just outside the village should have what I need. Find something that has already fallen but hasn't yet gone to rot. Bring the timber back here and your room and board is paid.’",
       "objectives": {
-        "wood": "Gather 4 timber in the woods east of Alderwick (20, 22)",
+        "wood": "Gather 4 timber anywhere (suggested: woods east of Alderwick at 20, 22)",
         "village": "Return to Alderwick with the timber"
       },
       "conclusion": "Elin examines the dry timber and nods approvingly. ‘That settles your debt, stranger. You kept your word.’"

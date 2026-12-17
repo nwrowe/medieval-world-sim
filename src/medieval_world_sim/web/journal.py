@@ -183,6 +183,9 @@ def create_schema(game: MultiplayerGame) -> None:
     if game.db.execute("SELECT 1 FROM world_meta WHERE name='training_060_after'").fetchone() is None:
         cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
         game.db.execute("INSERT INTO world_meta(name,value) VALUES('training_060_after',?)", (str(cutoff).encode(),))
+    if game.db.execute("SELECT 1 FROM world_meta WHERE name='tutorial_gathering_after'").fetchone() is None:
+        cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
+        game.db.execute("INSERT INTO world_meta(name,value) VALUES('tutorial_gathering_after',?)", (str(cutoff).encode(),))
     if game.db.execute("SELECT 1 FROM world_meta WHERE name='daily_mission_queue_after'").fetchone() is None:
         cutoff = game.db.execute("SELECT COALESCE(MAX(seq),0) FROM world_journal").fetchone()[0]
         game.db.execute("INSERT INTO world_meta(name,value) VALUES('daily_mission_queue_after',?)", (str(cutoff).encode(),))
@@ -279,6 +282,7 @@ def load_world(game: MultiplayerGame) -> None:
     long_race_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='arena_long_races_after'").fetchone()[0])
     arena_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='arena_daily_after'").fetchone()[0])
     mission_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='daily_mission_queue_after'").fetchone()[0])
+    gathering_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='tutorial_gathering_after'").fetchone()[0])
     game.names = {}
     game.event_times = {}
     # A checkpoint restores the owned world and account projection; replay
@@ -289,6 +293,8 @@ def load_world(game: MultiplayerGame) -> None:
     career_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='career_rules_after'").fetchone()[0])
     property_cutoff = int(game.db.execute("SELECT value FROM world_meta WHERE name='property_rules_after'").fetchone()[0])
     restored_seq = checkpoint.restore_latest(game)
+    tutorial = game.world.story_system.tutorial
+    tutorial.legacy_gathering = restored_seq <= gathering_cutoff
     game.world.daily_missions.legacy_rules = True
     registered = set(game.names)
     rows = game.db.execute(
@@ -311,6 +317,8 @@ def load_world(game: MultiplayerGame) -> None:
         game.world.track_system.legacy_scheduled_distance = seq <= long_race_cutoff
         game.world.city_contracts.legacy_rules = seq <= racing_cutoff
         game.world.arena_system.legacy_rules = seq <= arena_cutoff
+        if seq > gathering_cutoff and tutorial.legacy_gathering:
+            tutorial.activate_gathering()
         if seq > mission_cutoff and game.world.daily_missions.legacy_rules:
             game.world.daily_missions.activate()
         game.world.legacy_combat_training = seq <= training_cutoff
@@ -402,6 +410,8 @@ def load_world(game: MultiplayerGame) -> None:
     game.world.track_system.legacy_scheduled_distance = False
     game.world.city_contracts.legacy_rules = False
     game.world.arena_system.legacy_rules = False
+    if tutorial.legacy_gathering:
+        tutorial.activate_gathering()
     if game.world.daily_missions.legacy_rules:
         game.world.daily_missions.activate()
     game.world.legacy_combat_training = False

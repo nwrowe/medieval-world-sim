@@ -76,13 +76,16 @@ class WildernessSystem:
             if not self.replaying or self.world.story_system.tutorial.state(actor_id):
                 raise ActionError("Leave the village to gather resources")
         self.world._positive(quantity, "quantity")
+        reserve = (self.world.story_system.tutorial.firewood_reserve(actor_id, x, y)
+                   if item == "timber" else 0)
         if (type(item) is not str or quantity != MAX_HARVEST
-                or item not in tile.resources):
+                or (item not in tile.resources and not reserve)):
             raise ActionError("Cannot harvest that resource at this location")
         cost = 5
         if actor.stamina < cost:
             raise ActionError("Not enough stamina to gather")
-        available = self._available(tile, item)
+        shared = self._available(tile, item)
+        available = max(shared, reserve)
         if available < quantity:
             raise ActionError("This deposit is exhausted; let it recover")
         if (sum(actor.inventory.values()) + len(actor.gear_ids) + quantity
@@ -91,8 +94,11 @@ class WildernessSystem:
         # Only committed successful commands consume stamina and stock.
         actor.stamina -= cost
         key = (y * self.world.geography.width + x, item)
-        self.world.state.wilderness_stock[key] = (
-            available - quantity, self.world.minute // 1440)
+        # Draw from natural stock first. The personal tutorial shortfall
+        # must never refill the shared deposit or exceed the active objective.
+        if shared >= quantity:
+            self.world.state.wilderness_stock[key] = (
+                shared - quantity, self.world.minute // 1440)
         self.world._add(actor, item, quantity)
         self.world._emit("wilderness_gathered", actor_id, x, y, item,
                          quantity, cost, available - quantity)
@@ -207,11 +213,17 @@ class WildernessSystem:
             return None
         x, y = actor.wilderness_hex
         tile = self.world.geography.tile(x, y)
-        stocks = [
-            {"item": item, "potential": strength,
-             "available": self._available(tile, item)}
-            for item, strength in sorted(tile.resources.items())
-        ]
+        resources = dict(tile.resources)
+        reserve = self.world.story_system.tutorial.firewood_reserve(actor_id, x, y)
+        if reserve:
+            resources.setdefault("timber", 0)
+        stocks = []
+        for item, strength in sorted(resources.items()):
+            shared = self._available(tile, item)
+            personal = reserve if item == "timber" else 0
+            stocks.append({"item": item, "potential": strength,
+                           "available": max(shared, personal),
+                           **({"quest_supply": True} if personal > shared else {})})
         cooldown = self.cooldown(actor_id)
         sites = []
         village = None

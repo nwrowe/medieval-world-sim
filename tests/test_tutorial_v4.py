@@ -139,10 +139,11 @@ class TutorialV4Tests(unittest.TestCase):
                 if v6:
                     travel(19, 22)
                     action("wilderness_gather", item="timber", quantity=1)
-                    self.assertEqual(story()["current"]["objectives"][0]["progress"], 0)
-                    self.assertEqual(story()["current"]["map_target"], list(wood_hex))
+                    self.assertEqual(story()["current"]["objectives"][0]["progress"], 1)
+                    self.assertEqual(story()["current"]["guide"], "gathering")
+                    self.assertIsNone(story()["current"]["map_target"])
                 travel(*wood_hex)
-                for _ in range(3):
+                for _ in range(2 if v6 else 3):
                     action("wilderness_gather", item="timber", quantity=1)
                 travel(18, 22)
                 self.assertFalse(story()["current"]["ready"])
@@ -154,7 +155,7 @@ class TutorialV4Tests(unittest.TestCase):
                 travel(18, 22)
                 self.assertTrue(story()["current"]["ready"])
                 quest("complete", "firewood")
-                self.assertEqual(game.world.actors["hero"].inventory.get("timber", 0), int(v6))
+                self.assertEqual(game.world.actors["hero"].inventory.get("timber", 0), 0)
                 self.assertEqual(player()["gold"], 0)
                 self.assertEqual(story()["current"]["id"], "thief")
                 self.assertEqual(game.world.total_gold, game.world.initial_gold)

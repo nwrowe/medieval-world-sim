@@ -65,8 +65,8 @@ export function createWildernessViews(ctx) {
       const enough = r.available > 0 && !busy;
       return '<div class="wilderness-row">' +
         '<div><strong>' + esc(pretty(r.item)) + '</strong>' +
-        '<p class="small">Local potential: ' + r.potential +
-        '/100 · Available: ' + r.available + '</p></div>' +
+        '<p class="small">' + (r.quest_supply ? '' : 'Local potential: ' + r.potential +
+        '/100 · ') + 'Available: ' + r.available + (r.quest_supply ? ' · Quest supply' : '') + '</p></div>' +
         '<div class="wilderness-buttons">' +
         button("Gather · " + gatherCost(area) + " stamina",
           'type="button" data-wilderness="gather" data-item="' + esc(r.item) +

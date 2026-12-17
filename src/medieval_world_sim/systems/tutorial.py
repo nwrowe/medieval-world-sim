@@ -15,6 +15,7 @@ def writing(version):
 class Tutorial:
     def __init__(self, world):
         self.world = world
+        self.legacy_gathering = False
 
     def enroll(self, actor_id, version):
         quests = QUESTS_BY_VERSION[version]
@@ -198,13 +199,55 @@ class Tutorial:
         return {"completed": q.id, "finished": story["stage"] == len(stages),
                 **({"removed_message": removed_message} if removed_message else {})}
 
+    def firewood_reserve(self, actor_id, x, y):
+        """Personal shortfall at the suggested deposit, bounded by quest credit."""
+        if self.legacy_gathering:
+            return 0
+        story = self.state(actor_id)
+        if not story or (x, y) != firewood_hex(story["version"]):
+            return 0
+        entry = story["quests"]["firewood"]
+        if entry["status"] != "accepted":
+            return 0
+        target = next(o.target for o in QUESTS_BY_VERSION[story["version"]]["firewood"].objectives
+                      if o.key == "wood")
+        return target - entry["counts"]["wood"]
+
+    def activate_gathering(self):
+        """One-time replay cutover: repair timber credit for unfinished quests.
+
+        Scan only while upgrading an old journal, not during normal actions.
+        Preserve historical completions, consumed items and event IDs.
+        """
+        self.legacy_gathering = False
+        pending = {aid: 0 for aid in self.world.state.stories
+                   if self.state(aid) and self.state(aid)["quests"]["firewood"]["status"] == "accepted"}
+        if not pending:
+            return
+        for event in reversed(self.world.events):
+            data = event.data
+            aid = data.get("actor_id")
+            if aid not in pending:
+                continue
+            if event.kind in ("wilderness_gathered", "gathered") and data["item"] == "timber":
+                pending[aid] += data["quantity"]
+            elif event.kind == "quest_accepted" and data["quest_id"] == "firewood":
+                story = self.state(aid)
+                target = next(o.target for o in QUESTS_BY_VERSION[story["version"]]["firewood"].objectives
+                              if o.key == "wood")
+                counts = story["quests"]["firewood"]["counts"]
+                counts["wood"] = min(target, max(counts["wood"], pending.pop(aid)))
+                if not pending:
+                    break
+
     def observe(self, kind, data):
         story = self.state(data.get("actor_id"))
         if not story or story["stage"] >= len(STAGES_BY_VERSION[story["version"]]):
             return
         actor = self.world._actor(data["actor_id"])
-        if kind == "wilderness_gathered" and data["item"] == "timber":
-            if story["version"] in CURRENT_RULE_VERSIONS and actor.wilderness_hex != FIREWOOD_HEX:
+        if kind in ("wilderness_gathered", "gathered") and data["item"] == "timber":
+            if self.legacy_gathering and (kind != "wilderness_gathered" or
+                    (story["version"] in CURRENT_RULE_VERSIONS and actor.wilderness_hex != FIREWOOD_HEX)):
                 return
             key, gained = "wood", data["quantity"]
         elif kind == "encounter_finished" and data["site_id"] == THIEF_SITE_ID and data["outcome"] == "won":
@@ -240,9 +283,15 @@ class Tutorial:
             if projected["progress"] >= o.target:
                 continue
             if o.key == "wood":
-                if version in CURRENT_RULE_VERSIONS:
-                    return "gathering" if actor.wilderness_hex == FIREWOOD_HEX and not actor.destination else "world"
-                return "world" if at_alderwick(self.world, actor) or actor.destination or actor.wilderness_hex is None else "gathering"
+                if actor.destination or actor.wilderness_hex is None:
+                    return "world"
+                x, y = actor.wilderness_hex
+                if any(s.kind == "village" and (s.x, s.y) == (x, y) for s in self.world.geography.sites):
+                    return "world"
+                tile = self.world.geography.tile(x, y)
+                # The marked woods are a suggestion, not an objective restriction.
+                return "gathering" if (self.firewood_reserve(actor.id, x, y)
+                                       or self.world.wilderness._available(tile, "timber")) else "world"
             if o.key == "thief":
                 return "cityhall" if actor.wilderness_hex == thief_hex(version) and not actor.destination else "world"
             if o.page in ("tavern", "training-yard") and not at_alderwick(self.world, actor):
@@ -279,7 +328,7 @@ class Tutorial:
                         town = self.world.geography_settlements["crownreach"]
                         map_target = [town.x, town.y]
                     elif q.id == "firewood" and entry["status"] == "accepted" and objectives[0]["progress"] < objectives[0]["target"]:
-                        map_target = list(firewood_hex(version)) if version in CURRENT_RULE_VERSIONS or at_alderwick(self.world, actor) else None
+                        map_target = list(firewood_hex(version))
                     elif q.id == "thief" and entry["status"] == "accepted" and not entry["counts"]["thief"]:
                         map_target = list(thief_hex(version))
                     elif q.location == "village":
